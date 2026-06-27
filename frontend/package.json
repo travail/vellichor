@@ -1,0 +1,9 @@
+{
+  "name": "vellichor-frontend",
+  "private": true,
+  "packageManager": "pnpm@11.9.0",
+  "devDependencies": {
+    "@redocly/cli": "^2.35.1",
+    "openapi-typescript": "^7.13.0"
+  }
+}
