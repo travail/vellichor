@@ -1,12 +1,21 @@
-.PHONY: setup generate lint
+.PHONY: setup generate lint migrate migrate-down migrate-status
 
-setup:    ## 全依存をインストール
+setup:    ## Install all dependencies
 	$(MAKE) -C frontend setup
 	$(MAKE) -C backend setup
 
-generate: ## 全コード生成
+generate: ## Generate all code
 	$(MAKE) -C backend generate
 	$(MAKE) -C frontend generate
 
-lint:     ## 全lint
+lint:     ## Run all linters
 	$(MAKE) -C frontend lint
+
+migrate: ## Run database migrations (up)
+	$(MAKE) -C backend migrate
+
+migrate-down: ## Roll back the last migration
+	$(MAKE) -C backend migrate-down
+
+migrate-status: ## Show migration status
+	$(MAKE) -C backend migrate-status
