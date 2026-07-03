@@ -1,4 +1,4 @@
-.PHONY: setup generate lint migrate migrate-down migrate-status
+.PHONY: setup generate sqlc lint migrate migrate-down migrate-status
 
 setup:    ## Install all dependencies
 	$(MAKE) -C frontend setup
@@ -7,6 +7,9 @@ setup:    ## Install all dependencies
 generate: ## Generate all code
 	$(MAKE) -C backend generate
 	$(MAKE) -C frontend generate
+
+sqlc: ## Generate Go code from SQL queries
+	$(MAKE) -C backend sqlc
 
 lint:     ## Run all linters
 	$(MAKE) -C frontend lint

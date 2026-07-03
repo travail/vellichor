@@ -1,14 +1,19 @@
 -include ../.env
 export
 
-.PHONY: setup generate migrate migrate-down migrate-status
+.PHONY: setup generate sqlc migrate migrate-down migrate-status
 
-setup:    ## Install Go tools (ogen, goose) defined in go.mod
+setup:    ## Install Go tools (ogen, goose, sqlc) defined in go.mod
 	go get tool github.com/ogen-go/ogen/cmd/ogen
 	go get tool github.com/pressly/goose/v3/cmd/goose
+	go get tool github.com/sqlc-dev/sqlc/cmd/sqlc
 
-generate: ## Generate Go server code from OpenAPI spec via ogen
+generate: ## Generate all Go code (ogen + sqlc)
 	go tool ogen --target internal/api --clean ../spec/openapi.yaml
+	go tool sqlc generate
+
+sqlc: ## Generate Go code from SQL queries via sqlc
+	go tool sqlc generate
 
 migrate: ## Run database migrations (up)
 	go tool goose -dir migrations postgres "$(DATABASE_URL)" up
