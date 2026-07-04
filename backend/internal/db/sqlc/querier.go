@@ -15,9 +15,11 @@ type Querier interface {
 	CreateBookmark(ctx context.Context, arg CreateBookmarkParams) (Bookmark, error)
 	CreateBookmarkTag(ctx context.Context, arg CreateBookmarkTagParams) error
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
+	CreateVerificationToken(ctx context.Context, arg CreateVerificationTokenParams) (VerificationToken, error)
 	DecrementTagBookmarkCount(ctx context.Context, id uuid.UUID) error
 	DeleteBookmark(ctx context.Context, id uuid.UUID) error
 	DeleteBookmarkTagsByBookmarkID(ctx context.Context, bookmarkID uuid.UUID) error
+	DeleteVerificationToken(ctx context.Context, id uuid.UUID) error
 	GetBookmarkByID(ctx context.Context, id uuid.UUID) (Bookmark, error)
 	GetOrCreateTag(ctx context.Context, arg GetOrCreateTagParams) (Tag, error)
 	GetPageByID(ctx context.Context, id uuid.UUID) (Page, error)
@@ -27,6 +29,7 @@ type Querier interface {
 	GetUserByGoogleSub(ctx context.Context, googleSub pgtype.Text) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
 	GetUserByName(ctx context.Context, name string) (User, error)
+	GetVerificationTokenByHash(ctx context.Context, tokenHash string) (VerificationToken, error)
 	IncrementTagBookmarkCount(ctx context.Context, id uuid.UUID) error
 	ListBookmarksByUserID(ctx context.Context, arg ListBookmarksByUserIDParams) ([]Bookmark, error)
 	ListPublicBookmarksByUsername(ctx context.Context, arg ListPublicBookmarksByUsernameParams) ([]Bookmark, error)

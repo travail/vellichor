@@ -166,15 +166,32 @@ components:
     SignUpInput:
       type: object
       required:
-        - name
         - email
-        - password
       properties:
-        name:
-          type: string
         email:
           type: string
           format: email
+
+    VerifyEmailResult:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          format: email
+
+    CompleteSignUpInput:
+      type: object
+      required:
+        - token
+        - name
+        - password
+      properties:
+        token:
+          type: string
+        name:
+          type: string
         password:
           type: string
 
@@ -228,7 +245,7 @@ components:
 paths:
   /signup:
     post:
-      summary: Sign up with email and password
+      summary: Start sign up with an email address
       operationId: signUp
       security: []
       requestBody:
@@ -266,13 +283,44 @@ paths:
             type: string
       responses:
         "200":
-          description: Email verified, JWT token issued
+          description: Token is valid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifyEmailResult"
+        "400":
+          description: Invalid or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /signup/complete:
+    post:
+      summary: Complete sign up with name and password after email verification
+      operationId: completeSignUp
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteSignUpInput"
+      responses:
+        "200":
+          description: Account created, JWT token issued
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuthToken"
         "400":
           description: Invalid or expired token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Name or email already in use
           content:
             application/json:
               schema:
