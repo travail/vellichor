@@ -35,12 +35,18 @@ components:
           type: string
           format: uri
         title:
-          type: ["string", "null"]
+          anyOf:
+            - type: string
+            - type: "null"
         description:
-          type: ["string", "null"]
+          anyOf:
+            - type: string
+            - type: "null"
         faviconUrl:
-          type: ["string", "null"]
-          format: uri
+          anyOf:
+            - type: string
+              format: uri
+            - type: "null"
 
     Tag:
       type: object
@@ -96,9 +102,11 @@ components:
           items:
             $ref: "#/components/schemas/Tag"
         rate:
-          type: ["integer", "null"]
-          minimum: 1
-          maximum: 5
+          anyOf:
+            - type: integer
+              minimum: 1
+              maximum: 5
+            - type: "null"
         isPublic:
           type: boolean
         createdAt:
@@ -122,9 +130,11 @@ components:
             type: string
           default: []
         rate:
-          type: ["integer", "null"]
-          minimum: 1
-          maximum: 5
+          anyOf:
+            - type: integer
+              minimum: 1
+              maximum: 5
+            - type: "null"
         isPublic:
           type: boolean
           default: false
