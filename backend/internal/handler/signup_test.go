@@ -8,13 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/travail/vellichor/backend/internal/api"
+	"github.com/travail/vellichor/backend/internal/auth"
 	"github.com/travail/vellichor/backend/internal/crypto"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
 )
@@ -40,7 +40,7 @@ func newTestHandler(t *testing.T) *Handler {
 		t.Fatalf("NewEmailCipher: %v", err)
 	}
 
-	return New(pool, cipher, randomBytes(t, 32), 24*time.Hour)
+	return New(pool, cipher, auth.NewTokenService(randomBytes(t, 32), 24*time.Hour))
 }
 
 func randomBytes(t *testing.T, n int) []byte {
@@ -220,15 +220,12 @@ func TestCompleteSignUp(t *testing.T) {
 			t.Errorf("created user name = %q, want %q", user.Name, name)
 		}
 
-		claims := &jwt.RegisteredClaims{}
-		parsed, err := jwt.ParseWithClaims(authToken.Token, claims, func(*jwt.Token) (any, error) {
-			return h.jwtSecret, nil
-		})
-		if err != nil || !parsed.Valid {
+		gotUserID, err := h.tokens.Parse(authToken.Token)
+		if err != nil {
 			t.Fatalf("parse issued JWT: %v", err)
 		}
-		if claims.Subject != user.ID.String() {
-			t.Errorf("JWT subject = %q, want %q", claims.Subject, user.ID.String())
+		if gotUserID != user.ID {
+			t.Errorf("JWT subject = %q, want %q", gotUserID, user.ID)
 		}
 
 		if _, err := h.queries.GetVerificationTokenByHash(ctx, crypto.HashToken(token)); !errors.Is(err, pgx.ErrNoRows) {
