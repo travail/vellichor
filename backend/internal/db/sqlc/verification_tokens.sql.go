@@ -36,6 +36,15 @@ func (q *Queries) CreateVerificationToken(ctx context.Context, arg CreateVerific
 	return i, err
 }
 
+const deleteExpiredVerificationTokens = `-- name: DeleteExpiredVerificationTokens :exec
+DELETE FROM verification_tokens WHERE expires_at < NOW()
+`
+
+func (q *Queries) DeleteExpiredVerificationTokens(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteExpiredVerificationTokens)
+	return err
+}
+
 const deleteVerificationToken = `-- name: DeleteVerificationToken :exec
 DELETE FROM verification_tokens WHERE id = $1
 `

@@ -8,3 +8,6 @@ SELECT * FROM verification_tokens WHERE token_hash = $1;
 
 -- name: DeleteVerificationToken :exec
 DELETE FROM verification_tokens WHERE id = $1;
+
+-- name: DeleteExpiredVerificationTokens :exec
+DELETE FROM verification_tokens WHERE expires_at < NOW();
