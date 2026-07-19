@@ -3,10 +3,9 @@
 package handler
 
 import (
-	"time"
-
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/travail/vellichor/backend/internal/auth"
 	"github.com/travail/vellichor/backend/internal/crypto"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
 )
@@ -16,18 +15,15 @@ type Handler struct {
 	pool        *pgxpool.Pool
 	queries     db.Querier
 	emailCipher *crypto.EmailCipher
-	jwtSecret   []byte
-	jwtTTL      time.Duration
+	tokens      *auth.TokenService
 }
 
-// New builds a Handler. jwtSecret and jwtTTL configure the provisional JWT
-// issued by CompleteSignUp; the formal auth JWT design is tracked in Issue #4.
-func New(pool *pgxpool.Pool, emailCipher *crypto.EmailCipher, jwtSecret []byte, jwtTTL time.Duration) *Handler {
+// New builds a Handler. tokens issues the JWT returned by CompleteSignUp.
+func New(pool *pgxpool.Pool, emailCipher *crypto.EmailCipher, tokens *auth.TokenService) *Handler {
 	return &Handler{
 		pool:        pool,
 		queries:     db.New(pool),
 		emailCipher: emailCipher,
-		jwtSecret:   jwtSecret,
-		jwtTTL:      jwtTTL,
+		tokens:      tokens,
 	}
 }

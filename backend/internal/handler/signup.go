@@ -125,7 +125,7 @@ func (h *Handler) CompleteSignUp(ctx context.Context, req *api.CompleteSignUpInp
 		log.Printf("handler: failed to delete verification token %s: %v", vt.ID, err)
 	}
 
-	signed, err := h.issueToken(user.ID)
+	signed, err := h.tokens.Issue(user.ID)
 	if err != nil {
 		return nil, err
 	}
