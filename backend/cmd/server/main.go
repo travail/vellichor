@@ -19,7 +19,9 @@ import (
 
 	"github.com/travail/vellichor/backend/internal/api"
 	"github.com/travail/vellichor/backend/internal/auth"
+	"github.com/travail/vellichor/backend/internal/cleanup"
 	"github.com/travail/vellichor/backend/internal/crypto"
+	db "github.com/travail/vellichor/backend/internal/db/sqlc"
 	"github.com/travail/vellichor/backend/internal/handler"
 )
 
@@ -29,6 +31,12 @@ const shutdownTimeout = 10 * time.Second
 
 // jwtTTL is how long issued JWTs remain valid.
 const jwtTTL = 24 * time.Hour
+
+// verificationTokenCleanupInterval is how often expired verification_tokens
+// rows are purged. It matches the tokens' own TTL (see
+// internal/handler.verificationTokenTTL), since expired rows can't
+// accumulate faster than that.
+const verificationTokenCleanupInterval = time.Hour
 
 func main() {
 	if err := run(); err != nil {
@@ -80,6 +88,8 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("build server: %w", err)
 	}
+
+	go cleanup.RunVerificationTokens(ctx, db.New(pool), verificationTokenCleanupInterval)
 
 	return serve(ctx, addr, server)
 }

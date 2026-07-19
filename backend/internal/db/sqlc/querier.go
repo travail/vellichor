@@ -19,6 +19,7 @@ type Querier interface {
 	DecrementTagBookmarkCount(ctx context.Context, id uuid.UUID) error
 	DeleteBookmark(ctx context.Context, id uuid.UUID) error
 	DeleteBookmarkTagsByBookmarkID(ctx context.Context, bookmarkID uuid.UUID) error
+	DeleteExpiredVerificationTokens(ctx context.Context) error
 	DeleteVerificationToken(ctx context.Context, id uuid.UUID) error
 	GetBookmarkByID(ctx context.Context, id uuid.UUID) (Bookmark, error)
 	GetOrCreateTag(ctx context.Context, arg GetOrCreateTagParams) (Tag, error)
