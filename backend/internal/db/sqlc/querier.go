@@ -35,6 +35,7 @@ type Querier interface {
 	ListBookmarksByUserID(ctx context.Context, arg ListBookmarksByUserIDParams) ([]Bookmark, error)
 	ListPublicBookmarksByUsername(ctx context.Context, arg ListPublicBookmarksByUsernameParams) ([]Bookmark, error)
 	ListTags(ctx context.Context, dollar_1 string) ([]Tag, error)
+	ListTagsByUserID(ctx context.Context, arg ListTagsByUserIDParams) ([]Tag, error)
 	UpdateBookmark(ctx context.Context, arg UpdateBookmarkParams) (Bookmark, error)
 	UpsertPage(ctx context.Context, arg UpsertPageParams) (Page, error)
 }

@@ -120,3 +120,45 @@ func (q *Queries) ListTags(ctx context.Context, dollar_1 string) ([]Tag, error) 
 	}
 	return items, nil
 }
+
+const listTagsByUserID = `-- name: ListTagsByUserID :many
+SELECT t.id, t.name, t.bookmark_count, t.created_at, t.updated_at FROM tags t
+WHERE EXISTS (
+    SELECT 1 FROM bookmark_tags bt
+    JOIN bookmarks b ON b.id = bt.bookmark_id
+    WHERE bt.tag_id = t.id AND b.user_id = $1
+)
+AND starts_with(t.name, $2::text)
+ORDER BY t.name
+`
+
+type ListTagsByUserIDParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	Q      string    `json:"q"`
+}
+
+func (q *Queries) ListTagsByUserID(ctx context.Context, arg ListTagsByUserIDParams) ([]Tag, error) {
+	rows, err := q.db.Query(ctx, listTagsByUserID, arg.UserID, arg.Q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Tag
+	for rows.Next() {
+		var i Tag
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.BookmarkCount,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
