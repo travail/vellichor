@@ -115,24 +115,30 @@ func TestFromEnv_ReportsEveryFaultAtOnce(t *testing.T) {
 	}
 }
 
-func TestFromEnv_ErrorsDoNotLeakSecrets(t *testing.T) {
-	const secret = "super-secret-jwt-value"
-	badKeys := []string{
-		"not base64! super-secret-key", // not base64
-		keyB64(31),                     // wrong length
+// TestFromEnv_ErrorsDoNotLeakKey checks that a faulty EMAIL_CIPHER_KEY is
+// never echoed back, not even in part. JWT_SECRET is not covered: its only
+// fault is being empty, so there is no value that could reach an error.
+func TestFromEnv_ErrorsDoNotLeakKey(t *testing.T) {
+	tests := []struct {
+		name   string
+		value  string
+		marker string // a part of value that must not appear in the error
+	}{
+		{"not base64", "not base64! super-secret-key", "super-secret-key"},
+		{"wrong length", keyB64(31), keyB64(31)[:8]},
 	}
-	for _, bad := range badKeys {
-		m := validEnv()
-		m[EnvJWTSecret] = secret
-		m[EnvDatabaseURL] = "" // force a joined error alongside the key fault
-		m[EnvEmailCipherKey] = bad
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := validEnv()
+			m[EnvEmailCipherKey] = tt.value
 
-		_, err := FromEnv(env(m))
-		if err == nil {
-			t.Fatalf("FromEnv() with key %q: error = nil, want error", bad)
-		}
-		if strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), bad) {
-			t.Errorf("FromEnv() error = %q, must not contain a secret value", err)
-		}
+			_, err := FromEnv(env(m))
+			if err == nil {
+				t.Fatal("FromEnv() error = nil, want error")
+			}
+			if strings.Contains(err.Error(), tt.marker) {
+				t.Errorf("FromEnv() error = %q, must not contain %q", err, tt.marker)
+			}
+		})
 	}
 }

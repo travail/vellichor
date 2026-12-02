@@ -50,7 +50,7 @@ func run() error {
 
 	cfg, err := config.FromEnv(os.Getenv)
 	if err != nil {
-		return fmt.Errorf("config: %w", err)
+		return err
 	}
 
 	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
