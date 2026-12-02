@@ -1,0 +1,187 @@
+package handler
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/travail/vellichor/backend/internal/api"
+	"github.com/travail/vellichor/backend/internal/auth"
+	db "github.com/travail/vellichor/backend/internal/db/sqlc"
+)
+
+// fakeUserQuerier embeds db.Querier so only GetUserByEmail needs to be
+// written; any other method call panics on the nil embedded interface, which
+// surfaces unintended queries.
+type fakeUserQuerier struct {
+	db.Querier
+	getUserByEmail func(ctx context.Context, email string) (db.User, error)
+}
+
+func (f fakeUserQuerier) GetUserByEmail(ctx context.Context, email string) (db.User, error) {
+	return f.getUserByEmail(ctx, email)
+}
+
+// newFakeHandler builds a Handler that needs no database.
+func newFakeHandler(t *testing.T, getUserByEmail func(ctx context.Context, email string) (db.User, error)) *Handler {
+	t.Helper()
+	return &Handler{
+		queries: fakeUserQuerier{getUserByEmail: getUserByEmail},
+		tokens:  auth.NewTokenService(randomBytes(t, 32), time.Hour),
+	}
+}
+
+// seedPasswordUser creates a user with a bcrypt password hash and registers
+// cleanup.
+func seedPasswordUser(t *testing.T, h *Handler, email, password string) db.User {
+	t.Helper()
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		t.Fatalf("GenerateFromPassword: %v", err)
+	}
+	user, err := h.queries.CreateUser(context.Background(), db.CreateUserParams{
+		ID:           uuid.New(),
+		Name:         uniqueName(),
+		Email:        email,
+		PasswordHash: pgtype.Text{String: string(hash), Valid: true},
+	})
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	cleanupUserByEmail(t, h, email)
+	return user
+}
+
+func wantSignInFailure(t *testing.T, res api.SignInRes, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("SignIn returned error: %v", err)
+	}
+	failure, ok := res.(*api.Error)
+	if !ok {
+		t.Fatalf("response = %T, want *api.Error", res)
+	}
+	if failure.Message != signInFailureMessage {
+		t.Fatalf("message = %q, want %q", failure.Message, signInFailureMessage)
+	}
+}
+
+func TestSignIn(t *testing.T) {
+	h := newTestHandler(t)
+	ctx := context.Background()
+
+	t.Run("correct credentials issue a token for the user", func(t *testing.T) {
+		email := uniqueEmail()
+		user := seedPasswordUser(t, h, email, "correct-password")
+
+		res, err := h.SignIn(ctx, &api.SignInInput{Email: email, Password: "correct-password"})
+		if err != nil {
+			t.Fatalf("SignIn: %v", err)
+		}
+		token, ok := res.(*api.AuthToken)
+		if !ok {
+			t.Fatalf("response = %T, want *api.AuthToken", res)
+		}
+		got, err := h.tokens.Parse(token.Token)
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		if got != user.ID {
+			t.Fatalf("token subject = %s, want %s", got, user.ID)
+		}
+	})
+
+	t.Run("wrong password is rejected", func(t *testing.T) {
+		email := uniqueEmail()
+		seedPasswordUser(t, h, email, "correct-password")
+
+		res, err := h.SignIn(ctx, &api.SignInInput{Email: email, Password: "wrong-password"})
+		wantSignInFailure(t, res, err)
+	})
+
+	t.Run("unknown email gets the same failure", func(t *testing.T) {
+		res, err := h.SignIn(ctx, &api.SignInInput{Email: uniqueEmail(), Password: "whatever"})
+		wantSignInFailure(t, res, err)
+	})
+
+	t.Run("user without a password (Google only) gets the same failure", func(t *testing.T) {
+		email := uniqueEmail()
+		_, err := h.queries.CreateUser(ctx, db.CreateUserParams{
+			ID:        uuid.New(),
+			Name:      uniqueName(),
+			Email:     email,
+			GoogleSub: pgtype.Text{String: "google-" + uuid.New().String(), Valid: true},
+		})
+		if err != nil {
+			t.Fatalf("CreateUser: %v", err)
+		}
+		cleanupUserByEmail(t, h, email)
+
+		res, err := h.SignIn(ctx, &api.SignInInput{Email: email, Password: "whatever"})
+		wantSignInFailure(t, res, err)
+	})
+}
+
+// The tests below use a fake querier and do not need DATABASE_URL.
+
+func TestSignInLookupErrors(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("pgx.ErrNoRows is a 401", func(t *testing.T) {
+		h := newFakeHandler(t, func(context.Context, string) (db.User, error) {
+			return db.User{}, pgx.ErrNoRows
+		})
+		res, err := h.SignIn(ctx, &api.SignInInput{Email: "a@example.com", Password: "pw"})
+		wantSignInFailure(t, res, err)
+	})
+
+	t.Run("any other lookup error is returned", func(t *testing.T) {
+		boom := errors.New("connection reset")
+		h := newFakeHandler(t, func(context.Context, string) (db.User, error) {
+			return db.User{}, boom
+		})
+		res, err := h.SignIn(ctx, &api.SignInInput{Email: "a@example.com", Password: "pw"})
+		if !errors.Is(err, boom) {
+			t.Fatalf("err = %v, want %v", err, boom)
+		}
+		if res != nil {
+			t.Fatalf("response = %v, want nil", res)
+		}
+	})
+}
+
+func TestSignInMalformedStoredHash(t *testing.T) {
+	h := newFakeHandler(t, func(context.Context, string) (db.User, error) {
+		return db.User{
+			ID:           uuid.New(),
+			PasswordHash: pgtype.Text{String: "not-a-bcrypt-hash", Valid: true},
+		}, nil
+	})
+
+	res, err := h.SignIn(context.Background(), &api.SignInInput{Email: "a@example.com", Password: "pw"})
+	if err == nil {
+		t.Fatalf("err = nil, want an error (response %v)", res)
+	}
+	if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
+		t.Fatalf("err = %v, must not be a password mismatch", err)
+	}
+	if res != nil {
+		t.Fatalf("response = %v, want nil", res)
+	}
+}
+
+func TestDummyPasswordHashCost(t *testing.T) {
+	cost, err := bcrypt.Cost([]byte(dummyPasswordHash))
+	if err != nil {
+		t.Fatalf("dummyPasswordHash is not a valid bcrypt hash: %v", err)
+	}
+	if cost != bcrypt.DefaultCost {
+		t.Fatalf("cost = %d, want bcrypt.DefaultCost (%d), the cost SignUp uses", cost, bcrypt.DefaultCost)
+	}
+}

@@ -1,5 +1,6 @@
 // Package handler implements the signup verification flow
-// (signUp / verifyEmail / completeSignUp) described in spec/openapi.yaml.
+// (signUp / verifyEmail / completeSignUp) and email/password sign-in
+// (signIn) described in spec/openapi.yaml.
 package handler
 
 import (
@@ -11,8 +12,8 @@ import (
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
 )
 
-// Handler implements the signup-related operations of api.Handler.
-// Operations outside the signup flow are not yet implemented and fall back
+// Handler implements the signup and sign-in operations of api.Handler.
+// Operations outside these flows are not yet implemented and fall back
 // to api.UnimplementedHandler, which responds 501 Not Implemented.
 type Handler struct {
 	api.UnimplementedHandler
@@ -23,7 +24,8 @@ type Handler struct {
 	tokens      *auth.TokenService
 }
 
-// New builds a Handler. tokens issues the JWT returned by CompleteSignUp.
+// New builds a Handler. tokens issues the JWT returned by CompleteSignUp and
+// SignIn.
 func New(pool *pgxpool.Pool, emailCipher *crypto.EmailCipher, tokens *auth.TokenService) *Handler {
 	return &Handler{
 		pool:        pool,
