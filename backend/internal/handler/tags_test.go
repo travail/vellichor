@@ -144,9 +144,9 @@ func tagsAuthedContext(t *testing.T, h *Handler, userID uuid.UUID) context.Conte
 	return ctx
 }
 
-// listTags calls ListTags as userID. An empty q means the parameter is
+// tagsListAs calls ListTags as userID. An empty q means the parameter is
 // omitted.
-func listTags(t *testing.T, h *Handler, userID uuid.UUID, q string) *api.TagList {
+func tagsListAs(t *testing.T, h *Handler, userID uuid.UUID, q string) *api.TagList {
 	t.Helper()
 	var params api.ListTagsParams
 	if q != "" {
@@ -166,7 +166,7 @@ func listTags(t *testing.T, h *Handler, userID uuid.UUID, q string) *api.TagList
 	return list
 }
 
-func tagNames(list *api.TagList) []string {
+func tagsNames(list *api.TagList) []string {
 	names := make([]string, 0, len(list.Items))
 	for _, tag := range list.Items {
 		names = append(names, tag.Name)
@@ -186,13 +186,13 @@ func TestListTags(t *testing.T) {
 		f.bookmark(t, userA, a1)
 		f.bookmark(t, userB, b1, shared)
 
-		got := tagNames(listTags(t, h, userA, ""))
+		got := tagsNames(tagsListAs(t, h, userA, ""))
 		want := []string{f.prefix + "a1", f.prefix + "a2", f.prefix + "s"}
 		if !slices.Equal(got, want) {
 			t.Errorf("tags for A = %v, want %v", got, want)
 		}
 
-		got = tagNames(listTags(t, h, userB, ""))
+		got = tagsNames(tagsListAs(t, h, userB, ""))
 		want = []string{f.prefix + "b1", f.prefix + "s"}
 		if !slices.Equal(got, want) {
 			t.Errorf("tags for B = %v, want %v", got, want)
@@ -207,7 +207,7 @@ func TestListTags(t *testing.T) {
 		f.bookmark(t, user, tag)
 		f.bookmark(t, user, tag)
 
-		got := tagNames(listTags(t, h, user, ""))
+		got := tagsNames(tagsListAs(t, h, user, ""))
 		want := []string{f.prefix + "dup"}
 		if !slices.Equal(got, want) {
 			t.Errorf("tags = %v, want %v", got, want)
@@ -219,7 +219,7 @@ func TestListTags(t *testing.T) {
 		user := f.newUser(t)
 		f.bookmark(t, user, f.tag(t, "go"), f.tag(t, "golang"), f.tag(t, "rust"))
 
-		got := tagNames(listTags(t, h, user, f.prefix+"go"))
+		got := tagsNames(tagsListAs(t, h, user, f.prefix+"go"))
 		want := []string{f.prefix + "go", f.prefix + "golang"}
 		if !slices.Equal(got, want) {
 			t.Errorf("tags for q=%q = %v, want %v", f.prefix+"go", got, want)
@@ -231,7 +231,7 @@ func TestListTags(t *testing.T) {
 		user := f.newUser(t)
 		f.bookmark(t, user, f.tag(t, "100%"), f.tag(t, "1000"))
 
-		got := tagNames(listTags(t, h, user, f.prefix+"100%"))
+		got := tagsNames(tagsListAs(t, h, user, f.prefix+"100%"))
 		want := []string{f.prefix + "100%"}
 		if !slices.Equal(got, want) {
 			t.Errorf("tags for q=%q = %v, want %v", f.prefix+"100%", got, want)
@@ -242,7 +242,7 @@ func TestListTags(t *testing.T) {
 		f := newTagsFixture(t, h)
 		user := f.newUser(t)
 
-		list := listTags(t, h, user, "")
+		list := tagsListAs(t, h, user, "")
 		if len(list.Items) != 0 || list.Total != 0 {
 			t.Errorf("list = %+v, want empty", list)
 		}
