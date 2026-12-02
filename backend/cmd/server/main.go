@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"log"
@@ -20,6 +19,7 @@ import (
 	"github.com/travail/vellichor/backend/internal/api"
 	"github.com/travail/vellichor/backend/internal/auth"
 	"github.com/travail/vellichor/backend/internal/cleanup"
+	"github.com/travail/vellichor/backend/internal/config"
 	"github.com/travail/vellichor/backend/internal/crypto"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
 	"github.com/travail/vellichor/backend/internal/handler"
@@ -48,39 +48,23 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	databaseURL, err := requireEnv("DATABASE_URL")
+	cfg, err := config.FromEnv(os.Getenv)
 	if err != nil {
-		return err
-	}
-	jwtSecret, err := requireEnv("JWT_SECRET")
-	if err != nil {
-		return err
-	}
-	emailCipherKeyB64, err := requireEnv("EMAIL_CIPHER_KEY")
-	if err != nil {
-		return err
-	}
-	emailCipherKey, err := base64.StdEncoding.DecodeString(emailCipherKeyB64)
-	if err != nil {
-		return fmt.Errorf("decode EMAIL_CIPHER_KEY: %w", err)
-	}
-	addr := os.Getenv("SERVER_ADDR")
-	if addr == "" {
-		addr = ":8080"
+		return fmt.Errorf("config: %w", err)
 	}
 
-	pool, err := pgxpool.New(ctx, databaseURL)
+	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return fmt.Errorf("connect to database: %w", err)
 	}
 	defer pool.Close()
 
-	emailCipher, err := crypto.NewEmailCipher(emailCipherKey)
+	emailCipher, err := crypto.NewEmailCipher(cfg.EmailCipherKey)
 	if err != nil {
 		return fmt.Errorf("build email cipher: %w", err)
 	}
 
-	tokens := auth.NewTokenService([]byte(jwtSecret), jwtTTL)
+	tokens := auth.NewTokenService(cfg.JWTSecret, jwtTTL)
 	securityHandler := auth.NewSecurityHandler(tokens)
 	h := handler.New(pool, emailCipher, tokens)
 
@@ -91,7 +75,7 @@ func run() error {
 
 	go cleanup.RunVerificationTokens(ctx, db.New(pool), verificationTokenCleanupInterval)
 
-	return serve(ctx, addr, server)
+	return serve(ctx, cfg.ServerAddr, server)
 }
 
 // serve runs an HTTP server on addr until ctx is done, at which point it
@@ -122,14 +106,4 @@ func serve(ctx context.Context, addr string, handler http.Handler) error {
 		}
 		return nil
 	}
-}
-
-// requireEnv returns the value of the named environment variable, or an
-// error if it is unset or empty.
-func requireEnv(name string) (string, error) {
-	v := os.Getenv(name)
-	if v == "" {
-		return "", fmt.Errorf("%s must be set", name)
-	}
-	return v, nil
 }

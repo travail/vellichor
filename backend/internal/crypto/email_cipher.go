@@ -11,7 +11,8 @@ import (
 	"io"
 )
 
-const keySize = 32 // AES-256
+// KeySize is the AES-256 key length, in bytes, that NewEmailCipher requires.
+const KeySize = 32
 
 // EmailCipher encrypts and decrypts email addresses embedded in signup
 // verification tokens using AES-256-GCM.
@@ -21,8 +22,8 @@ type EmailCipher struct {
 
 // NewEmailCipher builds an EmailCipher from a 32-byte AES-256 key.
 func NewEmailCipher(key []byte) (*EmailCipher, error) {
-	if len(key) != keySize {
-		return nil, fmt.Errorf("crypto: key must be %d bytes, got %d", keySize, len(key))
+	if len(key) != KeySize {
+		return nil, fmt.Errorf("crypto: key must be %d bytes, got %d", KeySize, len(key))
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
