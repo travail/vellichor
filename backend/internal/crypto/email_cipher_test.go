@@ -8,7 +8,7 @@ import (
 
 func testKey(t *testing.T) []byte {
 	t.Helper()
-	key := make([]byte, keySize)
+	key := make([]byte, KeySize)
 	if _, err := rand.Read(key); err != nil {
 		t.Fatalf("generate test key: %v", err)
 	}

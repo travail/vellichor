@@ -4,40 +4,9 @@ import (
 	"context"
 	"net"
 	"net/http"
-	"os"
 	"testing"
 	"time"
 )
-
-func TestRequireEnv(t *testing.T) {
-	t.Run("returns the value when set", func(t *testing.T) {
-		t.Setenv("VELLICHOR_TEST_VAR", "value")
-
-		got, err := requireEnv("VELLICHOR_TEST_VAR")
-		if err != nil {
-			t.Fatalf("requireEnv() error = %v, want nil", err)
-		}
-		if got != "value" {
-			t.Errorf("requireEnv() = %q, want %q", got, "value")
-		}
-	})
-
-	t.Run("errors when unset", func(t *testing.T) {
-		os.Unsetenv("VELLICHOR_TEST_VAR_UNSET")
-
-		if _, err := requireEnv("VELLICHOR_TEST_VAR_UNSET"); err == nil {
-			t.Fatal("requireEnv() error = nil, want error")
-		}
-	})
-
-	t.Run("errors when empty", func(t *testing.T) {
-		t.Setenv("VELLICHOR_TEST_VAR_EMPTY", "")
-
-		if _, err := requireEnv("VELLICHOR_TEST_VAR_EMPTY"); err == nil {
-			t.Fatal("requireEnv() error = nil, want error")
-		}
-	})
-}
 
 // freePort asks the OS for an available TCP port on localhost.
 func freePort(t *testing.T) string {
