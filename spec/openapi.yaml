@@ -244,6 +244,30 @@ components:
         state:
           type: string
 
+    ImportResult:
+      type: object
+      required:
+        - imported
+        - skipped
+        - invalid
+      properties:
+        imported:
+          type: integer
+          minimum: 0
+          description: Bookmarks that were registered
+        skipped:
+          type: integer
+          minimum: 0
+          description: >-
+            Bookmarks that were not registered because the user already has the
+            URL, or because the file repeats it
+        invalid:
+          type: integer
+          minimum: 0
+          description: >-
+            Links in the file that cannot be registered, such as those that are
+            not http or https URLs
+
     Error:
       type: object
       required:
@@ -629,6 +653,57 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /bookmarks/import:
+    post:
+      summary: Import bookmarks from a Netscape bookmark HTML file
+      description: >-
+        Reads the bookmark file that browsers export (Chrome, Firefox, Safari)
+        and registers its links as bookmarks of the authenticated user. Folder
+        names, except the top-level containers browsers add, and the TAGS
+        attribute become tags. Titles come from the file; no page is fetched.
+        Imported bookmarks are private. A URL the user has already bookmarked
+        is skipped. A file over 5 MiB, or with more than 5,000 links, is
+        rejected as a whole and nothing is imported.
+      operationId: importBookmarks
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: A Netscape bookmark file, encoded in UTF-8
+      responses:
+        "200":
+          description: The import finished
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportResult"
+        "400":
+          description: The file is missing, or holds no links
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: The file is too large, or holds too many links
           content:
             application/json:
               schema:

@@ -25,6 +25,10 @@ type GetMeRes interface {
 	getMeRes()
 }
 
+type ImportBookmarksRes interface {
+	importBookmarksRes()
+}
+
 type ListBookmarksRes interface {
 	listBookmarksRes()
 }

@@ -15,6 +15,11 @@ type Querier interface {
 	CountBookmarksByUserID(ctx context.Context, userID uuid.UUID) (int64, error)
 	CountPublicBookmarksByUserID(ctx context.Context, userID uuid.UUID) (int64, error)
 	CreateBookmark(ctx context.Context, arg CreateBookmarkParams) (Bookmark, error)
+	// Used by the bookmark import. Unlike CreateBookmark it takes the timestamps
+	// (the file's ADD_DATE) and leaves an existing (user_id, page_id) alone: no row
+	// comes back when the user has already bookmarked the page. The legacy
+	// bookmarks.tags column stays NULL (tags live in bookmark_tags).
+	CreateBookmarkIfAbsent(ctx context.Context, arg CreateBookmarkIfAbsentParams) (Bookmark, error)
 	CreateBookmarkTag(ctx context.Context, arg CreateBookmarkTagParams) error
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateVerificationToken(ctx context.Context, arg CreateVerificationTokenParams) (VerificationToken, error)
@@ -45,6 +50,9 @@ type Querier interface {
 	GetUserByName(ctx context.Context, name string) (User, error)
 	GetVerificationTokenByHash(ctx context.Context, tokenHash string) (VerificationToken, error)
 	IncrementTagBookmarkCount(ctx context.Context, id uuid.UUID) error
+	// Adds n to the count of one tag, for callers that link many bookmarks to the
+	// same tag in one transaction.
+	IncrementTagBookmarkCountBy(ctx context.Context, arg IncrementTagBookmarkCountByParams) error
 	// Sets google_sub only while it is still unset, so two concurrent callbacks
 	// cannot overwrite each other; no row is returned when it was already set.
 	LinkGoogleSub(ctx context.Context, arg LinkGoogleSubParams) (User, error)

@@ -198,6 +198,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/bookmarks/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import bookmarks from a Netscape bookmark HTML file
+         * @description Reads the bookmark file that browsers export (Chrome, Firefox, Safari) and registers its links as bookmarks of the authenticated user. Folder names, except the top-level containers browsers add, and the TAGS attribute become tags. Titles come from the file; no page is fetched. Imported bookmarks are private. A URL the user has already bookmarked is skipped. A file over 5 MiB, or with more than 5,000 links, is rejected as a whole and nothing is imported.
+         */
+        post: operations["importBookmarks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -286,6 +306,14 @@ export interface components {
         GoogleCallbackInput: {
             code: string;
             state?: string;
+        };
+        ImportResult: {
+            /** @description Bookmarks that were registered */
+            imported: number;
+            /** @description Bookmarks that were not registered because the user already has the URL, or because the file repeats it */
+            skipped: number;
+            /** @description Links in the file that cannot be registered, such as those that are not http or https URLs */
+            invalid: number;
         };
         Error: {
             message: string;
@@ -798,6 +826,63 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    importBookmarks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description A Netscape bookmark file, encoded in UTF-8
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The import finished */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            /** @description The file is missing, or holds no links */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The file is too large, or holds too many links */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };

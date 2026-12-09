@@ -50,6 +50,16 @@ type Handler interface {
 	//
 	// GET /users/me
 	GetMe(ctx context.Context) (GetMeRes, error)
+	// ImportBookmarks implements importBookmarks operation.
+	//
+	// Reads the bookmark file that browsers export (Chrome, Firefox, Safari) and registers its links as
+	// bookmarks of the authenticated user. Folder names, except the top-level containers browsers add, and
+	// the TAGS attribute become tags. Titles come from the file; no page is fetched. Imported bookmarks
+	// are private. A URL the user has already bookmarked is skipped. A file over 5 MiB, or with more than
+	// 5,000 links, is rejected as a whole and nothing is imported.
+	//
+	// POST /bookmarks/import
+	ImportBookmarks(ctx context.Context, req *ImportBookmarksReq) (ImportBookmarksRes, error)
 	// ListBookmarks implements listBookmarks operation.
 	//
 	// List bookmarks.

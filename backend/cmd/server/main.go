@@ -77,14 +77,14 @@ func run() error {
 		}, nil), cfg.JWTSecret)
 	}
 
-	server, err := api.NewServer(h, securityHandler)
+	server, err := api.NewServer(h, securityHandler, api.WithMaxMultipartMemory(handler.ImportMaxRequestBytes))
 	if err != nil {
 		return fmt.Errorf("build server: %w", err)
 	}
 
 	go cleanup.RunVerificationTokens(ctx, db.New(pool), verificationTokenCleanupInterval)
 
-	return serve(ctx, cfg.ServerAddr, server)
+	return serve(ctx, cfg.ServerAddr, handler.LimitImportBody(server))
 }
 
 // serve runs an HTTP server on addr until ctx is done, at which point it

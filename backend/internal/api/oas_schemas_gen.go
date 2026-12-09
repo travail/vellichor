@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	ht "github.com/ogen-go/ogen/http"
 )
 
 // Ref: #/components/schemas/AuthToken
@@ -356,6 +357,76 @@ func (s *GoogleCallbackInput) SetCode(val string) {
 func (s *GoogleCallbackInput) SetState(val OptString) {
 	s.State = val
 }
+
+type ImportBookmarksBadRequest Error
+
+func (*ImportBookmarksBadRequest) importBookmarksRes() {}
+
+type ImportBookmarksReq struct {
+	// A Netscape bookmark file, encoded in UTF-8.
+	File ht.MultipartFile `json:"file"`
+}
+
+// GetFile returns the value of File.
+func (s *ImportBookmarksReq) GetFile() ht.MultipartFile {
+	return s.File
+}
+
+// SetFile sets the value of File.
+func (s *ImportBookmarksReq) SetFile(val ht.MultipartFile) {
+	s.File = val
+}
+
+type ImportBookmarksRequestEntityTooLarge Error
+
+func (*ImportBookmarksRequestEntityTooLarge) importBookmarksRes() {}
+
+type ImportBookmarksUnauthorized Error
+
+func (*ImportBookmarksUnauthorized) importBookmarksRes() {}
+
+// Ref: #/components/schemas/ImportResult
+type ImportResult struct {
+	// Bookmarks that were registered.
+	Imported int `json:"imported"`
+	// Bookmarks that were not registered because the user already has the URL, or because the file repeats
+	// it.
+	Skipped int `json:"skipped"`
+	// Links in the file that cannot be registered, such as those that are not http or https URLs.
+	Invalid int `json:"invalid"`
+}
+
+// GetImported returns the value of Imported.
+func (s *ImportResult) GetImported() int {
+	return s.Imported
+}
+
+// GetSkipped returns the value of Skipped.
+func (s *ImportResult) GetSkipped() int {
+	return s.Skipped
+}
+
+// GetInvalid returns the value of Invalid.
+func (s *ImportResult) GetInvalid() int {
+	return s.Invalid
+}
+
+// SetImported sets the value of Imported.
+func (s *ImportResult) SetImported(val int) {
+	s.Imported = val
+}
+
+// SetSkipped sets the value of Skipped.
+func (s *ImportResult) SetSkipped(val int) {
+	s.Skipped = val
+}
+
+// SetInvalid sets the value of Invalid.
+func (s *ImportResult) SetInvalid(val int) {
+	s.Invalid = val
+}
+
+func (*ImportResult) importBookmarksRes() {}
 
 // NewOptBool returns new OptBool with value set to v.
 func NewOptBool(v bool) OptBool {

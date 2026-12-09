@@ -13,6 +13,7 @@ const (
 	DeleteBookmarkOperation     OperationName = "DeleteBookmark"
 	GetBookmarkOperation        OperationName = "GetBookmark"
 	GetMeOperation              OperationName = "GetMe"
+	ImportBookmarksOperation    OperationName = "ImportBookmarks"
 	ListBookmarksOperation      OperationName = "ListBookmarks"
 	ListTagsOperation           OperationName = "ListTags"
 	ListUserBookmarksOperation  OperationName = "ListUserBookmarks"
