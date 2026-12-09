@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/url"
 
 	"github.com/travail/vellichor/backend/internal/crypto"
 )
@@ -21,7 +22,24 @@ const (
 	EnvJWTSecret      = "JWT_SECRET"
 	EnvEmailCipherKey = "EMAIL_CIPHER_KEY"
 	EnvServerAddr     = "SERVER_ADDR"
+
+	EnvGoogleClientID     = "GOOGLE_CLIENT_ID"
+	EnvGoogleClientSecret = "GOOGLE_CLIENT_SECRET"
+	EnvGoogleRedirectURL  = "GOOGLE_REDIRECT_URL"
 )
+
+// Google is the Google sign-in client configuration. The three variables are
+// optional as a group: all unset means Google sign-in is disabled.
+type Google struct {
+	ClientID     string
+	ClientSecret string
+	RedirectURL  string
+}
+
+// Enabled reports whether Google sign-in is configured.
+func (g Google) Enabled() bool {
+	return g.ClientID != ""
+}
 
 // Config is everything the server reads from its environment.
 type Config struct {
@@ -37,6 +55,9 @@ type Config struct {
 	EmailCipherKey []byte
 
 	ServerAddr string
+
+	// Google is zero when Google sign-in is not configured.
+	Google Google
 }
 
 // FromEnv reads the configuration through getenv, which is os.Getenv in the
@@ -72,7 +93,47 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	}
 	cfg.EmailCipherKey = key
 
+	google, err := parseGoogle(getenv)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.Google = google
+
 	return cfg, errors.Join(errs...)
+}
+
+// parseGoogle reads the optional Google variables. All three unset disables
+// Google sign-in; a partial set is a configuration mistake and is reported.
+// The error never contains a value.
+func parseGoogle(getenv func(string) string) (Google, error) {
+	g := Google{
+		ClientID:     getenv(EnvGoogleClientID),
+		ClientSecret: getenv(EnvGoogleClientSecret),
+		RedirectURL:  getenv(EnvGoogleRedirectURL),
+	}
+	if g == (Google{}) {
+		return Google{}, nil
+	}
+
+	var errs []error
+	for _, v := range []struct{ name, value string }{
+		{EnvGoogleClientID, g.ClientID},
+		{EnvGoogleClientSecret, g.ClientSecret},
+		{EnvGoogleRedirectURL, g.RedirectURL},
+	} {
+		if v.value == "" {
+			errs = append(errs, fmt.Errorf("%s is required when other GOOGLE_* variables are set", v.name))
+		}
+	}
+	if g.RedirectURL != "" {
+		if u, err := url.Parse(g.RedirectURL); err != nil || u.Scheme == "" || u.Host == "" {
+			errs = append(errs, fmt.Errorf("%s: must be an absolute URL with a scheme and host", EnvGoogleRedirectURL))
+		}
+	}
+	if len(errs) > 0 {
+		return Google{}, errors.Join(errs...)
+	}
+	return g, nil
 }
 
 // parseEmailCipherKey decodes the base64 key and checks its length. The

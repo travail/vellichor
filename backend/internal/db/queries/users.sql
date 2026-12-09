@@ -10,6 +10,14 @@ SELECT * FROM users WHERE google_sub = $1;
 -- name: GetUserByName :one
 SELECT * FROM users WHERE name = $1;
 
+-- name: LinkGoogleSub :one
+-- Sets google_sub only while it is still unset, so two concurrent callbacks
+-- cannot overwrite each other; no row is returned when it was already set.
+UPDATE users
+SET google_sub = $2, updated_at = NOW()
+WHERE id = $1 AND google_sub IS NULL
+RETURNING *;
+
 -- name: CreateUser :one
 INSERT INTO users (id, name, email, password_hash, google_sub)
 VALUES ($1, $2, $3, $4, $5)

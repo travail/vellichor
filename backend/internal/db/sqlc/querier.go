@@ -44,6 +44,9 @@ type Querier interface {
 	GetUserByName(ctx context.Context, name string) (User, error)
 	GetVerificationTokenByHash(ctx context.Context, tokenHash string) (VerificationToken, error)
 	IncrementTagBookmarkCount(ctx context.Context, id uuid.UUID) error
+	// Sets google_sub only while it is still unset, so two concurrent callbacks
+	// cannot overwrite each other; no row is returned when it was already set.
+	LinkGoogleSub(ctx context.Context, arg LinkGoogleSubParams) (User, error)
 	ListBookmarksByUserID(ctx context.Context, arg ListBookmarksByUserIDParams) ([]Bookmark, error)
 	// id is the tie-breaker so that pages stay stable when created_at collides.
 	ListBookmarksWithPageByUserID(ctx context.Context, arg ListBookmarksWithPageByUserIDParams) ([]ListBookmarksWithPageByUserIDRow, error)

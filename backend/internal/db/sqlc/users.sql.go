@@ -122,3 +122,32 @@ func (q *Queries) GetUserByName(ctx context.Context, name string) (User, error) 
 	)
 	return i, err
 }
+
+const linkGoogleSub = `-- name: LinkGoogleSub :one
+UPDATE users
+SET google_sub = $2, updated_at = NOW()
+WHERE id = $1 AND google_sub IS NULL
+RETURNING id, name, email, password_hash, google_sub, created_at, updated_at
+`
+
+type LinkGoogleSubParams struct {
+	ID        uuid.UUID   `json:"id"`
+	GoogleSub pgtype.Text `json:"google_sub"`
+}
+
+// Sets google_sub only while it is still unset, so two concurrent callbacks
+// cannot overwrite each other; no row is returned when it was already set.
+func (q *Queries) LinkGoogleSub(ctx context.Context, arg LinkGoogleSubParams) (User, error) {
+	row := q.db.QueryRow(ctx, linkGoogleSub, arg.ID, arg.GoogleSub)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.PasswordHash,
+		&i.GoogleSub,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}

@@ -23,6 +23,7 @@ type Handler struct {
 	queries     db.Querier
 	emailCipher *crypto.EmailCipher
 	tokens      *auth.TokenService
+	google      *googleSignIn // nil until EnableGoogle is called
 	// meta fetches the metadata of a newly bookmarked page. nil disables the
 	// fetch, which is the default.
 	meta pagemeta.Fetcher
