@@ -2,6 +2,7 @@ package bookmarkhtml
 
 import (
 	"bytes"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -110,6 +111,24 @@ func TestWrite(t *testing.T) {
 			t.Errorf("entries are out of order:\n%s", got)
 		}
 	})
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
+
+func TestWriteReturnsWriteError(t *testing.T) {
+	// More entries than the internal buffer holds, so the error also surfaces
+	// before the final flush.
+	entries := make([]Entry, 200)
+	for i := range entries {
+		entries[i] = Entry{URL: "https://example.com/" + strings.Repeat("x", 50)}
+	}
+	for _, n := range []int{0, len(entries)} {
+		if err := Write(failingWriter{}, entries[:n]); err == nil {
+			t.Errorf("Write with %d entries to a failing writer returned nil", n)
+		}
+	}
 }
 
 func TestExportTags(t *testing.T) {

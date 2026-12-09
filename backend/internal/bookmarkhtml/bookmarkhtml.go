@@ -27,36 +27,59 @@ type Entry struct {
 // several tags is not duplicated into several folders on import.
 func Write(w io.Writer, entries []Entry) error {
 	bw := bufio.NewWriter(w)
+	sw := &stickyWriter{w: bw}
 
-	bw.WriteString("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n")
-	bw.WriteString("<!-- This is an automatically generated file. It will be read and overwritten. DO NOT EDIT! -->\n")
-	bw.WriteString("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n")
-	bw.WriteString("<TITLE>Bookmarks</TITLE>\n")
-	bw.WriteString("<H1>Bookmarks</H1>\n")
-	bw.WriteString("<DL><p>\n")
+	sw.printf("%s", fileHeader)
 	for _, e := range entries {
-		writeEntry(bw, e)
+		writeEntry(sw, e)
 	}
-	bw.WriteString("</DL><p>\n")
+	sw.printf("%s", fileFooter)
 
+	if sw.err != nil {
+		return sw.err
+	}
 	return bw.Flush()
 }
 
-func writeEntry(bw *bufio.Writer, e Entry) {
+const (
+	fileHeader = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n" +
+		"<!-- This is an automatically generated file. It will be read and overwritten. DO NOT EDIT! -->\n" +
+		"<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n" +
+		"<TITLE>Bookmarks</TITLE>\n" +
+		"<H1>Bookmarks</H1>\n" +
+		"<DL><p>\n"
+	fileFooter = "</DL><p>\n"
+)
+
+// stickyWriter remembers the first write error and skips every write after it,
+// so that the caller checks once instead of after each write.
+type stickyWriter struct {
+	w   io.Writer
+	err error
+}
+
+func (s *stickyWriter) printf(format string, args ...any) {
+	if s.err != nil {
+		return
+	}
+	_, s.err = fmt.Fprintf(s.w, format, args...)
+}
+
+func writeEntry(sw *stickyWriter, e Entry) {
 	title := e.Title
 	if strings.TrimSpace(title) == "" {
 		title = e.URL
 	}
 
-	fmt.Fprintf(bw, "    <DT><A HREF=\"%s\" ADD_DATE=\"%d\" LAST_MODIFIED=\"%d\"",
+	sw.printf("    <DT><A HREF=\"%s\" ADD_DATE=\"%d\" LAST_MODIFIED=\"%d\"",
 		html.EscapeString(e.URL), e.AddedAt.Unix(), e.ModifiedAt.Unix())
 	if tags := exportTags(e.Tags); len(tags) > 0 {
-		fmt.Fprintf(bw, " TAGS=\"%s\"", html.EscapeString(strings.Join(tags, ",")))
+		sw.printf(" TAGS=\"%s\"", html.EscapeString(strings.Join(tags, ",")))
 	}
-	fmt.Fprintf(bw, ">%s</A>\n", html.EscapeString(title))
+	sw.printf(">%s</A>\n", html.EscapeString(title))
 
 	if desc := strings.TrimSpace(e.Description); desc != "" {
-		fmt.Fprintf(bw, "    <DD>%s\n", html.EscapeString(desc))
+		sw.printf("    <DD>%s\n", html.EscapeString(desc))
 	}
 }
 
