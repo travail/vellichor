@@ -22,6 +22,7 @@ type Handler struct {
 	queries     db.Querier
 	emailCipher *crypto.EmailCipher
 	tokens      *auth.TokenService
+	google      *googleSignIn // nil until EnableGoogle is called
 }
 
 // New builds a Handler. tokens issues the JWT returned by CompleteSignUp and

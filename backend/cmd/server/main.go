@@ -22,6 +22,7 @@ import (
 	"github.com/travail/vellichor/backend/internal/config"
 	"github.com/travail/vellichor/backend/internal/crypto"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
+	"github.com/travail/vellichor/backend/internal/googleauth"
 	"github.com/travail/vellichor/backend/internal/handler"
 )
 
@@ -67,6 +68,13 @@ func run() error {
 	tokens := auth.NewTokenService(cfg.JWTSecret, jwtTTL)
 	securityHandler := auth.NewSecurityHandler(tokens)
 	h := handler.New(pool, emailCipher, tokens)
+	if cfg.Google.Enabled() {
+		h.EnableGoogle(googleauth.NewProvider(googleauth.Config{
+			ClientID:     cfg.Google.ClientID,
+			ClientSecret: cfg.Google.ClientSecret,
+			RedirectURL:  cfg.Google.RedirectURL,
+		}, nil), cfg.JWTSecret)
+	}
 
 	server, err := api.NewServer(h, securityHandler)
 	if err != nil {
