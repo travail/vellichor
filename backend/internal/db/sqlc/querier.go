@@ -13,6 +13,7 @@ import (
 
 type Querier interface {
 	CountBookmarksByUserID(ctx context.Context, userID uuid.UUID) (int64, error)
+	CountPublicBookmarksByUserID(ctx context.Context, userID uuid.UUID) (int64, error)
 	CreateBookmark(ctx context.Context, arg CreateBookmarkParams) (Bookmark, error)
 	CreateBookmarkTag(ctx context.Context, arg CreateBookmarkTagParams) error
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
@@ -48,6 +49,8 @@ type Querier interface {
 	// id is the tie-breaker so that pages stay stable when created_at collides.
 	ListBookmarksWithPageByUserID(ctx context.Context, arg ListBookmarksWithPageByUserIDParams) ([]ListBookmarksWithPageByUserIDRow, error)
 	ListPublicBookmarksByUsername(ctx context.Context, arg ListPublicBookmarksByUsernameParams) ([]Bookmark, error)
+	// Same columns as ListBookmarksWithPageByUserID, restricted to public bookmarks.
+	ListPublicBookmarksWithPageByUserID(ctx context.Context, arg ListPublicBookmarksWithPageByUserIDParams) ([]ListPublicBookmarksWithPageByUserIDRow, error)
 	ListTags(ctx context.Context, dollar_1 string) ([]Tag, error)
 	ListTagsByUserID(ctx context.Context, arg ListTagsByUserIDParams) ([]Tag, error)
 	UpdateBookmark(ctx context.Context, arg UpdateBookmarkParams) (Bookmark, error)
