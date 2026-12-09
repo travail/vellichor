@@ -59,6 +59,20 @@ func (q *Queries) DeleteBookmark(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const deleteBookmarkByIDAndUserID = `-- name: DeleteBookmarkByIDAndUserID :exec
+DELETE FROM bookmarks WHERE id = $1 AND user_id = $2
+`
+
+type DeleteBookmarkByIDAndUserIDParams struct {
+	ID     uuid.UUID `json:"id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) DeleteBookmarkByIDAndUserID(ctx context.Context, arg DeleteBookmarkByIDAndUserIDParams) error {
+	_, err := q.db.Exec(ctx, deleteBookmarkByIDAndUserID, arg.ID, arg.UserID)
+	return err
+}
+
 const getBookmarkByID = `-- name: GetBookmarkByID :one
 SELECT id, user_id, page_id, tags, rate, is_public, created_at, updated_at FROM bookmarks WHERE id = $1
 `
@@ -75,6 +89,63 @@ func (q *Queries) GetBookmarkByID(ctx context.Context, id uuid.UUID) (Bookmark, 
 		&i.IsPublic,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getBookmarkWithPageByIDAndUserIDForUpdate = `-- name: GetBookmarkWithPageByIDAndUserIDForUpdate :one
+SELECT
+    b.id          AS bookmark_id,
+    b.rate,
+    b.is_public,
+    b.created_at  AS bookmark_created_at,
+    b.updated_at  AS bookmark_updated_at,
+    p.id          AS page_id,
+    p.url         AS page_url,
+    p.title       AS page_title,
+    p.description AS page_description,
+    p.favicon_url AS page_favicon_url
+FROM bookmarks b
+JOIN pages p ON p.id = b.page_id
+WHERE b.id = $1 AND b.user_id = $2
+FOR UPDATE OF b
+`
+
+type GetBookmarkWithPageByIDAndUserIDForUpdateParams struct {
+	ID     uuid.UUID `json:"id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+type GetBookmarkWithPageByIDAndUserIDForUpdateRow struct {
+	BookmarkID        uuid.UUID          `json:"bookmark_id"`
+	Rate              pgtype.Int2        `json:"rate"`
+	IsPublic          bool               `json:"is_public"`
+	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
+	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
+	PageID            uuid.UUID          `json:"page_id"`
+	PageUrl           string             `json:"page_url"`
+	PageTitle         pgtype.Text        `json:"page_title"`
+	PageDescription   pgtype.Text        `json:"page_description"`
+	PageFaviconUrl    pgtype.Text        `json:"page_favicon_url"`
+}
+
+// Same columns as GetBookmarkWithPageByIDAndUserID. FOR UPDATE OF b locks the
+// bookmarks row only: pages rows are shared by every user who bookmarked the
+// same URL, and locking them would make unrelated requests wait.
+func (q *Queries) GetBookmarkWithPageByIDAndUserIDForUpdate(ctx context.Context, arg GetBookmarkWithPageByIDAndUserIDForUpdateParams) (GetBookmarkWithPageByIDAndUserIDForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getBookmarkWithPageByIDAndUserIDForUpdate, arg.ID, arg.UserID)
+	var i GetBookmarkWithPageByIDAndUserIDForUpdateRow
+	err := row.Scan(
+		&i.BookmarkID,
+		&i.Rate,
+		&i.IsPublic,
+		&i.BookmarkCreatedAt,
+		&i.BookmarkUpdatedAt,
+		&i.PageID,
+		&i.PageUrl,
+		&i.PageTitle,
+		&i.PageDescription,
+		&i.PageFaviconUrl,
 	)
 	return i, err
 }
@@ -200,4 +271,34 @@ func (q *Queries) UpdateBookmark(ctx context.Context, arg UpdateBookmarkParams) 
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const updateBookmarkRateAndVisibility = `-- name: UpdateBookmarkRateAndVisibility :one
+UPDATE bookmarks
+SET rate       = $1,
+    is_public  = $2,
+    updated_at = NOW()
+WHERE id = $3 AND user_id = $4
+RETURNING updated_at
+`
+
+type UpdateBookmarkRateAndVisibilityParams struct {
+	Rate     pgtype.Int2 `json:"rate"`
+	IsPublic bool        `json:"is_public"`
+	ID       uuid.UUID   `json:"id"`
+	UserID   uuid.UUID   `json:"user_id"`
+}
+
+// Unlike UpdateBookmark, it is scoped to the owner and leaves the legacy
+// bookmarks.tags column alone (tags live in bookmark_tags).
+func (q *Queries) UpdateBookmarkRateAndVisibility(ctx context.Context, arg UpdateBookmarkRateAndVisibilityParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, updateBookmarkRateAndVisibility,
+		arg.Rate,
+		arg.IsPublic,
+		arg.ID,
+		arg.UserID,
+	)
+	var updated_at pgtype.Timestamptz
+	err := row.Scan(&updated_at)
+	return updated_at, err
 }

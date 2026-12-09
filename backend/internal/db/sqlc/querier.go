@@ -19,11 +19,17 @@ type Querier interface {
 	CreateVerificationToken(ctx context.Context, arg CreateVerificationTokenParams) (VerificationToken, error)
 	DecrementTagBookmarkCount(ctx context.Context, id uuid.UUID) error
 	DeleteBookmark(ctx context.Context, id uuid.UUID) error
+	DeleteBookmarkByIDAndUserID(ctx context.Context, arg DeleteBookmarkByIDAndUserIDParams) error
+	DeleteBookmarkTag(ctx context.Context, arg DeleteBookmarkTagParams) error
 	DeleteBookmarkTagsByBookmarkID(ctx context.Context, bookmarkID uuid.UUID) error
 	DeleteExpiredVerificationTokens(ctx context.Context) error
 	DeleteVerificationToken(ctx context.Context, id uuid.UUID) error
 	GetBookmarkByID(ctx context.Context, id uuid.UUID) (Bookmark, error)
 	GetBookmarkWithPageByIDAndUserID(ctx context.Context, arg GetBookmarkWithPageByIDAndUserIDParams) (GetBookmarkWithPageByIDAndUserIDRow, error)
+	// Same columns as GetBookmarkWithPageByIDAndUserID. FOR UPDATE OF b locks the
+	// bookmarks row only: pages rows are shared by every user who bookmarked the
+	// same URL, and locking them would make unrelated requests wait.
+	GetBookmarkWithPageByIDAndUserIDForUpdate(ctx context.Context, arg GetBookmarkWithPageByIDAndUserIDForUpdateParams) (GetBookmarkWithPageByIDAndUserIDForUpdateRow, error)
 	// Unlike UpsertPage, an existing row keeps its metadata (title, description,
 	// favicon_url). The no-op DO UPDATE is needed so RETURNING yields the row.
 	GetOrCreatePage(ctx context.Context, arg GetOrCreatePageParams) (Page, error)
@@ -45,6 +51,9 @@ type Querier interface {
 	ListTags(ctx context.Context, dollar_1 string) ([]Tag, error)
 	ListTagsByUserID(ctx context.Context, arg ListTagsByUserIDParams) ([]Tag, error)
 	UpdateBookmark(ctx context.Context, arg UpdateBookmarkParams) (Bookmark, error)
+	// Unlike UpdateBookmark, it is scoped to the owner and leaves the legacy
+	// bookmarks.tags column alone (tags live in bookmark_tags).
+	UpdateBookmarkRateAndVisibility(ctx context.Context, arg UpdateBookmarkRateAndVisibilityParams) (pgtype.Timestamptz, error)
 	// Fills only the metadata columns that are still NULL, so a page shared by
 	// many users never has a stored value overwritten. Pass NULL, not an empty
 	// string, for a value that was not found: COALESCE would store '' and the
