@@ -230,6 +230,8 @@ export interface components {
             page: components["schemas"]["Page"];
             tags: components["schemas"]["Tag"][];
             rate?: number | null;
+            /** @description The owner's private memo. Null when there is none. It is never returned by the public list of a user's bookmarks, even for a public bookmark. */
+            note?: string | null;
             isPublic: boolean;
             /** Format: date-time */
             createdAt: string;
@@ -242,6 +244,8 @@ export interface components {
             /** @default [] */
             tags?: string[];
             rate?: number | null;
+            /** @description A private memo of at most 2000 characters. Surrounding whitespace is removed, and a blank memo is stored as none. Control characters other than newline and tab are rejected. Omitted or null means no memo; on update it clears the memo. */
+            note?: string | null;
             /** @default false */
             isPublic?: boolean;
         };

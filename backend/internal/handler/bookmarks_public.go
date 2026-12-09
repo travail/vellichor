@@ -72,6 +72,10 @@ func (h *Handler) ListUserBookmarks(ctx context.Context, params api.ListUserBook
 		if err != nil {
 			return nil, err
 		}
+		// The note is the owner's private memo: it is not shown in the public
+		// view, even for a public bookmark. Reset it to unset so that the
+		// response omits the key.
+		item.Note = api.OptNilString{}
 		res.Items = append(res.Items, item)
 	}
 	return res, nil

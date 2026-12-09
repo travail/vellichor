@@ -15,8 +15,8 @@ ORDER BY b.created_at DESC
 LIMIT $2 OFFSET $3;
 
 -- name: CreateBookmark :one
-INSERT INTO bookmarks (id, user_id, page_id, tags, rate, is_public)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO bookmarks (id, user_id, page_id, tags, rate, note, is_public)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING *;
 
 -- name: UpdateBookmark :one
@@ -38,6 +38,7 @@ DELETE FROM bookmarks WHERE id = $1;
 SELECT
     b.id          AS bookmark_id,
     b.rate,
+    b.note,
     b.is_public,
     b.created_at  AS bookmark_created_at,
     b.updated_at  AS bookmark_updated_at,
@@ -51,11 +52,12 @@ JOIN pages p ON p.id = b.page_id
 WHERE b.id = @id AND b.user_id = @user_id
 FOR UPDATE OF b;
 
--- name: UpdateBookmarkRateAndVisibility :one
+-- name: UpdateBookmarkRateNoteAndVisibility :one
 -- Unlike UpdateBookmark, it is scoped to the owner and leaves the legacy
 -- bookmarks.tags column alone (tags live in bookmark_tags).
 UPDATE bookmarks
 SET rate       = @rate,
+    note       = @note,
     is_public  = @is_public,
     updated_at = NOW()
 WHERE id = @id AND user_id = @user_id

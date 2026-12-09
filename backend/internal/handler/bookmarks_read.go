@@ -21,6 +21,7 @@ import (
 type bookmarkRow struct {
 	bookmarkID uuid.UUID
 	rate       pgtype.Int2
+	note       pgtype.Text
 	isPublic   bool
 	createdAt  pgtype.Timestamptz
 	updatedAt  pgtype.Timestamptz
@@ -125,6 +126,7 @@ func rowToAPI(r db.ListBookmarksWithPageByUserIDRow, tags []api.Tag) (api.Bookma
 	return bookmarkToAPI(bookmarkRow{
 		bookmarkID: r.BookmarkID,
 		rate:       r.Rate,
+		note:       r.Note,
 		isPublic:   r.IsPublic,
 		createdAt:  r.BookmarkCreatedAt,
 		updatedAt:  r.BookmarkUpdatedAt,
@@ -178,5 +180,6 @@ func bookmarkToAPI(r bookmarkRow, tags []api.Tag) (api.Bookmark, error) {
 	} else {
 		res.Rate.SetToNull()
 	}
+	res.Note = optNilString(r.note)
 	return res, nil
 }

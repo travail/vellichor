@@ -16,10 +16,10 @@ import (
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
 )
 
-// UpdateBookmark replaces the tags, rate and visibility of one bookmark of the
-// authenticated user with the request's. It is a full replacement: omitted
-// tags clear the tags, an omitted or null rate clears the rate, and an omitted
-// isPublic is false. The URL cannot change; it must match the bookmarked
+// UpdateBookmark replaces the tags, rate, note and visibility of one bookmark of
+// the authenticated user with the request's. It is a full replacement: omitted
+// tags clear the tags, an omitted or null rate clears the rate, an omitted or
+// null note clears the note, and an omitted isPublic is false. The URL cannot change; it must match the bookmarked
 // page's. A bookmark that does not exist and one that belongs to another user
 // both respond 404, whatever the request says. The 401 response for an
 // unauthenticated request is produced by the security layer before this
@@ -31,6 +31,11 @@ func (h *Handler) UpdateBookmark(ctx context.Context, req *api.BookmarkInput, pa
 	}
 
 	wantTags, err := normalizeTagNames(req.Tags)
+	if err != nil {
+		return &api.UpdateBookmarkBadRequest{Message: err.Error()}, nil
+	}
+
+	note, err := normalizeNote(req.Note)
 	if err != nil {
 		return &api.UpdateBookmarkBadRequest{Message: err.Error()}, nil
 	}
@@ -77,10 +82,11 @@ func (h *Handler) UpdateBookmark(ctx context.Context, req *api.BookmarkInput, pa
 		return nil, err
 	}
 
-	updatedAt, err := q.UpdateBookmarkRateAndVisibility(ctx, db.UpdateBookmarkRateAndVisibilityParams{
+	updatedAt, err := q.UpdateBookmarkRateNoteAndVisibility(ctx, db.UpdateBookmarkRateNoteAndVisibilityParams{
 		ID:       row.BookmarkID,
 		UserID:   userID,
 		Rate:     rate,
+		Note:     note,
 		IsPublic: req.IsPublic.Or(false),
 	})
 	if err != nil {
@@ -109,6 +115,7 @@ func (h *Handler) UpdateBookmark(ctx context.Context, req *api.BookmarkInput, pa
 	res, err := bookmarkToAPI(bookmarkRow{
 		bookmarkID: row.BookmarkID,
 		rate:       rate,
+		note:       note,
 		isPublic:   req.IsPublic.Or(false),
 		createdAt:  row.BookmarkCreatedAt,
 		updatedAt:  updatedAt,

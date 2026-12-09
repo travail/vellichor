@@ -70,13 +70,16 @@ func (s *BearerAuth) SetRoles(val []string) {
 
 // Ref: #/components/schemas/Bookmark
 type Bookmark struct {
-	ID        uuid.UUID `json:"id"`
-	Page      Page      `json:"page"`
-	Tags      []Tag     `json:"tags"`
-	Rate      OptNilInt `json:"rate"`
-	IsPublic  bool      `json:"isPublic"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID   uuid.UUID `json:"id"`
+	Page Page      `json:"page"`
+	Tags []Tag     `json:"tags"`
+	Rate OptNilInt `json:"rate"`
+	// The owner's private memo. Null when there is none. It is never returned by the public list of a
+	// user's bookmarks, even for a public bookmark.
+	Note      OptNilString `json:"note"`
+	IsPublic  bool         `json:"isPublic"`
+	CreatedAt time.Time    `json:"createdAt"`
+	UpdatedAt time.Time    `json:"updatedAt"`
 }
 
 // GetID returns the value of ID.
@@ -97,6 +100,11 @@ func (s *Bookmark) GetTags() []Tag {
 // GetRate returns the value of Rate.
 func (s *Bookmark) GetRate() OptNilInt {
 	return s.Rate
+}
+
+// GetNote returns the value of Note.
+func (s *Bookmark) GetNote() OptNilString {
+	return s.Note
 }
 
 // GetIsPublic returns the value of IsPublic.
@@ -134,6 +142,11 @@ func (s *Bookmark) SetRate(val OptNilInt) {
 	s.Rate = val
 }
 
+// SetNote sets the value of Note.
+func (s *Bookmark) SetNote(val OptNilString) {
+	s.Note = val
+}
+
 // SetIsPublic sets the value of IsPublic.
 func (s *Bookmark) SetIsPublic(val bool) {
 	s.IsPublic = val
@@ -155,10 +168,14 @@ func (*Bookmark) updateBookmarkRes() {}
 
 // Ref: #/components/schemas/BookmarkInput
 type BookmarkInput struct {
-	URL      url.URL   `json:"url"`
-	Tags     []string  `json:"tags"`
-	Rate     OptNilInt `json:"rate"`
-	IsPublic OptBool   `json:"isPublic"`
+	URL  url.URL   `json:"url"`
+	Tags []string  `json:"tags"`
+	Rate OptNilInt `json:"rate"`
+	// A private memo of at most 2000 characters. Surrounding whitespace is removed, and a blank memo is
+	// stored as none. Control characters other than newline and tab are rejected. Omitted or null means no
+	// memo; on update it clears the memo.
+	Note     OptNilString `json:"note"`
+	IsPublic OptBool      `json:"isPublic"`
 }
 
 // GetURL returns the value of URL.
@@ -174,6 +191,11 @@ func (s *BookmarkInput) GetTags() []string {
 // GetRate returns the value of Rate.
 func (s *BookmarkInput) GetRate() OptNilInt {
 	return s.Rate
+}
+
+// GetNote returns the value of Note.
+func (s *BookmarkInput) GetNote() OptNilString {
+	return s.Note
 }
 
 // GetIsPublic returns the value of IsPublic.
@@ -194,6 +216,11 @@ func (s *BookmarkInput) SetTags(val []string) {
 // SetRate sets the value of Rate.
 func (s *BookmarkInput) SetRate(val OptNilInt) {
 	s.Rate = val
+}
+
+// SetNote sets the value of Note.
+func (s *BookmarkInput) SetNote(val OptNilString) {
+	s.Note = val
 }
 
 // SetIsPublic sets the value of IsPublic.

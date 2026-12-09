@@ -38,6 +38,7 @@ const getBookmarkWithPageByIDAndUserID = `-- name: GetBookmarkWithPageByIDAndUse
 SELECT
     b.id          AS bookmark_id,
     b.rate,
+    b.note,
     b.is_public,
     b.created_at  AS bookmark_created_at,
     b.updated_at  AS bookmark_updated_at,
@@ -59,6 +60,7 @@ type GetBookmarkWithPageByIDAndUserIDParams struct {
 type GetBookmarkWithPageByIDAndUserIDRow struct {
 	BookmarkID        uuid.UUID          `json:"bookmark_id"`
 	Rate              pgtype.Int2        `json:"rate"`
+	Note              pgtype.Text        `json:"note"`
 	IsPublic          bool               `json:"is_public"`
 	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
 	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
@@ -75,6 +77,7 @@ func (q *Queries) GetBookmarkWithPageByIDAndUserID(ctx context.Context, arg GetB
 	err := row.Scan(
 		&i.BookmarkID,
 		&i.Rate,
+		&i.Note,
 		&i.IsPublic,
 		&i.BookmarkCreatedAt,
 		&i.BookmarkUpdatedAt,
@@ -133,6 +136,7 @@ const listBookmarksWithPageByUserID = `-- name: ListBookmarksWithPageByUserID :m
 SELECT
     b.id          AS bookmark_id,
     b.rate,
+    b.note,
     b.is_public,
     b.created_at  AS bookmark_created_at,
     b.updated_at  AS bookmark_updated_at,
@@ -157,6 +161,7 @@ type ListBookmarksWithPageByUserIDParams struct {
 type ListBookmarksWithPageByUserIDRow struct {
 	BookmarkID        uuid.UUID          `json:"bookmark_id"`
 	Rate              pgtype.Int2        `json:"rate"`
+	Note              pgtype.Text        `json:"note"`
 	IsPublic          bool               `json:"is_public"`
 	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
 	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
@@ -180,6 +185,7 @@ func (q *Queries) ListBookmarksWithPageByUserID(ctx context.Context, arg ListBoo
 		if err := rows.Scan(
 			&i.BookmarkID,
 			&i.Rate,
+			&i.Note,
 			&i.IsPublic,
 			&i.BookmarkCreatedAt,
 			&i.BookmarkUpdatedAt,
@@ -203,6 +209,7 @@ const listPublicBookmarksWithPageByUserID = `-- name: ListPublicBookmarksWithPag
 SELECT
     b.id          AS bookmark_id,
     b.rate,
+    b.note,
     b.is_public,
     b.created_at  AS bookmark_created_at,
     b.updated_at  AS bookmark_updated_at,
@@ -227,6 +234,7 @@ type ListPublicBookmarksWithPageByUserIDParams struct {
 type ListPublicBookmarksWithPageByUserIDRow struct {
 	BookmarkID        uuid.UUID          `json:"bookmark_id"`
 	Rate              pgtype.Int2        `json:"rate"`
+	Note              pgtype.Text        `json:"note"`
 	IsPublic          bool               `json:"is_public"`
 	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
 	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
@@ -250,6 +258,7 @@ func (q *Queries) ListPublicBookmarksWithPageByUserID(ctx context.Context, arg L
 		if err := rows.Scan(
 			&i.BookmarkID,
 			&i.Rate,
+			&i.Note,
 			&i.IsPublic,
 			&i.BookmarkCreatedAt,
 			&i.BookmarkUpdatedAt,

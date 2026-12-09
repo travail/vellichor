@@ -18,6 +18,7 @@ type Bookmark struct {
 	IsPublic  bool               `json:"is_public"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	Note      pgtype.Text        `json:"note"`
 }
 
 type BookmarkTag struct {

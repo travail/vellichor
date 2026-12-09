@@ -51,6 +51,11 @@ func (h *Handler) CreateBookmark(ctx context.Context, req *api.BookmarkInput) (a
 		return &api.CreateBookmarkBadRequest{Message: err.Error()}, nil
 	}
 
+	note, err := normalizeNote(req.Note)
+	if err != nil {
+		return &api.CreateBookmarkBadRequest{Message: err.Error()}, nil
+	}
+
 	var rate pgtype.Int2
 	if req.Rate.IsSet() && !req.Rate.IsNull() {
 		rate = pgtype.Int2{Int16: int16(req.Rate.Value), Valid: true}
@@ -84,6 +89,7 @@ func (h *Handler) CreateBookmark(ctx context.Context, req *api.BookmarkInput) (a
 		UserID:   userID,
 		PageID:   page.ID,
 		Rate:     rate,
+		Note:     note,
 		IsPublic: req.IsPublic.Or(false),
 	})
 	if err != nil {
@@ -157,6 +163,7 @@ func (h *Handler) CreateBookmark(ctx context.Context, req *api.BookmarkInput) (a
 	} else {
 		res.Rate.SetToNull()
 	}
+	res.Note = optNilString(bookmark.Note)
 	return res, nil
 }
 
@@ -217,6 +224,34 @@ func optNilString(t pgtype.Text) api.OptNilString {
 		return o
 	}
 	return api.NewOptNilString(t.String)
+}
+
+// maxNoteLength is the length limit of bookmarks.note, counted in runes. The
+// spec's maxLength and the column's CHECK constraint use the same limit; the
+// generated request validation answers 400 before a handler runs.
+const maxNoteLength = 2000
+
+// normalizeNote converts the note of a request to the value stored in
+// bookmarks.note. Surrounding whitespace is removed first; a note that is
+// empty then, or was omitted or null, is NULL. It rejects control characters
+// other than newline, carriage return and tab (Postgres rejects NUL in text,
+// which would otherwise surface as a 500) and, as a safety net behind the
+// generated validation, a note longer than maxNoteLength runes.
+func normalizeNote(note api.OptNilString) (pgtype.Text, error) {
+	if !note.IsSet() || note.IsNull() {
+		return pgtype.Text{}, nil
+	}
+	s := strings.TrimSpace(note.Value)
+	if utf8.RuneCountInString(s) > maxNoteLength {
+		return pgtype.Text{}, errors.New("note must be at most 2000 characters")
+	}
+	isForbidden := func(r rune) bool {
+		return unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t'
+	}
+	if strings.IndexFunc(s, isForbidden) >= 0 {
+		return pgtype.Text{}, errors.New("note must not contain control characters")
+	}
+	return textOrNull(s), nil
 }
 
 // normalizeTagNames trims each name, drops empty ones and duplicates, and

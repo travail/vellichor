@@ -6,6 +6,7 @@ SELECT count(*) FROM bookmarks WHERE user_id = $1;
 SELECT
     b.id          AS bookmark_id,
     b.rate,
+    b.note,
     b.is_public,
     b.created_at  AS bookmark_created_at,
     b.updated_at  AS bookmark_updated_at,
@@ -24,6 +25,7 @@ LIMIT @row_limit OFFSET @row_offset;
 SELECT
     b.id          AS bookmark_id,
     b.rate,
+    b.note,
     b.is_public,
     b.created_at  AS bookmark_created_at,
     b.updated_at  AS bookmark_updated_at,
@@ -44,6 +46,7 @@ SELECT count(*) FROM bookmarks WHERE user_id = $1 AND is_public;
 SELECT
     b.id          AS bookmark_id,
     b.rate,
+    b.note,
     b.is_public,
     b.created_at  AS bookmark_created_at,
     b.updated_at  AS bookmark_updated_at,
