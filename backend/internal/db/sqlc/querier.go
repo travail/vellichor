@@ -12,7 +12,10 @@ import (
 )
 
 type Querier interface {
-	CountBookmarksByUserID(ctx context.Context, userID uuid.UUID) (int64, error)
+	// The filter conditions must stay identical to ListBookmarksWithPageByUserID so
+	// that total matches the listed rows. q is a LIKE pattern (callers escape
+	// \, % and _); every filter is skipped when its parameter is NULL.
+	CountBookmarksByUserID(ctx context.Context, arg CountBookmarksByUserIDParams) (int64, error)
 	CountPublicBookmarksByUserID(ctx context.Context, userID uuid.UUID) (int64, error)
 	CreateBookmark(ctx context.Context, arg CreateBookmarkParams) (Bookmark, error)
 	CreateBookmarkTag(ctx context.Context, arg CreateBookmarkTagParams) error
@@ -50,6 +53,7 @@ type Querier interface {
 	LinkGoogleSub(ctx context.Context, arg LinkGoogleSubParams) (User, error)
 	ListBookmarksByUserID(ctx context.Context, arg ListBookmarksByUserIDParams) ([]Bookmark, error)
 	// id is the tie-breaker so that pages stay stable when created_at collides.
+	// The filter conditions must stay identical to CountBookmarksByUserID.
 	ListBookmarksWithPageByUserID(ctx context.Context, arg ListBookmarksWithPageByUserIDParams) ([]ListBookmarksWithPageByUserIDRow, error)
 	ListPublicBookmarksByUsername(ctx context.Context, arg ListPublicBookmarksByUsernameParams) ([]Bookmark, error)
 	// Same columns as ListBookmarksWithPageByUserID, restricted to public bookmarks.

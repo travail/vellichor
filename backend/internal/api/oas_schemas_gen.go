@@ -317,7 +317,6 @@ func (s *Error) SetMessage(val string) {
 
 func (*Error) authGoogleCallbackRes() {}
 func (*Error) getMeRes()              {}
-func (*Error) listBookmarksRes()      {}
 func (*Error) listTagsRes()           {}
 func (*Error) listUserBookmarksRes()  {}
 func (*Error) signInRes()             {}
@@ -356,6 +355,14 @@ func (s *GoogleCallbackInput) SetCode(val string) {
 func (s *GoogleCallbackInput) SetState(val OptString) {
 	s.State = val
 }
+
+type ListBookmarksBadRequest Error
+
+func (*ListBookmarksBadRequest) listBookmarksRes() {}
+
+type ListBookmarksUnauthorized Error
+
+func (*ListBookmarksUnauthorized) listBookmarksRes() {}
 
 // NewOptBool returns new OptBool with value set to v.
 func NewOptBool(v bool) OptBool {

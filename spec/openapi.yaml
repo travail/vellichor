@@ -459,13 +459,47 @@ paths:
             minimum: 1
             maximum: 100
             default: 20
+        - name: q
+          in: query
+          description: >-
+            Case-insensitive substring search over the page title, description
+            and URL. Leading and trailing whitespace is ignored and a blank
+            value is the same as omitting it. A value containing invalid UTF-8
+            or a NUL character is rejected with 400.
+          schema:
+            type: string
+            maxLength: 200
+        - name: tag
+          in: query
+          description: >-
+            Exact tag name (case-sensitive). Leading and trailing whitespace is
+            ignored and a blank value is the same as omitting it.
+          schema:
+            type: string
+            maxLength: 100
+        - name: rate
+          in: query
+          description: >-
+            Minimum rate. Bookmarks without a rate are excluded.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5
       responses:
         "200":
-          description: A list of bookmarks
+          description: >-
+            A list of bookmarks. When several filters are given they are
+            combined with AND, and total counts the filtered bookmarks.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/BookmarkList"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "401":
           description: Unauthorized
           content:
