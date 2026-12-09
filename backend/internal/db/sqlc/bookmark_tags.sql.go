@@ -25,6 +25,20 @@ func (q *Queries) CreateBookmarkTag(ctx context.Context, arg CreateBookmarkTagPa
 	return err
 }
 
+const deleteBookmarkTag = `-- name: DeleteBookmarkTag :exec
+DELETE FROM bookmark_tags WHERE bookmark_id = $1 AND tag_id = $2
+`
+
+type DeleteBookmarkTagParams struct {
+	BookmarkID uuid.UUID `json:"bookmark_id"`
+	TagID      uuid.UUID `json:"tag_id"`
+}
+
+func (q *Queries) DeleteBookmarkTag(ctx context.Context, arg DeleteBookmarkTagParams) error {
+	_, err := q.db.Exec(ctx, deleteBookmarkTag, arg.BookmarkID, arg.TagID)
+	return err
+}
+
 const deleteBookmarkTagsByBookmarkID = `-- name: DeleteBookmarkTagsByBookmarkID :exec
 DELETE FROM bookmark_tags WHERE bookmark_id = $1
 `
