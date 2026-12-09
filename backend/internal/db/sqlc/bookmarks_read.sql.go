@@ -23,6 +23,17 @@ func (q *Queries) CountBookmarksByUserID(ctx context.Context, userID uuid.UUID) 
 	return count, err
 }
 
+const countPublicBookmarksByUserID = `-- name: CountPublicBookmarksByUserID :one
+SELECT count(*) FROM bookmarks WHERE user_id = $1 AND is_public
+`
+
+func (q *Queries) CountPublicBookmarksByUserID(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countPublicBookmarksByUserID, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const getBookmarkWithPageByIDAndUserID = `-- name: GetBookmarkWithPageByIDAndUserID :one
 SELECT
     b.id          AS bookmark_id,
@@ -166,6 +177,76 @@ func (q *Queries) ListBookmarksWithPageByUserID(ctx context.Context, arg ListBoo
 	var items []ListBookmarksWithPageByUserIDRow
 	for rows.Next() {
 		var i ListBookmarksWithPageByUserIDRow
+		if err := rows.Scan(
+			&i.BookmarkID,
+			&i.Rate,
+			&i.IsPublic,
+			&i.BookmarkCreatedAt,
+			&i.BookmarkUpdatedAt,
+			&i.PageID,
+			&i.PageUrl,
+			&i.PageTitle,
+			&i.PageDescription,
+			&i.PageFaviconUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPublicBookmarksWithPageByUserID = `-- name: ListPublicBookmarksWithPageByUserID :many
+SELECT
+    b.id          AS bookmark_id,
+    b.rate,
+    b.is_public,
+    b.created_at  AS bookmark_created_at,
+    b.updated_at  AS bookmark_updated_at,
+    p.id          AS page_id,
+    p.url         AS page_url,
+    p.title       AS page_title,
+    p.description AS page_description,
+    p.favicon_url AS page_favicon_url
+FROM bookmarks b
+JOIN pages p ON p.id = b.page_id
+WHERE b.user_id = $1 AND b.is_public
+ORDER BY b.created_at DESC, b.id DESC
+LIMIT $3 OFFSET $2
+`
+
+type ListPublicBookmarksWithPageByUserIDParams struct {
+	UserID    uuid.UUID `json:"user_id"`
+	RowOffset int32     `json:"row_offset"`
+	RowLimit  int32     `json:"row_limit"`
+}
+
+type ListPublicBookmarksWithPageByUserIDRow struct {
+	BookmarkID        uuid.UUID          `json:"bookmark_id"`
+	Rate              pgtype.Int2        `json:"rate"`
+	IsPublic          bool               `json:"is_public"`
+	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
+	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
+	PageID            uuid.UUID          `json:"page_id"`
+	PageUrl           string             `json:"page_url"`
+	PageTitle         pgtype.Text        `json:"page_title"`
+	PageDescription   pgtype.Text        `json:"page_description"`
+	PageFaviconUrl    pgtype.Text        `json:"page_favicon_url"`
+}
+
+// Same columns as ListBookmarksWithPageByUserID, restricted to public bookmarks.
+func (q *Queries) ListPublicBookmarksWithPageByUserID(ctx context.Context, arg ListPublicBookmarksWithPageByUserIDParams) ([]ListPublicBookmarksWithPageByUserIDRow, error) {
+	rows, err := q.db.Query(ctx, listPublicBookmarksWithPageByUserID, arg.UserID, arg.RowOffset, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPublicBookmarksWithPageByUserIDRow
+	for rows.Next() {
+		var i ListPublicBookmarksWithPageByUserIDRow
 		if err := rows.Scan(
 			&i.BookmarkID,
 			&i.Rate,
