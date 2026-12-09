@@ -58,6 +58,16 @@ func (UnimplementedHandler) DeleteBookmark(ctx context.Context, params DeleteBoo
 	return r, ht.ErrNotImplemented
 }
 
+// ExportBookmarks implements exportBookmarks operation.
+//
+// Returns every bookmark of the authenticated user, oldest first, as a Netscape bookmark file that
+// browsers can import. Tags are written to the TAGS attribute; rating and visibility are not exported.
+//
+// GET /bookmarks/export
+func (UnimplementedHandler) ExportBookmarks(ctx context.Context) (r ExportBookmarksRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // GetBookmark implements getBookmark operation.
 //
 // Get a bookmark.

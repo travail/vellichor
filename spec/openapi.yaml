@@ -508,6 +508,34 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /bookmarks/export:
+    get:
+      summary: Export bookmarks as a Netscape bookmark HTML file
+      description: >-
+        Returns every bookmark of the authenticated user, oldest first, as a
+        Netscape bookmark file that browsers can import. Tags are written to
+        the TAGS attribute; rating and visibility are not exported.
+      operationId: exportBookmarks
+      responses:
+        "200":
+          description: A Netscape bookmark file
+          headers:
+            Content-Disposition:
+              description: Suggests a file name for the download
+              schema:
+                type: string
+          content:
+            text/html:
+              schema:
+                type: string
+                format: binary
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /bookmarks/@{username}:
     parameters:
       - name: username

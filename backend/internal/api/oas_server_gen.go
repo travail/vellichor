@@ -38,6 +38,13 @@ type Handler interface {
 	//
 	// DELETE /bookmarks/{id}
 	DeleteBookmark(ctx context.Context, params DeleteBookmarkParams) (DeleteBookmarkRes, error)
+	// ExportBookmarks implements exportBookmarks operation.
+	//
+	// Returns every bookmark of the authenticated user, oldest first, as a Netscape bookmark file that
+	// browsers can import. Tags are written to the TAGS attribute; rating and visibility are not exported.
+	//
+	// GET /bookmarks/export
+	ExportBookmarks(ctx context.Context) (ExportBookmarksRes, error)
 	// GetBookmark implements getBookmark operation.
 	//
 	// Get a bookmark.
