@@ -240,10 +240,10 @@ export interface components {
             /** Format: uri */
             url: string;
             /** @default [] */
-            tags: string[];
+            tags?: string[];
             rate?: number | null;
             /** @default false */
-            isPublic: boolean;
+            isPublic?: boolean;
         };
         BookmarkList: {
             items: components["schemas"]["Bookmark"][];
