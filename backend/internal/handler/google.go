@@ -161,6 +161,11 @@ func (h *Handler) resolveGoogleUser(ctx context.Context, p googleauth.Profile) (
 	}
 	if found {
 		if existing.GoogleSub.Valid {
+			if existing.GoogleSub.String == p.Sub {
+				// A concurrent request created or linked this very user
+				// after the sub lookup above; it is the same account.
+				return existing, googleResolved, nil
+			}
 			return db.User{}, googleRejected, nil
 		}
 		linked, err := h.queries.LinkGoogleSub(ctx, db.LinkGoogleSubParams{

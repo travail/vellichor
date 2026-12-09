@@ -10,8 +10,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	ht "github.com/ogen-go/ogen/http"
+	ht"github.com/ogen-go/ogen/http"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/travail/vellichor/backend/internal/api"
@@ -374,6 +375,39 @@ func TestAuthGoogleCallback_LinkRace(t *testing.T) {
 		res, err := callback(t, h)
 		wantBadRequest(t, res, err, googleRejectedMessage)
 	})
+}
+
+// staleSubLookupQuerier makes the first GetUserByGoogleSub answer "not found"
+// even though the user exists, as when a concurrent callback creates the user
+// just after this request's sub lookup.
+type staleSubLookupQuerier struct {
+	db.Querier
+	done bool
+}
+
+func (q *staleSubLookupQuerier) GetUserByGoogleSub(ctx context.Context, sub pgtype.Text) (db.User, error) {
+	if !q.done {
+		q.done = true
+		return db.User{}, pgx.ErrNoRows
+	}
+	return q.Querier.GetUserByGoogleSub(ctx, sub)
+}
+
+func TestAuthGoogleCallback_SubLookupRacedByCreation(t *testing.T) {
+	h := newTestHandler(t)
+	p := newProfile(t, h)
+	enableGoogle(t, h, profileProvider(p))
+	res, err := callback(t, h)
+	created := wantToken(t, h, res, err)
+
+	// The user now exists with this sub and email, but the sub lookup misses
+	// it. The email match carries the same sub, so it is the same account and
+	// must not be rejected as "linked to another sub".
+	h.queries = &staleSubLookupQuerier{Querier: h.queries}
+	res, err = callback(t, h)
+	if got := wantToken(t, h, res, err); got != created {
+		t.Errorf("signed in as %s, want %s", got, created)
+	}
 }
 
 func TestAuthGoogleCallback_ConcurrentSameSub(t *testing.T) {
