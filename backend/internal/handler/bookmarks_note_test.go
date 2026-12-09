@@ -2,13 +2,17 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/travail/vellichor/backend/internal/api"
 	"github.com/travail/vellichor/backend/internal/auth"
@@ -53,6 +57,30 @@ func TestNormalizeNote(t *testing.T) {
 				t.Errorf("got = %+v, want valid = %v and %q", got, tt.valid, tt.want)
 			}
 		})
+	}
+}
+
+// TestBookmarksNoteCheckConstraint writes to the column directly, because the
+// request validation and normalizeNote both answer before the CHECK constraint
+// of migration 00008 can be reached.
+func TestBookmarksNoteCheckConstraint(t *testing.T) {
+	h := newTestHandler(t)
+	f := newBookmarksFixture(t, h)
+	user := f.newUser(t)
+	created := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, f.url("check"))))
+
+	setNote := func(note string) error {
+		_, err := h.pool.Exec(context.Background(), "UPDATE bookmarks SET note = $1 WHERE id = $2", note, created.ID)
+		return err
+	}
+
+	if err := setNote(strings.Repeat("あ", 2000)); err != nil {
+		t.Errorf("2000 characters: %v, want success", err)
+	}
+	err := setNote(strings.Repeat("あ", 2001))
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23514" {
+		t.Errorf("2001 characters: err = %v, want a check violation (23514)", err)
 	}
 }
 
@@ -163,6 +191,50 @@ func TestBookmarkNoteHTTP(t *testing.T) {
 					t.Errorf("note = %s (present: %v), want null (body: %s)", raw, present, out)
 				}
 			})
+		}
+
+		// The list returns null for them too, not an absent key.
+		status, out := do(t, http.MethodGet, "/bookmarks", token, nil)
+		if status != http.StatusOK {
+			t.Fatalf("list status = %d, want %d (body: %s)", status, http.StatusOK, out)
+		}
+		var list struct {
+			Items []map[string]json.RawMessage `json:"items"`
+		}
+		if err := json.Unmarshal(out, &list); err != nil {
+			t.Fatalf("unmarshal %s: %v", out, err)
+		}
+		if len(list.Items) != 3 {
+			t.Fatalf("items = %d, want 3 (body: %s)", len(list.Items), out)
+		}
+		for _, item := range list.Items {
+			if raw, ok := item["note"]; !ok || string(raw) != "null" {
+				t.Errorf("list item note = %s (present: %v), want null (body: %s)", raw, ok, out)
+			}
+		}
+	})
+
+	t.Run("PUT to another user's bookmark responds 404 and leaves the note", func(t *testing.T) {
+		f := newBookmarksFixture(t, h)
+		ownerToken := tagsBearerToken(t, h, f.newUser(t))
+		otherToken := tagsBearerToken(t, h, f.newUser(t))
+		u := f.url("mine")
+		status, out := do(t, http.MethodPost, "/bookmarks", ownerToken, map[string]any{"url": u, "note": "mine"})
+		if status != http.StatusCreated {
+			t.Fatalf("POST status = %d, want %d (body: %s)", status, http.StatusCreated, out)
+		}
+		var created api.Bookmark
+		if err := json.Unmarshal(out, &created); err != nil {
+			t.Fatalf("unmarshal %s: %v", out, err)
+		}
+		path := "/bookmarks/" + created.ID.String()
+
+		if status, out := do(t, http.MethodPut, path, otherToken, map[string]any{"url": u, "note": "hijack"}); status != http.StatusNotFound {
+			t.Errorf("PUT by another user: status = %d, want %d (body: %s)", status, http.StatusNotFound, out)
+		}
+		_, out = do(t, http.MethodGet, path, ownerToken, nil)
+		if raw, _ := noteOf(t, out); raw != `"mine"` {
+			t.Errorf("owner's note after the PUT = %s, want \"mine\"", raw)
 		}
 	})
 
