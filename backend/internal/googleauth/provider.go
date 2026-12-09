@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
+	"time"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/endpoints"
@@ -14,6 +17,14 @@ import (
 // userInfoURL is Google's OpenID Connect userinfo endpoint, taken from
 // https://accounts.google.com/.well-known/openid-configuration.
 const userInfoURL = "https://openidconnect.googleapis.com/v1/userinfo"
+
+const (
+	// requestTimeout bounds each call to Google when NewProvider builds its
+	// own HTTP client, so an unresponsive Google cannot hold a request open.
+	requestTimeout = 10 * time.Second
+	// maxUserInfoBytes bounds how much of the userinfo response is read.
+	maxUserInfoBytes = 1 << 20
+)
 
 // ErrInvalidCode means Google rejected the authorization code (expired, already
 // used, or not issued for this client).
@@ -56,7 +67,7 @@ type oauthProvider struct {
 // the token exchange and the userinfo request; nil means http.DefaultClient.
 func NewProvider(c Config, client *http.Client) Provider {
 	if client == nil {
-		client = http.DefaultClient
+		client = &http.Client{Timeout: requestTimeout}
 	}
 	return &oauthProvider{
 		cfg: &oauth2.Config{
@@ -82,6 +93,11 @@ func (p *oauthProvider) Exchange(ctx context.Context, code string) (Profile, err
 	if err != nil {
 		var rerr *oauth2.RetrieveError
 		if errors.As(err, &rerr) && rerr.Response != nil && rerr.Response.StatusCode == http.StatusBadRequest {
+			// Google answers 400 for a bad code but also for a misconfigured
+			// client (for example redirect_uri_mismatch). Callers only see
+			// "invalid code", so log the reason for the operator. ErrorCode is
+			// Google's short error name, never a secret.
+			log.Printf("googleauth: token exchange rejected: %s", rerr.ErrorCode)
 			return Profile{}, ErrInvalidCode
 		}
 		return Profile{}, fmt.Errorf("googleauth: exchange code: %w", err)
@@ -102,7 +118,7 @@ func (p *oauthProvider) Exchange(ctx context.Context, code string) (Profile, err
 		EmailVerified flexBool `json:"email_verified"`
 		Name          string   `json:"name"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxUserInfoBytes)).Decode(&info); err != nil {
 		return Profile{}, fmt.Errorf("googleauth: decode userinfo: %w", err)
 	}
 	if info.Sub == "" {
