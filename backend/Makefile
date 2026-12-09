@@ -1,7 +1,10 @@
 -include ../.env
 export
 
-.PHONY: setup generate sqlc migrate migrate-down migrate-status
+.PHONY: setup run generate sqlc migrate migrate-down migrate-status
+
+run:      ## Run the API server (configuration is read from ../.env)
+	go run ./cmd/server
 
 setup:    ## Install Go tools (ogen, goose, sqlc) defined in go.mod
 	go get tool github.com/ogen-go/ogen/cmd/ogen
