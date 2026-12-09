@@ -1,2 +1,14 @@
 generator:
+  # ogen does not implement OpenAPI array defaults yet (checked with v1.22.0:
+  # without this, `make generate` fails with
+  # `Feature "array defaults" is not implemented yet.`).
+  # The only affected schema is BookmarkInput.tags (`default: []`).
+  #
+  # With this workaround the generated BookmarkInput.Tags is a plain []string
+  # and setDefaults() does not touch it, so a request that omits `tags` decodes
+  # to a nil slice instead of an empty one. The handler that consumes
+  # BookmarkInput (CreateBookmark / UpdateBookmark) must treat a nil Tags as an
+  # empty list explicitly.
+  #
+  # Revisit and drop this entry when a newer ogen supports array defaults.
   ignore_not_implemented: ["array defaults"]
