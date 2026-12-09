@@ -321,6 +321,15 @@ func TestCreateBookmarkLive(t *testing.T) {
 	t.Logf("api page: title=%+v description=%+v favicon=%+v", b.Page.Title, b.Page.Description, b.Page.FaviconUrl)
 	page := storedPage(t, h, pageURL)
 	t.Logf("stored page: title=%+v description=%+v favicon=%+v", page.Title, page.Description, page.FaviconUrl)
+
+	// The content of the site changes, so it is not compared; but a fetch that
+	// silently stored nothing must fail the test.
+	if !page.Title.Valid && !page.Description.Valid && !page.FaviconUrl.Valid {
+		t.Error("no metadata was stored for a real page")
+	}
+	if b.Page.Title.IsNull() && b.Page.Description.IsNull() && b.Page.FaviconUrl.IsNull() {
+		t.Error("the response carries no metadata for a real page")
+	}
 }
 
 func TestCreateBookmarkWithoutFetcherDoesNotFetch(t *testing.T) {
