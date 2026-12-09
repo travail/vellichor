@@ -62,6 +62,31 @@ func TestListBookmarks(t *testing.T) {
 		}
 	})
 
+	t.Run("tags are attached to the right bookmark when several have tags", func(t *testing.T) {
+		f := newBookmarksFixture(t, h)
+		user := f.newUser(t)
+		a := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, f.url("a"), f.tag("x"), f.tag("y"))))
+		b := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, f.url("b"), f.tag("y"), f.tag("z"))))
+		c := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, f.url("c"), f.tag("z"))))
+
+		list := listBookmarks(t, h, bookmarksAuthedContext(t, h, user), api.ListBookmarksParams{})
+
+		want := map[uuid.UUID][]string{
+			a.ID: {f.tag("x"), f.tag("y")},
+			b.ID: {f.tag("y"), f.tag("z")},
+			c.ID: {f.tag("z")},
+		}
+		if len(list.Items) != len(want) {
+			t.Fatalf("items = %d, want %d", len(list.Items), len(want))
+		}
+		for i := range list.Items {
+			item := &list.Items[i]
+			if got := bookmarkTagNames(item); !slices.Equal(got, want[item.ID]) {
+				t.Errorf("bookmark %s: tags = %v, want %v", item.ID, got, want[item.ID])
+			}
+		}
+	})
+
 	t.Run("pages with page and limit while total counts everything", func(t *testing.T) {
 		f := newBookmarksFixture(t, h)
 		user := f.newUser(t)
@@ -83,6 +108,7 @@ func TestListBookmarks(t *testing.T) {
 			{"last partial page", 3, 2, newestFirst[4:5]},
 			{"beyond the last page", 4, 2, nil},
 			{"offset beyond int32", math.MaxInt32, 100, nil},
+			{"page so large that page*limit overflows int64", math.MaxInt, 2, nil},
 		} {
 			params := api.ListBookmarksParams{Page: api.NewOptInt(tc.page), Limit: api.NewOptInt(tc.limit)}
 			list := listBookmarks(t, h, ctx, params)

@@ -49,12 +49,13 @@ func (h *Handler) ListBookmarks(ctx context.Context, params api.ListBookmarksPar
 
 	res := &api.BookmarkList{Items: []api.Bookmark{}, Total: int(total)}
 
-	// An offset beyond int32 can never match a row; answer an empty page
-	// instead of overflowing the query parameter.
-	offset := (page - 1) * limit
-	if offset > math.MaxInt32 {
+	// offset = (page-1)*limit must fit in int32, the query parameter type. An
+	// offset beyond it can never match a row, so answer an empty page. Compare
+	// by dividing so that a huge page cannot overflow int64 before the check.
+	if page-1 > math.MaxInt32/limit {
 		return res, nil
 	}
+	offset := (page - 1) * limit
 
 	rows, err := h.queries.ListBookmarksWithPageByUserID(ctx, db.ListBookmarksWithPageByUserIDParams{
 		UserID:    userID,
@@ -78,20 +79,7 @@ func (h *Handler) ListBookmarks(ctx context.Context, params api.ListBookmarksPar
 	}
 
 	for _, r := range rows {
-		item, err := bookmarkToAPI(bookmarkRow{
-			bookmarkID: r.BookmarkID,
-			rate:       r.Rate,
-			isPublic:   r.IsPublic,
-			createdAt:  r.BookmarkCreatedAt,
-			updatedAt:  r.BookmarkUpdatedAt,
-			page: db.Page{
-				ID:          r.PageID,
-				Url:         r.PageUrl,
-				Title:       r.PageTitle,
-				Description: r.PageDescription,
-				FaviconUrl:  r.PageFaviconUrl,
-			},
-		}, tagsByBookmark[r.BookmarkID])
+		item, err := rowToAPI(r, tagsByBookmark[r.BookmarkID])
 		if err != nil {
 			return nil, err
 		}
@@ -124,7 +112,17 @@ func (h *Handler) GetBookmark(ctx context.Context, params api.GetBookmarkParams)
 	if err != nil {
 		return nil, err
 	}
-	item, err := bookmarkToAPI(bookmarkRow{
+	// The detail row has the same columns as the list row, so it converts
+	// directly. If the queries ever diverge, this stops compiling.
+	item, err := rowToAPI(db.ListBookmarksWithPageByUserIDRow(r), tagsByBookmark[r.BookmarkID])
+	if err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+func rowToAPI(r db.ListBookmarksWithPageByUserIDRow, tags []api.Tag) (api.Bookmark, error) {
+	return bookmarkToAPI(bookmarkRow{
 		bookmarkID: r.BookmarkID,
 		rate:       r.Rate,
 		isPublic:   r.IsPublic,
@@ -137,11 +135,7 @@ func (h *Handler) GetBookmark(ctx context.Context, params api.GetBookmarkParams)
 			Description: r.PageDescription,
 			FaviconUrl:  r.PageFaviconUrl,
 		},
-	}, tagsByBookmark[r.BookmarkID])
-	if err != nil {
-		return nil, err
-	}
-	return &item, nil
+	}, tags)
 }
 
 // tagsByBookmarkIDs loads the tags of all given bookmarks in one query and
