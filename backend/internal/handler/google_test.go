@@ -12,7 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	ht"github.com/ogen-go/ogen/http"
+	ht "github.com/ogen-go/ogen/http"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/travail/vellichor/backend/internal/api"
