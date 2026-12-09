@@ -33,19 +33,23 @@ func ValidateUsername(name string) error {
 	if name == "" {
 		return fmt.Errorf("must not be empty")
 	}
-	if n := len(name); n < minNameLength || n > maxNameLength {
-		return fmt.Errorf("must be %d to %d characters long", minNameLength, maxNameLength)
-	}
+	// The character check comes before the length check: once it has passed,
+	// the name is ASCII, so len(name) is the number of characters and the
+	// length message is accurate (a Japanese name is reported for its
+	// characters, not for its byte count).
 	for i := 0; i < len(name); i++ {
 		if !isNameChar(name[i]) {
 			return fmt.Errorf("may contain only lowercase letters, digits, '-' and '_'")
 		}
 	}
+	if n := len(name); n < minNameLength || n > maxNameLength {
+		return fmt.Errorf("must be %d to %d characters long", minNameLength, maxNameLength)
+	}
 	if !isAlnum(name[0]) || !isAlnum(name[len(name)-1]) {
 		return fmt.Errorf("must start and end with a lowercase letter or a digit")
 	}
 	if _, ok := reservedNames[name]; ok {
-		return fmt.Errorf("is reserved")
+		return fmt.Errorf("must not be a reserved name")
 	}
 	return nil
 }

@@ -58,6 +58,32 @@ func TestValidateUsername(t *testing.T) {
 	}
 }
 
+// The reason is checked in a fixed order, so that a name is reported for its
+// real problem (a Japanese name of 11 characters is 33 bytes, but its problem
+// is its characters, not its length).
+func TestValidateUsernameReason(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"empty", "", "must not be empty"},
+		{"11 Japanese characters (33 bytes)", strings.Repeat("あ", 11), "may contain only lowercase letters, digits, '-' and '_'"},
+		{"too short", "ab", "must be 3 to 30 characters long"},
+		{"too long", strings.Repeat("a", 31), "must be 3 to 30 characters long"},
+		{"leading hyphen", "-alice", "must start and end with a lowercase letter or a digit"},
+		{"reserved", "admin", "must not be a reserved name"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateUsername(tt.in)
+			if err == nil || err.Error() != tt.want {
+				t.Errorf("ValidateUsername(%q) = %v, want %q", tt.in, err, tt.want)
+			}
+		})
+	}
+}
+
 // A reserved name written with an uppercase letter or a stray character could
 // never match a name that passes the character check, so it would be a dead
 // entry. (Names shorter than minNameLength, such as "me", are rejected by the

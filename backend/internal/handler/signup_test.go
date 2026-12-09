@@ -332,6 +332,19 @@ func TestCompleteSignUp(t *testing.T) {
 			}
 		}
 
+		// 11 Japanese characters are 33 bytes: the reason is the characters, not the length.
+		res, err := h.CompleteSignUp(ctx, &api.CompleteSignUpInput{
+			Token:    token,
+			Name:     strings.Repeat("あ", 11),
+			Password: "correct horse battery staple",
+		})
+		if err != nil {
+			t.Fatalf("CompleteSignUp: %v", err)
+		}
+		if bad, ok := res.(*api.CompleteSignUpBadRequest); !ok || !strings.Contains(bad.Message, "may contain only") {
+			t.Errorf("CompleteSignUp result = %#v, want a 400 about the characters", res)
+		}
+
 		if _, err := h.queries.GetUserByEmail(ctx, email); !errors.Is(err, pgx.ErrNoRows) {
 			t.Errorf("a user was created for an invalid name, err=%v", err)
 		}
