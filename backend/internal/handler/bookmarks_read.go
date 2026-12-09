@@ -1,0 +1,188 @@
+package handler
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"net/url"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/travail/vellichor/backend/internal/api"
+	"github.com/travail/vellichor/backend/internal/auth"
+	db "github.com/travail/vellichor/backend/internal/db/sqlc"
+)
+
+// bookmarkRow is the common shape of the joined bookmark + page rows returned
+// by the list and detail queries.
+type bookmarkRow struct {
+	bookmarkID uuid.UUID
+	rate       pgtype.Int2
+	isPublic   bool
+	createdAt  pgtype.Timestamptz
+	updatedAt  pgtype.Timestamptz
+	page       db.Page
+}
+
+// ListBookmarks returns one page of the authenticated user's bookmarks, newest
+// first, with their pages and tags. Tags of all bookmarks on the page are
+// loaded with a single query. The 401 response for an unauthenticated request
+// is produced by the security layer before this handler runs.
+func (h *Handler) ListBookmarks(ctx context.Context, params api.ListBookmarksParams) (api.ListBookmarksRes, error) {
+	userID, ok := auth.UserIDFromContext(ctx)
+	if !ok {
+		return nil, errors.New("handler: authenticated user ID missing from context")
+	}
+
+	// The spec defaults and bounds (page >= 1, 1 <= limit <= 100) are enforced
+	// by the generated request validation.
+	page := int64(params.Page.Or(1))
+	limit := int64(params.Limit.Or(20))
+
+	total, err := h.queries.CountBookmarksByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	res := &api.BookmarkList{Items: []api.Bookmark{}, Total: int(total)}
+
+	// An offset beyond int32 can never match a row; answer an empty page
+	// instead of overflowing the query parameter.
+	offset := (page - 1) * limit
+	if offset > math.MaxInt32 {
+		return res, nil
+	}
+
+	rows, err := h.queries.ListBookmarksWithPageByUserID(ctx, db.ListBookmarksWithPageByUserIDParams{
+		UserID:    userID,
+		RowLimit:  int32(limit),
+		RowOffset: int32(offset),
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return res, nil
+	}
+
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.BookmarkID)
+	}
+	tagsByBookmark, err := h.tagsByBookmarkIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, r := range rows {
+		item, err := bookmarkToAPI(bookmarkRow{
+			bookmarkID: r.BookmarkID,
+			rate:       r.Rate,
+			isPublic:   r.IsPublic,
+			createdAt:  r.BookmarkCreatedAt,
+			updatedAt:  r.BookmarkUpdatedAt,
+			page: db.Page{
+				ID:          r.PageID,
+				Url:         r.PageUrl,
+				Title:       r.PageTitle,
+				Description: r.PageDescription,
+				FaviconUrl:  r.PageFaviconUrl,
+			},
+		}, tagsByBookmark[r.BookmarkID])
+		if err != nil {
+			return nil, err
+		}
+		res.Items = append(res.Items, item)
+	}
+	return res, nil
+}
+
+// GetBookmark returns one bookmark of the authenticated user. A bookmark that
+// does not exist and one that belongs to another user are indistinguishable:
+// both respond 404.
+func (h *Handler) GetBookmark(ctx context.Context, params api.GetBookmarkParams) (api.GetBookmarkRes, error) {
+	userID, ok := auth.UserIDFromContext(ctx)
+	if !ok {
+		return nil, errors.New("handler: authenticated user ID missing from context")
+	}
+
+	r, err := h.queries.GetBookmarkWithPageByIDAndUserID(ctx, db.GetBookmarkWithPageByIDAndUserIDParams{
+		ID:     params.ID,
+		UserID: userID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return &api.GetBookmarkNotFound{Message: "bookmark not found"}, nil
+		}
+		return nil, err
+	}
+
+	tagsByBookmark, err := h.tagsByBookmarkIDs(ctx, []uuid.UUID{r.BookmarkID})
+	if err != nil {
+		return nil, err
+	}
+	item, err := bookmarkToAPI(bookmarkRow{
+		bookmarkID: r.BookmarkID,
+		rate:       r.Rate,
+		isPublic:   r.IsPublic,
+		createdAt:  r.BookmarkCreatedAt,
+		updatedAt:  r.BookmarkUpdatedAt,
+		page: db.Page{
+			ID:          r.PageID,
+			Url:         r.PageUrl,
+			Title:       r.PageTitle,
+			Description: r.PageDescription,
+			FaviconUrl:  r.PageFaviconUrl,
+		},
+	}, tagsByBookmark[r.BookmarkID])
+	if err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+// tagsByBookmarkIDs loads the tags of all given bookmarks in one query and
+// groups them by bookmark, each group ordered by tag name.
+func (h *Handler) tagsByBookmarkIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]api.Tag, error) {
+	rows, err := h.queries.GetTagsByBookmarkIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID][]api.Tag, len(ids))
+	for _, r := range rows {
+		out[r.BookmarkID] = append(out[r.BookmarkID], api.Tag{
+			ID:        r.ID,
+			Name:      r.Name,
+			CreatedAt: r.CreatedAt.Time,
+			UpdatedAt: r.UpdatedAt.Time,
+		})
+	}
+	return out, nil
+}
+
+func bookmarkToAPI(r bookmarkRow, tags []api.Tag) (api.Bookmark, error) {
+	pageURL, err := url.Parse(r.page.Url)
+	if err != nil {
+		return api.Bookmark{}, fmt.Errorf("handler: stored page URL %q is invalid: %w", r.page.Url, err)
+	}
+	if tags == nil {
+		tags = []api.Tag{}
+	}
+	res := api.Bookmark{
+		ID:        r.bookmarkID,
+		Page:      pageToAPI(r.page, *pageURL),
+		Tags:      tags,
+		IsPublic:  r.isPublic,
+		CreatedAt: r.createdAt.Time,
+		UpdatedAt: r.updatedAt.Time,
+	}
+	if r.rate.Valid {
+		res.Rate = api.NewOptNilInt(int(r.rate.Int16))
+	} else {
+		res.Rate.SetToNull()
+	}
+	return res, nil
+}
