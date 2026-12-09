@@ -279,6 +279,10 @@ type CreateBookmarkBadRequest Error
 
 func (*CreateBookmarkBadRequest) createBookmarkRes() {}
 
+type CreateBookmarkConflict Error
+
+func (*CreateBookmarkConflict) createBookmarkRes() {}
+
 type CreateBookmarkUnauthorized Error
 
 func (*CreateBookmarkUnauthorized) createBookmarkRes() {}

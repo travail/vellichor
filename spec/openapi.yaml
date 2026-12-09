@@ -501,6 +501,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "409":
+          description: URL already bookmarked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /bookmarks/@{username}:
     parameters:
