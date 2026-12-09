@@ -5,6 +5,7 @@ import (
 	cryptorand "crypto/rand"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,7 +58,8 @@ func uniqueEmail() string {
 }
 
 func uniqueName() string {
-	return "test-" + uuid.New().String()
+	// 5 + 20 characters: a valid user name (lowercase hex, at most 30 characters).
+	return "test-" + strings.ReplaceAll(uuid.New().String(), "-", "")[:20]
 }
 
 // seedVerificationToken creates a verification token the same way SignUp
@@ -287,6 +289,54 @@ func TestCompleteSignUp(t *testing.T) {
 		}
 		if _, ok := res.(*api.CompleteSignUpConflict); !ok {
 			t.Fatalf("CompleteSignUp result = %#v, want *api.CompleteSignUpConflict", res)
+		}
+	})
+
+	t.Run("an invalid name is rejected and nothing is consumed", func(t *testing.T) {
+		email := uniqueEmail()
+		token := seedVerificationToken(t, h, email, time.Now().Add(time.Hour))
+		cleanupUserByEmail(t, h, email)
+
+		for name, input := range map[string]string{
+			"empty":       "",
+			"blank":       "   ",
+			"too short":   "ab",
+			"too long":    strings.Repeat("a", maxNameLength+1),
+			"uppercase":   "Alice",
+			"with space":  "alice smith",
+			"with slash":  "alice/smith",
+			"with at":     "@alice",
+			"with dot":    "alice.smith",
+			"japanese":    "山田太郎",
+			"leading -":   "-alice",
+			"trailing _":  "alice_",
+			"reserved":    "admin",
+			"with a tab":  "alice\tsmith",
+			"with a NUL":  "alice\x00smith",
+			"url encoded": "alice%2Fsmith",
+		} {
+			res, err := h.CompleteSignUp(ctx, &api.CompleteSignUpInput{
+				Token:    token,
+				Name:     input,
+				Password: "correct horse battery staple",
+			})
+			if err != nil {
+				t.Fatalf("%s: CompleteSignUp: %v", name, err)
+			}
+			bad, ok := res.(*api.CompleteSignUpBadRequest)
+			if !ok {
+				t.Fatalf("%s: CompleteSignUp result = %#v, want *api.CompleteSignUpBadRequest", name, res)
+			}
+			if !strings.HasPrefix(bad.Message, "invalid name: ") {
+				t.Errorf("%s: message = %q, want it to start with %q", name, bad.Message, "invalid name: ")
+			}
+		}
+
+		if _, err := h.queries.GetUserByEmail(ctx, email); !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("a user was created for an invalid name, err=%v", err)
+		}
+		if _, err := h.queries.GetVerificationTokenByHash(ctx, crypto.HashToken(token)); err != nil {
+			t.Errorf("the verification token must stay usable after an invalid name, got err=%v", err)
 		}
 	})
 

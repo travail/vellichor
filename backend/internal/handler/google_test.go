@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -112,7 +111,7 @@ func newProfile(t *testing.T, h *Handler) googleauth.Profile {
 		Sub:           "sub-" + uuid.NewString(),
 		Email:         uniqueEmail(),
 		EmailVerified: true,
-		Name:          "Google " + uuid.NewString()[:8],
+		Name:          "Google " + uuid.NewString()[:8], // normalized to "google-xxxxxxxx"
 	}
 	cleanupUserBySub(t, h, p.Sub)
 	cleanupUserByEmail(t, h, p.Email)
@@ -217,8 +216,8 @@ func TestAuthGoogleCallback(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetUserByID: %v", err)
 		}
-		if user.Email != p.Email || user.GoogleSub.String != p.Sub || user.Name != p.Name {
-			t.Errorf("user = %+v, want email %q, sub %q, name %q", user, p.Email, p.Sub, p.Name)
+		if user.Email != p.Email || user.GoogleSub.String != p.Sub || user.Name != normalizeUsername(p.Name) {
+			t.Errorf("user = %+v, want email %q, sub %q, name %q", user, p.Email, p.Sub, normalizeUsername(p.Name))
 		}
 		if user.PasswordHash.Valid {
 			t.Error("a Google-only user must not have a password hash")
@@ -306,9 +305,29 @@ func TestAuthGoogleCallback(t *testing.T) {
 		wantBadRequest(t, res, err, googleRejectedMessage)
 	})
 
+	t.Run("a name with nothing usable falls back to the email local part", func(t *testing.T) {
+		p := newProfile(t, h)
+		p.Name = "山田太郎"
+		enableGoogle(t, h, profileProvider(p))
+
+		res, err := callback(t, h)
+		id := wantToken(t, h, res, err)
+		user, err := h.queries.GetUserByID(ctx, id)
+		if err != nil {
+			t.Fatalf("GetUserByID: %v", err)
+		}
+		local, _, _ := strings.Cut(p.Email, "@")
+		if want := normalizeUsername(local); user.Name != want {
+			t.Errorf("name = %q, want %q", user.Name, want)
+		}
+		if err := ValidateUsername(user.Name); err != nil {
+			t.Errorf("name %q is not valid: %v", user.Name, err)
+		}
+	})
+
 	t.Run("a taken name gets a random suffix and a long name is cut", func(t *testing.T) {
 		p := newProfile(t, h)
-		p.Name = strings.Repeat("あ", 80)
+		p.Name = strings.Repeat("a", 80)
 		taken := truncateRunes(p.Name, maxNameLength)
 		if _, err := h.queries.CreateUser(ctx, db.CreateUserParams{ID: uuid.New(), Name: taken, Email: uniqueEmail()}); err != nil {
 			t.Fatalf("CreateUser: %v", err)
@@ -322,8 +341,8 @@ func TestAuthGoogleCallback(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetUserByID: %v", err)
 		}
-		if n := utf8.RuneCountInString(user.Name); n > maxNameLength {
-			t.Errorf("name has %d characters, want at most %d", n, maxNameLength)
+		if err := ValidateUsername(user.Name); err != nil {
+			t.Errorf("name %q is not valid: %v", user.Name, err)
 		}
 		if user.Name == taken || !strings.HasPrefix(user.Name, truncateRunes(p.Name, maxNameLength-1-nameSuffixLength)+"-") {
 			t.Errorf("name = %q, want the base name plus a suffix", user.Name)
@@ -471,10 +490,13 @@ func TestGoogleBaseName(t *testing.T) {
 		p    googleauth.Profile
 		want string
 	}{
-		{"display name is trimmed", googleauth.Profile{Name: "  Alice  ", Email: "a@example.com"}, "Alice"},
-		{"falls back to the email local part", googleauth.Profile{Name: " ", Email: "bob@example.com"}, "bob"},
-		{"falls back to a constant", googleauth.Profile{Name: "", Email: ""}, "user"},
-		{"cut to 50 characters, not bytes", googleauth.Profile{Name: strings.Repeat("あ", 60)}, strings.Repeat("あ", 50)},
+		{"display name is normalized", googleauth.Profile{Name: "  Alice Smith  ", Email: "a@example.com"}, "alice-smith"},
+		{"a valid name is kept", googleauth.Profile{Name: "alice_01", Email: "a@example.com"}, "alice_01"},
+		{"falls back to the email local part when the name is blank", googleauth.Profile{Name: " ", Email: "bob@example.com"}, "bob"},
+		{"falls back to the email local part when nothing of the name is usable", googleauth.Profile{Name: "山田太郎", Email: "Taro.Yamada@example.com"}, "taro-yamada"},
+		{"falls back to the email local part when the name is too short", googleauth.Profile{Name: "Al", Email: "alice@example.com"}, "alice"},
+		{"falls back to the email local part when the name is reserved", googleauth.Profile{Name: "Admin", Email: "carol@example.com"}, "carol"},
+		{"a long name is cut to 30 characters", googleauth.Profile{Name: strings.Repeat("a", 60)}, strings.Repeat("a", 30)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -483,17 +505,48 @@ func TestGoogleBaseName(t *testing.T) {
 			}
 		})
 	}
+
+	for name, p := range map[string]googleauth.Profile{
+		"nothing usable at all":   {Name: "山田", Email: "山田@example.com"},
+		"empty profile":           {},
+		"reserved email name":     {Name: "", Email: "root@example.com"},
+		"too short email name":    {Name: "", Email: "ab@example.com"},
+		"email without a name":    {Name: "", Email: "@example.com"},
+		"only symbols everywhere": {Name: "!!!", Email: "---@example.com"},
+	} {
+		t.Run("generated: "+name, func(t *testing.T) {
+			got := googleBaseName(p)
+			if !strings.HasPrefix(got, "user-") || len(got) != len("user-")+generatedNameRandomLength {
+				t.Errorf("googleBaseName() = %q, want user- plus %d random characters", got, generatedNameRandomLength)
+			}
+			if err := ValidateUsername(got); err != nil {
+				t.Errorf("googleBaseName() = %q is not a valid name: %v", got, err)
+			}
+		})
+	}
 }
 
 func TestWithNameSuffix(t *testing.T) {
-	for _, base := range []string{"Alice", strings.Repeat("x", 50), strings.Repeat("あ", 50)} {
+	bases := []string{
+		"alice",
+		strings.Repeat("x", 30),
+		"a" + strings.Repeat("_", 24) + "bcd", // cut to "a" plus underscores, stripped to "a"
+		"a" + strings.Repeat("-", 29),
+		"abc",
+	}
+	for _, base := range bases {
 		got := withNameSuffix(base)
-		if n := utf8.RuneCountInString(got); n > maxNameLength {
-			t.Errorf("withNameSuffix(%q) has %d characters, want at most %d", base, n, maxNameLength)
+		if err := ValidateUsername(got); err != nil {
+			t.Errorf("withNameSuffix(%q) = %q is not a valid name: %v", base, got, err)
 		}
-		stem := truncateRunes(base, maxNameLength-1-nameSuffixLength)
+		stem := trimNameEdges(truncateRunes(base, maxNameLength-1-nameSuffixLength))
 		if !strings.HasPrefix(got, stem+"-") || len(got) != len(stem)+1+nameSuffixLength {
 			t.Errorf("withNameSuffix(%q) = %q, want %q plus -xxxx", base, got, stem)
 		}
+	}
+
+	// The shortest possible result: the stem shrinks to a single character.
+	if got := withNameSuffix("a" + strings.Repeat("_", 24) + "bcd"); len(got) != 6 {
+		t.Errorf("withNameSuffix(a, 24 underscores, bcd) = %q, want 6 characters", got)
 	}
 }

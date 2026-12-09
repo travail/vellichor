@@ -387,8 +387,10 @@ func decodeListTagsParams(args [0]string, argsEscaped bool, r *http.Request) (pa
 
 // ListUserBookmarksParams is parameters of listUserBookmarks operation.
 type ListUserBookmarksParams struct {
-	Page     OptInt `json:",omitempty,omitzero"`
-	Limit    OptInt `json:",omitempty,omitzero"`
+	Page  OptInt `json:",omitempty,omitzero"`
+	Limit OptInt `json:",omitempty,omitzero"`
+	// User name. Names of new users are 3 to 30 characters of lowercase letters, digits, "-" and "_",
+	// starting and ending with a letter or a digit; users created before this rule may have other names.
 	Username string
 }
 
