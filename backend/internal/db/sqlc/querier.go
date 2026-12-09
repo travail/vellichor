@@ -12,6 +12,7 @@ import (
 )
 
 type Querier interface {
+	CountBookmarksByUserID(ctx context.Context, userID uuid.UUID) (int64, error)
 	CreateBookmark(ctx context.Context, arg CreateBookmarkParams) (Bookmark, error)
 	CreateBookmarkTag(ctx context.Context, arg CreateBookmarkTagParams) error
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
@@ -22,10 +23,15 @@ type Querier interface {
 	DeleteExpiredVerificationTokens(ctx context.Context) error
 	DeleteVerificationToken(ctx context.Context, id uuid.UUID) error
 	GetBookmarkByID(ctx context.Context, id uuid.UUID) (Bookmark, error)
+	GetBookmarkWithPageByIDAndUserID(ctx context.Context, arg GetBookmarkWithPageByIDAndUserIDParams) (GetBookmarkWithPageByIDAndUserIDRow, error)
+	// Unlike UpsertPage, an existing row keeps its metadata (title, description,
+	// favicon_url). The no-op DO UPDATE is needed so RETURNING yields the row.
+	GetOrCreatePage(ctx context.Context, arg GetOrCreatePageParams) (Page, error)
 	GetOrCreateTag(ctx context.Context, arg GetOrCreateTagParams) (Tag, error)
 	GetPageByID(ctx context.Context, id uuid.UUID) (Page, error)
 	GetPageByURL(ctx context.Context, url string) (Page, error)
 	GetTagsByBookmarkID(ctx context.Context, bookmarkID uuid.UUID) ([]Tag, error)
+	GetTagsByBookmarkIDs(ctx context.Context, bookmarkIds []uuid.UUID) ([]GetTagsByBookmarkIDsRow, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByGoogleSub(ctx context.Context, googleSub pgtype.Text) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
@@ -36,10 +42,17 @@ type Querier interface {
 	// cannot overwrite each other; no row is returned when it was already set.
 	LinkGoogleSub(ctx context.Context, arg LinkGoogleSubParams) (User, error)
 	ListBookmarksByUserID(ctx context.Context, arg ListBookmarksByUserIDParams) ([]Bookmark, error)
+	// id is the tie-breaker so that pages stay stable when created_at collides.
+	ListBookmarksWithPageByUserID(ctx context.Context, arg ListBookmarksWithPageByUserIDParams) ([]ListBookmarksWithPageByUserIDRow, error)
 	ListPublicBookmarksByUsername(ctx context.Context, arg ListPublicBookmarksByUsernameParams) ([]Bookmark, error)
 	ListTags(ctx context.Context, dollar_1 string) ([]Tag, error)
 	ListTagsByUserID(ctx context.Context, arg ListTagsByUserIDParams) ([]Tag, error)
 	UpdateBookmark(ctx context.Context, arg UpdateBookmarkParams) (Bookmark, error)
+	// Fills only the metadata columns that are still NULL, so a page shared by
+	// many users never has a stored value overwritten. Pass NULL, not an empty
+	// string, for a value that was not found: COALESCE would store '' and the
+	// column would no longer count as empty.
+	UpdatePageMetaIfEmpty(ctx context.Context, arg UpdatePageMetaIfEmptyParams) (Page, error)
 	UpsertPage(ctx context.Context, arg UpsertPageParams) (Page, error)
 }
 

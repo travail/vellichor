@@ -24,6 +24,7 @@ import (
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
 	"github.com/travail/vellichor/backend/internal/googleauth"
 	"github.com/travail/vellichor/backend/internal/handler"
+	"github.com/travail/vellichor/backend/internal/pagemeta"
 )
 
 // shutdownTimeout is how long in-flight requests get to finish once a
@@ -67,7 +68,7 @@ func run() error {
 
 	tokens := auth.NewTokenService(cfg.JWTSecret, jwtTTL)
 	securityHandler := auth.NewSecurityHandler(tokens)
-	h := handler.New(pool, emailCipher, tokens)
+	h := handler.New(pool, emailCipher, tokens, handler.WithPageMetaFetcher(pagemeta.NewHTTPFetcher()))
 	if cfg.Google.Enabled() {
 		h.EnableGoogle(googleauth.NewProvider(googleauth.Config{
 			ClientID:     cfg.Google.ClientID,
