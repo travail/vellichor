@@ -40,6 +40,11 @@ type Querier interface {
 	ListTags(ctx context.Context, dollar_1 string) ([]Tag, error)
 	ListTagsByUserID(ctx context.Context, arg ListTagsByUserIDParams) ([]Tag, error)
 	UpdateBookmark(ctx context.Context, arg UpdateBookmarkParams) (Bookmark, error)
+	// Fills only the metadata columns that are still NULL, so a page shared by
+	// many users never has a stored value overwritten. Pass NULL, not an empty
+	// string, for a value that was not found: COALESCE would store '' and the
+	// column would no longer count as empty.
+	UpdatePageMetaIfEmpty(ctx context.Context, arg UpdatePageMetaIfEmptyParams) (Page, error)
 	UpsertPage(ctx context.Context, arg UpsertPageParams) (Page, error)
 }
 
