@@ -81,6 +81,16 @@ func TestPlanImport(t *testing.T) {
 }
 
 func TestLimitImportBody(t *testing.T) {
+	tokens := auth.NewTokenService([]byte("test-secret-test-secret-test-secret"), time.Hour)
+	valid, err := tokens.Issue(uuid.New())
+	if err != nil {
+		t.Fatalf("Issue: %v", err)
+	}
+	other, err := auth.NewTokenService([]byte("another-secret-another-secret-12"), time.Hour).Issue(uuid.New())
+	if err != nil {
+		t.Fatalf("Issue: %v", err)
+	}
+
 	var gotBody []byte
 	called := false
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -88,36 +98,85 @@ func TestLimitImportBody(t *testing.T) {
 		gotBody, _ = io.ReadAll(r.Body)
 		w.WriteHeader(http.StatusNoContent)
 	})
-	h := LimitImportBody(next)
+	h := LimitImportBody(next, tokens)
 
-	do := func(method, path string, body io.Reader, contentLength int64) *httptest.ResponseRecorder {
+	// do sends one request through the wrapper and records what the API saw.
+	do := func(method, path, authorization string, body io.Reader, contentLength int64) *httptest.ResponseRecorder {
 		called, gotBody = false, nil
 		r := httptest.NewRequest(method, path, body)
 		r.ContentLength = contentLength
+		if authorization != "" {
+			r.Header.Set("Authorization", authorization)
+		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w
 	}
+	bearer := "Bearer " + valid
 	exact := bytes.Repeat([]byte("x"), ImportMaxRequestBytes)
 	over := bytes.Repeat([]byte("x"), ImportMaxRequestBytes+1)
 
 	t.Run("a body of exactly the limit passes unchanged", func(t *testing.T) {
-		w := do(http.MethodPost, "/bookmarks/import", bytes.NewReader(exact), int64(len(exact)))
+		w := do(http.MethodPost, "/bookmarks/import", bearer, bytes.NewReader(exact), int64(len(exact)))
 		if w.Code != http.StatusNoContent || !bytes.Equal(gotBody, exact) {
 			t.Errorf("status = %d, body intact = %v", w.Code, bytes.Equal(gotBody, exact))
 		}
 	})
-	t.Run("a declared length over the limit is 413 without reading", func(t *testing.T) {
-		w := do(http.MethodPost, "/bookmarks/import", strings.NewReader("x"), ImportMaxRequestBytes+1)
+	t.Run("the Bearer scheme is matched case-insensitively, like the security layer does", func(t *testing.T) {
+		w := do(http.MethodPost, "/bookmarks/import", "bearer "+valid, bytes.NewReader(over), -1)
 		assertImportTooLarge(t, w, called)
 	})
+	t.Run("a declared length over the limit is 413 without reading", func(t *testing.T) {
+		body := &countingReader{r: strings.NewReader("x")}
+		w := do(http.MethodPost, "/bookmarks/import", bearer, body, ImportMaxRequestBytes+1)
+		assertImportTooLarge(t, w, called)
+		if body.n != 0 {
+			t.Errorf("read %d bytes, want none", body.n)
+		}
+	})
 	t.Run("a body over the limit behind a small Content-Length is 413", func(t *testing.T) {
-		w := do(http.MethodPost, "/bookmarks/import", bytes.NewReader(over), 10)
+		w := do(http.MethodPost, "/bookmarks/import", bearer, bytes.NewReader(over), 10)
 		assertImportTooLarge(t, w, called)
 	})
 	t.Run("a chunked body over the limit is 413", func(t *testing.T) {
-		w := do(http.MethodPost, "/bookmarks/import", bytes.NewReader(over), -1)
+		w := do(http.MethodPost, "/bookmarks/import", bearer, bytes.NewReader(over), -1)
 		assertImportTooLarge(t, w, called)
+	})
+	t.Run("a body that fails to read is a JSON 400", func(t *testing.T) {
+		w := do(http.MethodPost, "/bookmarks/import", bearer, io.MultiReader(strings.NewReader("x"), errReader{}), -1)
+		if w.Code != http.StatusBadRequest || w.Header().Get("Content-Type") != "application/json" || !strings.Contains(w.Body.String(), `"message"`) {
+			t.Errorf("status = %d, Content-Type = %q, body = %q, want a JSON 400", w.Code, w.Header().Get("Content-Type"), w.Body.String())
+		}
+	})
+	t.Run("a request without a valid token is passed on without reading its body", func(t *testing.T) {
+		// The API stand-in ignores the body, so any byte read is the wrapper's.
+		passThrough := LimitImportBody(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}), tokens)
+
+		for name, authorization := range map[string]string{
+			"no header":       "",
+			"another scheme":  "Basic " + valid,
+			"no token":        "Bearer",
+			"empty token":     "Bearer ",
+			"malformed token": "Bearer not-a-jwt",
+			"another secret":  "Bearer " + other,
+		} {
+			body := &countingReader{r: bytes.NewReader(over)}
+			r := httptest.NewRequest(http.MethodPost, "/bookmarks/import", body)
+			r.ContentLength = int64(len(over))
+			if authorization != "" {
+				r.Header.Set("Authorization", authorization)
+			}
+			w := httptest.NewRecorder()
+			passThrough.ServeHTTP(w, r)
+			if w.Code != http.StatusNoContent {
+				t.Errorf("%s: status = %d, want the request passed on (the security layer answers 401)", name, w.Code)
+			}
+			if body.n != 0 {
+				t.Errorf("%s: read %d bytes of the body, want none", name, body.n)
+			}
+		}
 	})
 	t.Run("other routes and methods are not touched", func(t *testing.T) {
 		for _, tc := range []struct{ method, path string }{
@@ -125,13 +184,29 @@ func TestLimitImportBody(t *testing.T) {
 			{http.MethodGet, "/bookmarks/import"},
 			{http.MethodPost, "/bookmarks/import/x"},
 		} {
-			w := do(tc.method, tc.path, bytes.NewReader(over), int64(len(over)))
+			w := do(tc.method, tc.path, bearer, bytes.NewReader(over), int64(len(over)))
 			if w.Code != http.StatusNoContent || len(gotBody) != len(over) {
 				t.Errorf("%s %s: status = %d, read %d bytes, want it passed through", tc.method, tc.path, w.Code, len(gotBody))
 			}
 		}
 	})
 }
+
+// countingReader counts the bytes read from it.
+type countingReader struct {
+	r io.Reader
+	n int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += n
+	return n, err
+}
+
+type errReader struct{}
+
+func (errReader) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
 
 func assertImportTooLarge(t *testing.T, w *httptest.ResponseRecorder, nextCalled bool) {
 	t.Helper()
@@ -565,7 +640,7 @@ func TestImportBookmarksHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}
-	ts := httptest.NewServer(LimitImportBody(server))
+	ts := httptest.NewServer(LimitImportBody(server, h.tokens))
 	t.Cleanup(ts.Close)
 
 	post := func(token, field, content string) *http.Response {
@@ -624,10 +699,21 @@ func TestImportBookmarksHTTP(t *testing.T) {
 			t.Errorf("status = %d, body = %.200s, want 200", resp.StatusCode, body)
 		}
 	})
-	t.Run("a file over the size limit is 413", func(t *testing.T) {
+	t.Run("a file over the size limit is 413 for an authenticated user", func(t *testing.T) {
+		// post sets the Authorization header whenever it is given a token.
 		resp := post(token, "file", strings.Repeat("x", ImportMaxRequestBytes))
 		if resp.StatusCode != http.StatusRequestEntityTooLarge {
 			t.Errorf("status = %d, want 413", resp.StatusCode)
+		}
+	})
+	t.Run("an oversized file without a token is 401, not 413", func(t *testing.T) {
+		if resp := post("", "file", strings.Repeat("x", ImportMaxRequestBytes)); resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("status = %d, want 401", resp.StatusCode)
+		}
+	})
+	t.Run("an oversized file with an invalid token is 401, not 413", func(t *testing.T) {
+		if resp := post("not-a-jwt", "file", strings.Repeat("x", ImportMaxRequestBytes)); resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("status = %d, want 401", resp.StatusCode)
 		}
 	})
 	t.Run("no token is 401", func(t *testing.T) {

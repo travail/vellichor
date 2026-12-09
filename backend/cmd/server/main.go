@@ -84,7 +84,7 @@ func run() error {
 
 	go cleanup.RunVerificationTokens(ctx, db.New(pool), verificationTokenCleanupInterval)
 
-	return serve(ctx, cfg.ServerAddr, handler.LimitImportBody(server))
+	return serve(ctx, cfg.ServerAddr, handler.LimitImportBody(server, tokens))
 }
 
 // serve runs an HTTP server on addr until ctx is done, at which point it

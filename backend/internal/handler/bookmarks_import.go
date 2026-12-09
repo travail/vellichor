@@ -49,25 +49,30 @@ const (
 // A larger body is answered with 413 and a JSON error. The generated decoder
 // cannot do this itself: it reports a body that fails to parse as 400 and does
 // not bound how much of it it reads. Other requests pass through untouched.
-func LimitImportBody(next http.Handler) http.Handler {
+//
+// The body is only read for a request that carries a valid token, so that an
+// anonymous client cannot make the server buffer megabytes. A request without
+// one is passed on unread, and the security layer answers it 401 before it
+// decodes anything.
+func LimitImportBody(next http.Handler, tokens *auth.TokenService) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != importPath {
+		if r.Method != http.MethodPost || r.URL.Path != importPath || !hasValidToken(r, tokens) {
 			next.ServeHTTP(w, r)
 			return
 		}
 		if r.ContentLength > ImportMaxRequestBytes {
-			writeImportTooLarge(w)
+			writeImportError(w, http.StatusRequestEntityTooLarge, "file is too large")
 			return
 		}
 		// One byte past the limit tells a body of exactly the limit from a
 		// longer one, whatever Content-Length said (or did not, when chunked).
 		body, err := io.ReadAll(io.LimitReader(r.Body, ImportMaxRequestBytes+1))
 		if err != nil {
-			http.Error(w, "failed to read the request body", http.StatusBadRequest)
+			writeImportError(w, http.StatusBadRequest, "failed to read the request body")
 			return
 		}
 		if len(body) > ImportMaxRequestBytes {
-			writeImportTooLarge(w)
+			writeImportError(w, http.StatusRequestEntityTooLarge, "file is too large")
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
@@ -75,10 +80,26 @@ func LimitImportBody(next http.Handler) http.Handler {
 	})
 }
 
-func writeImportTooLarge(w http.ResponseWriter) {
+// hasValidToken reports whether the request carries a bearer token that the
+// security layer will accept. It finds the token the way the generated
+// security code does (the first Authorization value of the Bearer scheme).
+func hasValidToken(r *http.Request, tokens *auth.TokenService) bool {
+	for _, v := range r.Header.Values("Authorization") {
+		scheme, token, ok := strings.Cut(v, " ")
+		if !ok || !strings.EqualFold(scheme, "Bearer") {
+			continue
+		}
+		_, err := tokens.Parse(token)
+		return err == nil
+	}
+	return false
+}
+
+// writeImportError writes the API's JSON error body (the Error schema).
+func writeImportError(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusRequestEntityTooLarge)
-	_, _ = io.WriteString(w, `{"message":"file is too large"}`)
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, `{"message":"`+message+`"}`)
 }
 
 // ImportBookmarks registers the links of a Netscape bookmark file as private
