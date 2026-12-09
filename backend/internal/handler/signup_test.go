@@ -4,12 +4,15 @@ import (
 	"context"
 	cryptorand "crypto/rand"
 	"errors"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -19,14 +22,38 @@ import (
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
 )
 
+// checkTestDatabaseURL reports whether dsn names a database the tests may
+// write to: its name must end in "_test". The tests insert and delete rows, so
+// a URL that points at the development database by mistake must fail rather
+// than run.
+func checkTestDatabaseURL(dsn string) error {
+	cfg, err := pgconn.ParseConfig(dsn)
+	if err != nil {
+		return fmt.Errorf("parse TEST_DATABASE_URL: %w", err)
+	}
+	if !strings.HasSuffix(cfg.Database, "_test") {
+		return fmt.Errorf("TEST_DATABASE_URL must name a database ending in _test, got %q", cfg.Database)
+	}
+	return nil
+}
+
 // newTestHandler builds a Handler backed by the Postgres instance pointed to
-// by DATABASE_URL (the same database CI's backend-test job migrates and
-// tests against). It skips the test if DATABASE_URL is not set.
+// by TEST_DATABASE_URL (the test database that "make test" and CI's
+// backend-test job migrate). The tests do not read DATABASE_URL, which is the
+// development database. If TEST_DATABASE_URL is not set, the test is skipped,
+// except under CI (the CI environment variable is set), where it fails so
+// that a lost variable cannot turn the build green without running them.
 func newTestHandler(t *testing.T) *Handler {
 	t.Helper()
-	dsn := os.Getenv("DATABASE_URL")
+	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set, skipping integration test")
+		if os.Getenv("CI") != "" {
+			t.Fatal("TEST_DATABASE_URL is not set, but it is required under CI")
+		}
+		t.Skip("TEST_DATABASE_URL not set, skipping integration test (run \"make test\")")
+	}
+	if err := checkTestDatabaseURL(dsn); err != nil {
+		t.Fatal(err)
 	}
 
 	pool, err := pgxpool.New(context.Background(), dsn)

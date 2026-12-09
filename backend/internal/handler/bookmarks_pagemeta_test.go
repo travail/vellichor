@@ -297,7 +297,7 @@ func TestCreateBookmarkPageMeta(t *testing.T) {
 }
 
 // TestCreateBookmarkLive runs CreateBookmark with the production fetcher
-// against the real network. It only runs when PAGEMETA_LIVE=1 (and DATABASE_URL
+// against the real network. It only runs when PAGEMETA_LIVE=1 (and TEST_DATABASE_URL
 // is set). The page must be a real one, so it is outside the fixture's URL
 // prefix and removed separately; that cleanup is registered first so it runs
 // after the fixture deleted the user's bookmark.

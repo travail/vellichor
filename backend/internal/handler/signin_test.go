@@ -128,7 +128,7 @@ func TestSignIn(t *testing.T) {
 	})
 }
 
-// The tests below use a fake querier and do not need DATABASE_URL.
+// The tests below use a fake querier and do not need TEST_DATABASE_URL.
 
 func TestSignInLookupErrors(t *testing.T) {
 	ctx := context.Background()
