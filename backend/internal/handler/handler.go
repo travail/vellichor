@@ -10,6 +10,7 @@ import (
 	"github.com/travail/vellichor/backend/internal/auth"
 	"github.com/travail/vellichor/backend/internal/crypto"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
+	"github.com/travail/vellichor/backend/internal/pagemeta"
 )
 
 // Handler implements the signup and sign-in operations of api.Handler.
@@ -22,15 +23,31 @@ type Handler struct {
 	queries     db.Querier
 	emailCipher *crypto.EmailCipher
 	tokens      *auth.TokenService
+	// meta fetches the metadata of a newly bookmarked page. nil disables the
+	// fetch, which is the default.
+	meta pagemeta.Fetcher
+}
+
+// Option configures optional parts of a Handler.
+type Option func(*Handler)
+
+// WithPageMetaFetcher makes CreateBookmark fetch the title, description and
+// favicon of pages that have none yet.
+func WithPageMetaFetcher(f pagemeta.Fetcher) Option {
+	return func(h *Handler) { h.meta = f }
 }
 
 // New builds a Handler. tokens issues the JWT returned by CompleteSignUp and
 // SignIn.
-func New(pool *pgxpool.Pool, emailCipher *crypto.EmailCipher, tokens *auth.TokenService) *Handler {
-	return &Handler{
+func New(pool *pgxpool.Pool, emailCipher *crypto.EmailCipher, tokens *auth.TokenService, opts ...Option) *Handler {
+	h := &Handler{
 		pool:        pool,
 		queries:     db.New(pool),
 		emailCipher: emailCipher,
 		tokens:      tokens,
 	}
+	for _, opt := range opts {
+		opt(h)
+	}
+	return h
 }

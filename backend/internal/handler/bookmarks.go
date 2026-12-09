@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"log"
 	"net/url"
 	"sort"
 	"strings"
@@ -10,12 +11,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/travail/vellichor/backend/internal/api"
 	"github.com/travail/vellichor/backend/internal/auth"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
+	"github.com/travail/vellichor/backend/internal/pagemeta"
 )
 
 // maxTagNameLength is the length limit of tags.name (VARCHAR(100)), counted
@@ -53,6 +56,13 @@ func (h *Handler) CreateBookmark(ctx context.Context, req *api.BookmarkInput) (a
 		rate = pgtype.Int2{Int16: int16(req.Rate.Value), Valid: true}
 	}
 
+	// The fetch can take seconds, so it runs before the transaction opens and no
+	// connection or lock is held meanwhile.
+	meta, err := h.fetchPageMeta(ctx, req.URL)
+	if err != nil {
+		return nil, err
+	}
+
 	tx, err := h.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -82,6 +92,20 @@ func (h *Handler) CreateBookmark(ctx context.Context, req *api.BookmarkInput) (a
 			return &api.CreateBookmarkConflict{Message: "url already bookmarked"}, nil
 		}
 		return nil, err
+	}
+
+	// Store the fetched metadata only once the bookmark is created, so a 409
+	// leaves the page untouched. Only columns that are still empty are filled.
+	if meta != (pagemeta.Meta{}) {
+		page, err = q.UpdatePageMetaIfEmpty(ctx, db.UpdatePageMetaIfEmptyParams{
+			ID:          page.ID,
+			Title:       textOrNull(meta.Title),
+			Description: textOrNull(meta.Description),
+			FaviconUrl:  textOrNull(meta.FaviconURL),
+		})
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// tagNames is sorted, so every request takes the tag row locks in the same
@@ -134,6 +158,40 @@ func (h *Handler) CreateBookmark(ctx context.Context, req *api.BookmarkInput) (a
 		res.Rate.SetToNull()
 	}
 	return res, nil
+}
+
+// fetchPageMeta fetches the metadata of pageURL when a fetcher is configured
+// and the page has none stored yet: the page is new, or its title,
+// description and favicon_url are all NULL. A failed fetch is logged and
+// yields empty metadata, because registering the bookmark must not depend on
+// the page being reachable. Only a database error is returned.
+func (h *Handler) fetchPageMeta(ctx context.Context, pageURL url.URL) (pagemeta.Meta, error) {
+	if h.meta == nil {
+		return pagemeta.Meta{}, nil
+	}
+	page, err := h.queries.GetPageByURL(ctx, pageURL.String())
+	switch {
+	case err == nil:
+		if page.Title.Valid || page.Description.Valid || page.FaviconUrl.Valid {
+			return pagemeta.Meta{}, nil
+		}
+	case errors.Is(err, pgx.ErrNoRows):
+	default:
+		return pagemeta.Meta{}, err
+	}
+
+	meta, err := h.meta.Fetch(ctx, &pageURL)
+	if err != nil {
+		// Log the host only: the query string of the URL may hold a secret.
+		log.Printf("handler: fetch page metadata for %s: %v", pageURL.Hostname(), err)
+		return pagemeta.Meta{}, nil
+	}
+	return meta, nil
+}
+
+// textOrNull maps the empty string to NULL, the way pages stores "not found".
+func textOrNull(s string) pgtype.Text {
+	return pgtype.Text{String: s, Valid: s != ""}
 }
 
 // pageToAPI converts a pages row. pageURL is the already parsed form of

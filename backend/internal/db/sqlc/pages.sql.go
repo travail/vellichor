@@ -79,6 +79,47 @@ func (q *Queries) GetPageByURL(ctx context.Context, url string) (Page, error) {
 	return i, err
 }
 
+const updatePageMetaIfEmpty = `-- name: UpdatePageMetaIfEmpty :one
+UPDATE pages
+SET title       = COALESCE(title, $1),
+    description = COALESCE(description, $2),
+    favicon_url = COALESCE(favicon_url, $3),
+    updated_at  = NOW()
+WHERE id = $4
+RETURNING id, url, title, description, favicon_url, created_at, updated_at
+`
+
+type UpdatePageMetaIfEmptyParams struct {
+	Title       pgtype.Text `json:"title"`
+	Description pgtype.Text `json:"description"`
+	FaviconUrl  pgtype.Text `json:"favicon_url"`
+	ID          uuid.UUID   `json:"id"`
+}
+
+// Fills only the metadata columns that are still NULL, so a page shared by
+// many users never has a stored value overwritten. Pass NULL, not an empty
+// string, for a value that was not found: COALESCE would store ” and the
+// column would no longer count as empty.
+func (q *Queries) UpdatePageMetaIfEmpty(ctx context.Context, arg UpdatePageMetaIfEmptyParams) (Page, error) {
+	row := q.db.QueryRow(ctx, updatePageMetaIfEmpty,
+		arg.Title,
+		arg.Description,
+		arg.FaviconUrl,
+		arg.ID,
+	)
+	var i Page
+	err := row.Scan(
+		&i.ID,
+		&i.Url,
+		&i.Title,
+		&i.Description,
+		&i.FaviconUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const upsertPage = `-- name: UpsertPage :one
 INSERT INTO pages (id, url, title, description, favicon_url)
 VALUES ($1, $2, $3, $4, $5)
