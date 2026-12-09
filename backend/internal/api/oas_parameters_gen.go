@@ -149,12 +149,12 @@ func decodeGetBookmarkParams(args [1]string, argsEscaped bool, r *http.Request) 
 type ListBookmarksParams struct {
 	Page  OptInt `json:",omitempty,omitzero"`
 	Limit OptInt `json:",omitempty,omitzero"`
-	// Case-insensitive substring search over the page title, description and URL. Leading and trailing
-	// whitespace is ignored and a blank value is the same as omitting it. A value containing invalid UTF-8
-	// or a NUL character is rejected with 400.
+	// Case-insensitive (ASCII; other characters depend on the database locale) substring search over the
+	// page title, description and URL. Leading and trailing whitespace is ignored and a blank value is the
+	// same as omitting it. A value containing invalid UTF-8 or a NUL character is rejected with 400.
 	Q OptString `json:",omitempty,omitzero"`
 	// Exact tag name (case-sensitive). Leading and trailing whitespace is ignored and a blank value is the
-	// same as omitting it.
+	// same as omitting it. A value containing invalid UTF-8 or a control character is rejected with 400.
 	Tag OptString `json:",omitempty,omitzero"`
 	// Minimum rate. Bookmarks without a rate are excluded.
 	Rate OptInt `json:",omitempty,omitzero"`

@@ -564,9 +564,9 @@ export interface operations {
             query?: {
                 page?: number;
                 limit?: number;
-                /** @description Case-insensitive substring search over the page title, description and URL. Leading and trailing whitespace is ignored and a blank value is the same as omitting it. A value containing invalid UTF-8 or a NUL character is rejected with 400. */
+                /** @description Case-insensitive (ASCII; other characters depend on the database locale) substring search over the page title, description and URL. Leading and trailing whitespace is ignored and a blank value is the same as omitting it. A value containing invalid UTF-8 or a NUL character is rejected with 400. */
                 q?: string;
-                /** @description Exact tag name (case-sensitive). Leading and trailing whitespace is ignored and a blank value is the same as omitting it. */
+                /** @description Exact tag name (case-sensitive). Leading and trailing whitespace is ignored and a blank value is the same as omitting it. A value containing invalid UTF-8 or a control character is rejected with 400. */
                 tag?: string;
                 /** @description Minimum rate. Bookmarks without a rate are excluded. */
                 rate?: number;
