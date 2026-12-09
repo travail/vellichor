@@ -12,6 +12,35 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getOrCreatePage = `-- name: GetOrCreatePage :one
+INSERT INTO pages (id, url)
+VALUES ($1, $2)
+ON CONFLICT (url) DO UPDATE SET url = EXCLUDED.url
+RETURNING id, url, title, description, favicon_url, created_at, updated_at
+`
+
+type GetOrCreatePageParams struct {
+	ID  uuid.UUID `json:"id"`
+	Url string    `json:"url"`
+}
+
+// Unlike UpsertPage, an existing row keeps its metadata (title, description,
+// favicon_url). The no-op DO UPDATE is needed so RETURNING yields the row.
+func (q *Queries) GetOrCreatePage(ctx context.Context, arg GetOrCreatePageParams) (Page, error) {
+	row := q.db.QueryRow(ctx, getOrCreatePage, arg.ID, arg.Url)
+	var i Page
+	err := row.Scan(
+		&i.ID,
+		&i.Url,
+		&i.Title,
+		&i.Description,
+		&i.FaviconUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getPageByID = `-- name: GetPageByID :one
 SELECT id, url, title, description, favicon_url, created_at, updated_at FROM pages WHERE id = $1
 `

@@ -22,6 +22,9 @@ type Querier interface {
 	DeleteExpiredVerificationTokens(ctx context.Context) error
 	DeleteVerificationToken(ctx context.Context, id uuid.UUID) error
 	GetBookmarkByID(ctx context.Context, id uuid.UUID) (Bookmark, error)
+	// Unlike UpsertPage, an existing row keeps its metadata (title, description,
+	// favicon_url). The no-op DO UPDATE is needed so RETURNING yields the row.
+	GetOrCreatePage(ctx context.Context, arg GetOrCreatePageParams) (Page, error)
 	GetOrCreateTag(ctx context.Context, arg GetOrCreateTagParams) (Tag, error)
 	GetPageByID(ctx context.Context, id uuid.UUID) (Page, error)
 	GetPageByURL(ctx context.Context, url string) (Page, error)
