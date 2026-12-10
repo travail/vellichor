@@ -2,11 +2,9 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { createBookmark, type BookmarkInput } from '../api/bookmarks'
 import { ApiError } from '../api/client'
+import { BookmarkFields, inputClass } from '../components/BookmarkFields'
+import { readBookmarkFields, toFormError, validateBookmarkFields } from '../components/bookmarkForm'
 import { ErrorNotice } from '../components/ErrorNotice'
-
-// The limits of the backend. Both count characters, not UTF-16 code units.
-const MAX_TAG_LENGTH = 100
-const MAX_NOTE_LENGTH = 2000
 
 function isWebURL(value: string): boolean {
   try {
@@ -19,38 +17,13 @@ function isWebURL(value: string): boolean {
 
 function readForm(form: HTMLFormElement): BookmarkInput {
   const data = new FormData(form)
-  const text = (name: string) => String(data.get(name) ?? '').trim()
-  const rate = text('rate')
-  return {
-    url: text('url'),
-    tags: text('tags')
-      .split(',')
-      .map((tag) => tag.trim())
-      .filter(Boolean),
-    rate: rate ? Number(rate) : null,
-    note: text('note') || null,
-    isPublic: data.has('isPublic'),
-  }
+  return { url: String(data.get('url') ?? '').trim(), ...readBookmarkFields(data) }
 }
 
-// The generated request validation of the backend answers without a message
-// that can be shown, so what it rejects is checked here first.
-function validate({ url, tags, note }: BookmarkInput): string | undefined {
-  if (!isWebURL(url)) return 'Enter a URL that starts with http:// or https://.'
-  if (tags?.some((tag) => [...tag].length > MAX_TAG_LENGTH))
-    return `Each tag must be at most ${MAX_TAG_LENGTH} characters.`
-  if (note && [...note].length > MAX_NOTE_LENGTH) return `The memo must be at most ${MAX_NOTE_LENGTH} characters.`
+function validate(input: BookmarkInput): string | undefined {
+  if (!isWebURL(input.url)) return 'Enter a URL that starts with http:// or https://.'
+  return validateBookmarkFields(input)
 }
-
-function toFormError(error: unknown): ApiError {
-  if (!(error instanceof ApiError)) return new ApiError(0, 'Cannot read the response', String(error))
-  if (error.status === 409) return new ApiError(409, 'You have already bookmarked this URL.')
-  // detail is set only by the generated validation, whose message is generic.
-  if (error.status === 400 && error.detail) return new ApiError(400, 'The server rejected the input.')
-  return error
-}
-
-const inputClass = 'mt-1 block w-full rounded border border-gray-300 px-3 py-2 text-sm'
 
 export function NewBookmarkPage() {
   const navigate = useNavigate()
@@ -81,7 +54,8 @@ export function NewBookmarkPage() {
       if (mounted.current) navigate('/')
     } catch (caught) {
       if (!mounted.current) return
-      setError(toFormError(caught))
+      const failure = toFormError(caught)
+      setError(failure.status === 409 ? new ApiError(409, 'You have already bookmarked this URL.') : failure)
       setSubmitting(false)
     }
   }
@@ -95,29 +69,7 @@ export function NewBookmarkPage() {
           URL
           <input type="url" name="url" required autoFocus placeholder="https://example.com/" className={inputClass} />
         </label>
-        <label className="block text-sm">
-          Tags (comma-separated)
-          <input type="text" name="tags" className={inputClass} />
-        </label>
-        <label className="block text-sm">
-          Rating
-          <select name="rate" defaultValue="" className={inputClass}>
-            <option value="">No rating</option>
-            {[1, 2, 3, 4, 5].map((rate) => (
-              <option key={rate} value={rate} aria-label={`${rate} out of 5`}>
-                {'★'.repeat(rate)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block text-sm">
-          Memo (only you can see it)
-          <textarea name="note" rows={4} className={inputClass} />
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" name="isPublic" />
-          Public
-        </label>
+        <BookmarkFields />
         <div className="flex items-center gap-4">
           <button
             type="submit"

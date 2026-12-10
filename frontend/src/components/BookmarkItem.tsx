@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { Bookmark } from '../api/bookmarks'
 import { Rating } from './Rating'
 import { TagList } from './TagList'
@@ -5,7 +6,7 @@ import { TagList } from './TagList'
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' })
 
 /** One bookmark of a list. The memo is shown only when the API returns one. */
-export function BookmarkItem({ bookmark }: { bookmark: Bookmark }) {
+export function BookmarkItem({ bookmark, actions }: { bookmark: Bookmark; actions?: ReactNode }) {
   const { page, tags, rate, note, isPublic, createdAt } = bookmark
 
   return (
@@ -25,6 +26,7 @@ export function BookmarkItem({ bookmark }: { bookmark: Bookmark }) {
         <Rating rate={rate} />
         <span className="rounded border border-gray-300 px-2 py-0.5">{isPublic ? 'Public' : 'Private'}</span>
         <time dateTime={createdAt}>{dateFormat.format(new Date(createdAt))}</time>
+        {actions}
       </div>
     </article>
   )
