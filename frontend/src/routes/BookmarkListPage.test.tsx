@@ -55,7 +55,7 @@ function stubSameList(body: List, tags: string[] = []) {
   return fetch
 }
 
-const searchBox = () => screen.getByRole('searchbox', { name: 'Search title, description and URL' })
+const searchBox = () => screen.getByRole('searchbox', { name: 'Search title, description, URL and note' })
 
 describe('BookmarkListPage', () => {
   afterEach(() => {

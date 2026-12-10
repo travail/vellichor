@@ -487,9 +487,9 @@ paths:
           in: query
           description: >-
             Case-insensitive (ASCII; other characters depend on the database
-            locale) substring search over the page title, description and URL.
-            Leading and trailing whitespace is ignored and a blank
-            value is the same as omitting it. A value containing invalid UTF-8
+            locale) substring search over the page title, description and URL
+            and the bookmark note. Leading and trailing whitespace is ignored
+            and a blank value is the same as omitting it. A value containing invalid UTF-8
             or a NUL character is rejected with 400.
           schema:
             type: string
