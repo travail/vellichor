@@ -1,0 +1,19 @@
+name: README Drift Check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  check-readme-drift:
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: travail/.github/.github/workflows/readme-drift-check.yml@v1
+    with:
+      # The Gemini step retries 503s with backoff (up to 3 models x 2 attempts and
+      # 15 s of waiting). The default of 1 minute can cut that short and turn an
+      # API outage into a failed step instead of a neutral exit.
+      timeout-minutes: 3
+    secrets:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
