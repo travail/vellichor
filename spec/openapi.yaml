@@ -202,6 +202,11 @@ components:
           type: string
         name:
           type: string
+          description: >-
+            User name. 3 to 30 characters of lowercase letters, digits, "-" and
+            "_", starting and ending with a letter or a digit. Reserved names
+            (for example "admin" or "api") are rejected. Anything else is
+            answered with 400.
         password:
           type: string
 
@@ -324,7 +329,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/AuthToken"
         "400":
-          description: Invalid or expired token
+          description: Invalid or expired token, or invalid name
           content:
             application/json:
               schema:
@@ -513,6 +518,10 @@ paths:
       - name: username
         in: path
         required: true
+        description: >-
+          User name. Names of new users are 3 to 30 characters of lowercase
+          letters, digits, "-" and "_", starting and ending with a letter or a
+          digit; users created before this rule may have other names.
         schema:
           type: string
 

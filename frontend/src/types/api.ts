@@ -163,6 +163,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description User name. Names of new users are 3 to 30 characters of lowercase letters, digits, "-" and "_", starting and ending with a letter or a digit; users created before this rule may have other names. */
                 username: string;
             };
             cookie?: never;
@@ -268,6 +269,7 @@ export interface components {
         };
         CompleteSignUpInput: {
             token: string;
+            /** @description User name. 3 to 30 characters of lowercase letters, digits, "-" and "_", starting and ending with a letter or a digit. Reserved names (for example "admin" or "api") are rejected. Anything else is answered with 400. */
             name: string;
             password: string;
         };
@@ -392,7 +394,7 @@ export interface operations {
                     "application/json": components["schemas"]["AuthToken"];
                 };
             };
-            /** @description Invalid or expired token */
+            /** @description Invalid or expired token, or invalid name */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -650,6 +652,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description User name. Names of new users are 3 to 30 characters of lowercase letters, digits, "-" and "_", starting and ending with a letter or a digit; users created before this rule may have other names. */
                 username: string;
             };
             cookie?: never;

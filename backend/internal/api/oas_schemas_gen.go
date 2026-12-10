@@ -240,7 +240,10 @@ func (*CompleteSignUpConflict) completeSignUpRes() {}
 
 // Ref: #/components/schemas/CompleteSignUpInput
 type CompleteSignUpInput struct {
-	Token    string `json:"token"`
+	Token string `json:"token"`
+	// User name. 3 to 30 characters of lowercase letters, digits, "-" and "_", starting and ending with a
+	// letter or a digit. Reserved names (for example "admin" or "api") are rejected. Anything else is
+	// answered with 400.
 	Name     string `json:"name"`
 	Password string `json:"password"`
 }

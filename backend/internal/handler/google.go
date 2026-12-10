@@ -19,8 +19,6 @@ import (
 )
 
 const (
-	// maxNameLength is the length of users.name, in characters.
-	maxNameLength = 50
 	// nameSuffixLength is the number of random characters appended to a name
 	// that is already taken (after a "-").
 	nameSuffixLength = 4
@@ -226,34 +224,34 @@ func (h *Handler) freeGoogleUserName(ctx context.Context, p googleauth.Profile) 
 	return "", fmt.Errorf("%w (base %q)", errNoFreeName, base)
 }
 
-// googleBaseName is the Google display name without surrounding whitespace,
-// the part of the email before "@" when that is empty, cut to the length of
-// users.name.
+// generatedNameRandomLength is the number of random characters of the name
+// generated when neither the Google name nor the email gives a valid one.
+const generatedNameRandomLength = 8
+
+// googleBaseName is the first of these that passes ValidateUsername: the
+// normalized Google display name, the normalized part of the email before
+// "@", and a generated "user-xxxxxxxx".
 func googleBaseName(p googleauth.Profile) string {
-	name := strings.TrimSpace(p.Name)
-	if name == "" {
-		name, _, _ = strings.Cut(strings.TrimSpace(p.Email), "@")
+	local, _, _ := strings.Cut(strings.TrimSpace(p.Email), "@")
+	for _, s := range []string{p.Name, local} {
+		if name := normalizeUsername(s); ValidateUsername(name) == nil {
+			return name
+		}
 	}
-	if name == "" {
-		name = "user"
-	}
-	return truncateRunes(name, maxNameLength)
+	return "user-" + randomNameChars(generatedNameRandomLength)
 }
 
 // withNameSuffix appends "-" and random characters to base, shortening base so
-// the result still fits in users.name.
+// the result still fits in maxNameLength and stays a valid name.
 func withNameSuffix(base string) string {
-	suffix := make([]byte, nameSuffixLength)
-	for i := range suffix {
-		suffix[i] = nameSuffixAlphabet[rand.IntN(len(nameSuffixAlphabet))]
-	}
-	return truncateRunes(base, maxNameLength-1-nameSuffixLength) + "-" + string(suffix)
+	stem := trimNameEdges(truncateRunes(base, maxNameLength-1-nameSuffixLength))
+	return stem + "-" + randomNameChars(nameSuffixLength)
 }
 
-func truncateRunes(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
+func randomNameChars(n int) string {
+	chars := make([]byte, n)
+	for i := range chars {
+		chars[i] = nameSuffixAlphabet[rand.IntN(len(nameSuffixAlphabet))]
 	}
-	return string(r[:n])
+	return string(chars)
 }
