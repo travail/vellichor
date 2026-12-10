@@ -92,6 +92,35 @@ func TestListBookmarksSearch(t *testing.T) {
 		assertSearchResult(t, "omitted", listBookmarks(t, h, ctx, api.ListBookmarksParams{}), all...)
 	})
 
+	t.Run("q matches the note of the user's own bookmarks", func(t *testing.T) {
+		f := newBookmarksFixture(t, h)
+		user, other := f.newUser(t), f.newUser(t)
+		ctx := bookmarksAuthedContext(t, h, user)
+
+		seedNoted := func(user uuid.UUID, name, note string) uuid.UUID {
+			req := bookmarkInput(t, f.url(name))
+			req.Note = api.NewOptNilString(note)
+			return mustBookmark(t, createAs(t, h, user, req)).ID
+		}
+		noted := seedNoted(user, "1", "Read before the Kubernetes upgrade")
+		seedNoted(user, "2", "unrelated memo")
+		seedBookmark(t, h, user, f.url("3"), "", "", 0) // no note
+		seedNoted(other, "4", "kubernetes")
+
+		for _, tc := range []struct {
+			name string
+			q    string
+			want []uuid.UUID
+		}{
+			{"a word only in the note", "Kubernetes", []uuid.UUID{noted}},
+			{"another case", "KUBERNETES", []uuid.UUID{noted}},
+			{"no match", "nonexistent", nil},
+		} {
+			list := listBookmarks(t, h, ctx, api.ListBookmarksParams{Q: api.NewOptString(tc.q)})
+			assertSearchResult(t, tc.name, list, tc.want...)
+		}
+	})
+
 	t.Run("q matches LIKE metacharacters literally", func(t *testing.T) {
 		f := newBookmarksFixture(t, h)
 		user := f.newUser(t)

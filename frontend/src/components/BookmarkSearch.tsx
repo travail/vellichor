@@ -69,7 +69,7 @@ export function BookmarkSearch({
     <div className="space-y-2">
       <form role="search" onSubmit={handleSubmit} className="flex flex-wrap items-end gap-3">
         <label className="block min-w-60 flex-1 text-sm">
-          Search title, description and URL
+          Search title, description, URL and note
           <input
             ref={input}
             type="search"
