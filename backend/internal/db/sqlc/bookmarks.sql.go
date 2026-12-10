@@ -13,9 +13,9 @@ import (
 )
 
 const createBookmark = `-- name: CreateBookmark :one
-INSERT INTO bookmarks (id, user_id, page_id, tags, rate, is_public)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, user_id, page_id, tags, rate, is_public, created_at, updated_at
+INSERT INTO bookmarks (id, user_id, page_id, tags, rate, note, is_public)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, user_id, page_id, tags, rate, is_public, created_at, updated_at, note
 `
 
 type CreateBookmarkParams struct {
@@ -24,6 +24,7 @@ type CreateBookmarkParams struct {
 	PageID   uuid.UUID   `json:"page_id"`
 	Tags     pgtype.Text `json:"tags"`
 	Rate     pgtype.Int2 `json:"rate"`
+	Note     pgtype.Text `json:"note"`
 	IsPublic bool        `json:"is_public"`
 }
 
@@ -34,6 +35,7 @@ func (q *Queries) CreateBookmark(ctx context.Context, arg CreateBookmarkParams) 
 		arg.PageID,
 		arg.Tags,
 		arg.Rate,
+		arg.Note,
 		arg.IsPublic,
 	)
 	var i Bookmark
@@ -46,6 +48,7 @@ func (q *Queries) CreateBookmark(ctx context.Context, arg CreateBookmarkParams) 
 		&i.IsPublic,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Note,
 	)
 	return i, err
 }
@@ -74,7 +77,7 @@ func (q *Queries) DeleteBookmarkByIDAndUserID(ctx context.Context, arg DeleteBoo
 }
 
 const getBookmarkByID = `-- name: GetBookmarkByID :one
-SELECT id, user_id, page_id, tags, rate, is_public, created_at, updated_at FROM bookmarks WHERE id = $1
+SELECT id, user_id, page_id, tags, rate, is_public, created_at, updated_at, note FROM bookmarks WHERE id = $1
 `
 
 func (q *Queries) GetBookmarkByID(ctx context.Context, id uuid.UUID) (Bookmark, error) {
@@ -89,6 +92,7 @@ func (q *Queries) GetBookmarkByID(ctx context.Context, id uuid.UUID) (Bookmark, 
 		&i.IsPublic,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Note,
 	)
 	return i, err
 }
@@ -97,6 +101,7 @@ const getBookmarkWithPageByIDAndUserIDForUpdate = `-- name: GetBookmarkWithPageB
 SELECT
     b.id          AS bookmark_id,
     b.rate,
+    b.note,
     b.is_public,
     b.created_at  AS bookmark_created_at,
     b.updated_at  AS bookmark_updated_at,
@@ -119,6 +124,7 @@ type GetBookmarkWithPageByIDAndUserIDForUpdateParams struct {
 type GetBookmarkWithPageByIDAndUserIDForUpdateRow struct {
 	BookmarkID        uuid.UUID          `json:"bookmark_id"`
 	Rate              pgtype.Int2        `json:"rate"`
+	Note              pgtype.Text        `json:"note"`
 	IsPublic          bool               `json:"is_public"`
 	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
 	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
@@ -138,6 +144,7 @@ func (q *Queries) GetBookmarkWithPageByIDAndUserIDForUpdate(ctx context.Context,
 	err := row.Scan(
 		&i.BookmarkID,
 		&i.Rate,
+		&i.Note,
 		&i.IsPublic,
 		&i.BookmarkCreatedAt,
 		&i.BookmarkUpdatedAt,
@@ -151,7 +158,7 @@ func (q *Queries) GetBookmarkWithPageByIDAndUserIDForUpdate(ctx context.Context,
 }
 
 const listBookmarksByUserID = `-- name: ListBookmarksByUserID :many
-SELECT id, user_id, page_id, tags, rate, is_public, created_at, updated_at FROM bookmarks
+SELECT id, user_id, page_id, tags, rate, is_public, created_at, updated_at, note FROM bookmarks
 WHERE user_id = $1
 ORDER BY created_at DESC
 LIMIT $2 OFFSET $3
@@ -181,6 +188,7 @@ func (q *Queries) ListBookmarksByUserID(ctx context.Context, arg ListBookmarksBy
 			&i.IsPublic,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Note,
 		); err != nil {
 			return nil, err
 		}
@@ -193,7 +201,7 @@ func (q *Queries) ListBookmarksByUserID(ctx context.Context, arg ListBookmarksBy
 }
 
 const listPublicBookmarksByUsername = `-- name: ListPublicBookmarksByUsername :many
-SELECT b.id, b.user_id, b.page_id, b.tags, b.rate, b.is_public, b.created_at, b.updated_at FROM bookmarks b
+SELECT b.id, b.user_id, b.page_id, b.tags, b.rate, b.is_public, b.created_at, b.updated_at, b.note FROM bookmarks b
 JOIN users u ON u.id = b.user_id
 WHERE u.name = $1 AND b.is_public = TRUE
 ORDER BY b.created_at DESC
@@ -224,6 +232,7 @@ func (q *Queries) ListPublicBookmarksByUsername(ctx context.Context, arg ListPub
 			&i.IsPublic,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Note,
 		); err != nil {
 			return nil, err
 		}
@@ -242,7 +251,7 @@ SET tags      = $2,
     is_public = $4,
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, user_id, page_id, tags, rate, is_public, created_at, updated_at
+RETURNING id, user_id, page_id, tags, rate, is_public, created_at, updated_at, note
 `
 
 type UpdateBookmarkParams struct {
@@ -269,21 +278,24 @@ func (q *Queries) UpdateBookmark(ctx context.Context, arg UpdateBookmarkParams) 
 		&i.IsPublic,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Note,
 	)
 	return i, err
 }
 
-const updateBookmarkRateAndVisibility = `-- name: UpdateBookmarkRateAndVisibility :one
+const updateBookmarkRateNoteAndVisibility = `-- name: UpdateBookmarkRateNoteAndVisibility :one
 UPDATE bookmarks
 SET rate       = $1,
-    is_public  = $2,
+    note       = $2,
+    is_public  = $3,
     updated_at = NOW()
-WHERE id = $3 AND user_id = $4
+WHERE id = $4 AND user_id = $5
 RETURNING updated_at
 `
 
-type UpdateBookmarkRateAndVisibilityParams struct {
+type UpdateBookmarkRateNoteAndVisibilityParams struct {
 	Rate     pgtype.Int2 `json:"rate"`
+	Note     pgtype.Text `json:"note"`
 	IsPublic bool        `json:"is_public"`
 	ID       uuid.UUID   `json:"id"`
 	UserID   uuid.UUID   `json:"user_id"`
@@ -291,9 +303,10 @@ type UpdateBookmarkRateAndVisibilityParams struct {
 
 // Unlike UpdateBookmark, it is scoped to the owner and leaves the legacy
 // bookmarks.tags column alone (tags live in bookmark_tags).
-func (q *Queries) UpdateBookmarkRateAndVisibility(ctx context.Context, arg UpdateBookmarkRateAndVisibilityParams) (pgtype.Timestamptz, error) {
-	row := q.db.QueryRow(ctx, updateBookmarkRateAndVisibility,
+func (q *Queries) UpdateBookmarkRateNoteAndVisibility(ctx context.Context, arg UpdateBookmarkRateNoteAndVisibilityParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, updateBookmarkRateNoteAndVisibility,
 		arg.Rate,
+		arg.Note,
 		arg.IsPublic,
 		arg.ID,
 		arg.UserID,

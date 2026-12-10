@@ -237,6 +237,12 @@ func (s *Bookmark) encodeFields(e *jx.Encoder) {
 		}
 	}
 	{
+		if s.Note.Set {
+			e.FieldStart("note")
+			s.Note.Encode(e)
+		}
+	}
+	{
 		e.FieldStart("isPublic")
 		e.Bool(s.IsPublic)
 	}
@@ -250,14 +256,15 @@ func (s *Bookmark) encodeFields(e *jx.Encoder) {
 	}
 }
 
-var jsonFieldsNameOfBookmark = [7]string{
+var jsonFieldsNameOfBookmark = [8]string{
 	0: "id",
 	1: "page",
 	2: "tags",
 	3: "rate",
-	4: "isPublic",
-	5: "createdAt",
-	6: "updatedAt",
+	4: "note",
+	5: "isPublic",
+	6: "createdAt",
+	7: "updatedAt",
 }
 
 // Decode decodes Bookmark from json.
@@ -319,8 +326,18 @@ func (s *Bookmark) Decode(d *jx.Decoder) error {
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"rate\"")
 			}
+		case "note":
+			if err := func() error {
+				s.Note.Reset()
+				if err := s.Note.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"note\"")
+			}
 		case "isPublic":
-			requiredBitSet[0] |= 1 << 4
+			requiredBitSet[0] |= 1 << 5
 			if err := func() error {
 				v, err := d.Bool()
 				s.IsPublic = bool(v)
@@ -332,7 +349,7 @@ func (s *Bookmark) Decode(d *jx.Decoder) error {
 				return errors.Wrap(err, "decode field \"isPublic\"")
 			}
 		case "createdAt":
-			requiredBitSet[0] |= 1 << 5
+			requiredBitSet[0] |= 1 << 6
 			if err := func() error {
 				v, err := json.DecodeDateTime(d)
 				s.CreatedAt = v
@@ -344,7 +361,7 @@ func (s *Bookmark) Decode(d *jx.Decoder) error {
 				return errors.Wrap(err, "decode field \"createdAt\"")
 			}
 		case "updatedAt":
-			requiredBitSet[0] |= 1 << 6
+			requiredBitSet[0] |= 1 << 7
 			if err := func() error {
 				v, err := json.DecodeDateTime(d)
 				s.UpdatedAt = v
@@ -365,7 +382,7 @@ func (s *Bookmark) Decode(d *jx.Decoder) error {
 	// Validate required fields.
 	var failures []validate.FieldError
 	for i, mask := range [1]uint8{
-		0b01110111,
+		0b11100111,
 	} {
 		if result := (requiredBitSet[i] & mask) ^ mask; result != 0 {
 			// Mask only required fields and check equality to mask using XOR.
@@ -441,6 +458,12 @@ func (s *BookmarkInput) encodeFields(e *jx.Encoder) {
 		}
 	}
 	{
+		if s.Note.Set {
+			e.FieldStart("note")
+			s.Note.Encode(e)
+		}
+	}
+	{
 		if s.IsPublic.Set {
 			e.FieldStart("isPublic")
 			s.IsPublic.Encode(e)
@@ -448,11 +471,12 @@ func (s *BookmarkInput) encodeFields(e *jx.Encoder) {
 	}
 }
 
-var jsonFieldsNameOfBookmarkInput = [4]string{
+var jsonFieldsNameOfBookmarkInput = [5]string{
 	0: "url",
 	1: "tags",
 	2: "rate",
-	3: "isPublic",
+	3: "note",
+	4: "isPublic",
 }
 
 // Decode decodes BookmarkInput from json.
@@ -505,6 +529,16 @@ func (s *BookmarkInput) Decode(d *jx.Decoder) error {
 				return nil
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"rate\"")
+			}
+		case "note":
+			if err := func() error {
+				s.Note.Reset()
+				if err := s.Note.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"note\"")
 			}
 		case "isPublic":
 			if err := func() error {

@@ -59,7 +59,7 @@ type Querier interface {
 	UpdateBookmark(ctx context.Context, arg UpdateBookmarkParams) (Bookmark, error)
 	// Unlike UpdateBookmark, it is scoped to the owner and leaves the legacy
 	// bookmarks.tags column alone (tags live in bookmark_tags).
-	UpdateBookmarkRateAndVisibility(ctx context.Context, arg UpdateBookmarkRateAndVisibilityParams) (pgtype.Timestamptz, error)
+	UpdateBookmarkRateNoteAndVisibility(ctx context.Context, arg UpdateBookmarkRateNoteAndVisibilityParams) (pgtype.Timestamptz, error)
 	// Fills only the metadata columns that are still NULL, so a page shared by
 	// many users never has a stored value overwritten. Pass NULL, not an empty
 	// string, for a value that was not found: COALESCE would store '' and the
