@@ -1,0 +1,217 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { describe, expect, it, vi } from 'vitest'
+import type { Bookmark } from '../api/bookmarks'
+import { AuthContext, type AuthState } from '../auth/auth-context'
+import { BookmarkPage } from './BookmarkPage'
+
+const time = '2026-01-02T03:04:05Z'
+const bookmark: Bookmark = {
+  id: 'b1',
+  page: { id: 'p1', url: 'https://example.com/a', title: 'An example' },
+  tags: [
+    { id: 't1', name: 'go', createdAt: time, updatedAt: time },
+    { id: 't2', name: 'a,b', createdAt: time, updatedAt: time },
+  ],
+  rate: 4,
+  note: 'Read later',
+  isPublic: false,
+  createdAt: time,
+  updatedAt: time,
+}
+
+const auth: AuthState = { status: 'signed-in', user: { id: 'u1', name: 'tester', createdAt: time, updatedAt: time } }
+
+function renderPage(...responses: (Response | Error)[]) {
+  const fetch = vi.fn()
+  for (const response of responses) {
+    if (response instanceof Error) fetch.mockRejectedValueOnce(response)
+    else fetch.mockResolvedValueOnce(response)
+  }
+  vi.stubGlobal('fetch', fetch)
+  const router = createMemoryRouter(
+    [
+      { path: '/', element: <h1>list</h1> },
+      { path: '/bookmarks/:id', element: <BookmarkPage /> },
+      { path: '/other', element: <h1>other</h1> },
+    ],
+    { initialEntries: [{ pathname: '/bookmarks/b1', state: { listSearch: '?page=2' } }] },
+  )
+  render(
+    <AuthContext.Provider value={{ auth, signIn: vi.fn(), signOut: vi.fn(), retry: vi.fn() }}>
+      <RouterProvider router={router} />
+    </AuthContext.Provider>,
+  )
+  return { fetch, router }
+}
+
+const found = () => Response.json(bookmark)
+const noContent = () => new Response(null, { status: 204 })
+
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+const fill = (label: string | RegExp, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } })
+const loaded = () => screen.findByRole('button', { name: 'Save' })
+
+describe('BookmarkPage', () => {
+  it('shows the bookmark in the form', async () => {
+    const { fetch } = renderPage(found())
+
+    await loaded()
+
+    expect(fetch.mock.calls[0][0]).toBe('/api/bookmarks/b1')
+    expect(screen.getByRole('heading', { name: 'An example' })).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Tags/)).toHaveValue('go, a,b')
+    expect(screen.getByLabelText('Rating')).toHaveValue('4')
+    expect(screen.getByLabelText(/^Memo/)).toHaveValue('Read later')
+    expect(screen.getByLabelText('Public')).not.toBeChecked()
+  })
+
+  it('saves the changes and goes back to the same page of the list', async () => {
+    const { fetch, router } = renderPage(found(), found())
+    await loaded()
+
+    fill(/^Tags/, 'web, tools')
+    fill('Rating', '')
+    fill(/^Memo/, '')
+    click('Save')
+
+    expect(await screen.findByRole('heading', { name: 'list' })).toBeInTheDocument()
+    expect(router.state.location.search).toBe('?page=2')
+    const [path, init] = fetch.mock.calls[1]
+    expect(path).toBe('/api/bookmarks/b1')
+    expect(init.method).toBe('PUT')
+    expect(JSON.parse(init.body)).toEqual({
+      url: 'https://example.com/a',
+      tags: ['web', 'tools'],
+      rate: null,
+      note: null,
+      isPublic: false,
+    })
+  })
+
+  it('keeps the tags as they were when the field is not edited', async () => {
+    const { fetch } = renderPage(found(), found())
+    await loaded()
+
+    fireEvent.click(screen.getByLabelText('Public'))
+    click('Save')
+
+    await screen.findByRole('heading', { name: 'list' })
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({ tags: ['go', 'a,b'], isPublic: true })
+  })
+
+  it('shows the public page only while Public is checked', async () => {
+    renderPage(found())
+    await loaded()
+    const url = `${window.location.origin}/@tester`
+
+    expect(screen.queryByRole('link', { name: url })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByLabelText('Public'))
+
+    expect(screen.getByRole('link', { name: url })).toHaveAttribute('href', '/@tester')
+  })
+
+  it('rejects input the backend would refuse without sending it', async () => {
+    const { fetch } = renderPage(found())
+    await loaded()
+
+    fill(/^Memo/, 'x'.repeat(2001))
+    click('Save')
+
+    expect(screen.getByRole('alert')).toHaveTextContent('at most 2000')
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['a 400', Response.json({ message: 'url cannot be changed' }, { status: 400 }), 'url cannot be changed'],
+    ['a 404', Response.json({ message: 'bookmark not found' }, { status: 404 }), 'This bookmark no longer exists.'],
+    ['a network error', new TypeError('offline'), 'Cannot reach the server'],
+  ])('shows %s on save, keeps the input and can try again', async (_, failure, message) => {
+    renderPage(found(), failure, found())
+    await loaded()
+
+    fill(/^Memo/, 'changed')
+    click('Save')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(screen.getByLabelText(/^Memo/)).toHaveValue('changed')
+
+    click('Save')
+
+    expect(await screen.findByRole('heading', { name: 'list' })).toBeInTheDocument()
+  })
+
+  it('deletes only after a confirmation', async () => {
+    const { fetch, router } = renderPage(found(), noContent())
+    await loaded()
+
+    click('Delete')
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Delete this bookmark?')
+    click('Keep')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    click('Delete')
+    click('Delete bookmark')
+
+    expect(await screen.findByRole('heading', { name: 'list' })).toBeInTheDocument()
+    expect(router.state.location.search).toBe('?page=2')
+    expect(router.state.historyAction).toBe('REPLACE')
+    expect(fetch.mock.calls[1][1].method).toBe('DELETE')
+  })
+
+  it('shows a failed delete and can try again', async () => {
+    renderPage(found(), Response.json({ message: 'boom' }, { status: 500 }), noContent())
+    await loaded()
+
+    click('Delete')
+    click('Delete bookmark')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('boom')
+
+    click('Delete bookmark')
+
+    expect(await screen.findByRole('heading', { name: 'list' })).toBeInTheDocument()
+  })
+
+  it('does not pull a user who has left the page back to the list', async () => {
+    const { fetch, router } = renderPage(found())
+    await loaded()
+    let respond: (response: Response) => void = () => {}
+    fetch.mockReturnValue(new Promise<Response>((resolve) => (respond = resolve)))
+
+    click('Save')
+
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled()
+    expect(screen.queryByRole('link', { name: 'Cancel' })).not.toBeInTheDocument()
+
+    await act(() => router.navigate('/other'))
+    await act(async () => {
+      respond(found())
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    expect(router.state.location.pathname).toBe('/other')
+  })
+
+  it('says that a missing bookmark is not found, without offering a retry', async () => {
+    renderPage(Response.json({ message: 'bookmark not found' }, { status: 404 }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('bookmark not found')
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Back to bookmarks' })).toHaveAttribute('href', '/?page=2')
+  })
+
+  it('retries a failed load', async () => {
+    renderPage(new TypeError('offline'), found())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Cannot reach the server')
+
+    click('Retry')
+
+    expect(await loaded()).toBeInTheDocument()
+  })
+})
