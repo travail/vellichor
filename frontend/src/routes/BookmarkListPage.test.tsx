@@ -1,10 +1,16 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BookmarkListPage } from './BookmarkListPage'
 
 function renderAt(path: string) {
-  const router = createMemoryRouter([{ path: '/', element: <BookmarkListPage /> }], { initialEntries: [path] })
+  const router = createMemoryRouter(
+    [
+      { path: '/', element: <BookmarkListPage /> },
+      { path: '/bookmarks/:id', element: <h1>edit</h1> },
+    ],
+    { initialEntries: [path] },
+  )
   render(<RouterProvider router={router} />)
   return router
 }
@@ -22,12 +28,15 @@ function item(n: number) {
 
 // The page also loads the tags, which are answered apart so that the returned
 // mock sees only the calls for the list.
-function stubFetch(list: (url: string) => Promise<Response>, tags: string[] = []) {
-  vi.stubGlobal('fetch', (url: string) =>
-    url === '/api/tags'
-      ? Promise.resolve(Response.json({ items: tags.map((name) => ({ id: name, name })), total: tags.length }))
-      : list(url),
-  )
+function tagList(names: string[]) {
+  return Response.json({ items: names.map((name) => ({ id: name, name })), total: names.length })
+}
+
+function stubFetch(
+  list: (url: string) => Promise<Response>,
+  tags: () => Promise<Response> = () => Promise.resolve(tagList([])),
+) {
+  vi.stubGlobal('fetch', (url: string) => (url === '/api/tags' ? tags() : list(url)))
 }
 
 type List = { items: ReturnType<typeof item>[]; total: number }
@@ -40,15 +49,19 @@ function stubList(...bodies: List[]) {
 }
 
 // Answers any number of requests, for tests that do not count them.
-function stubSameList(body: List, tags?: string[]) {
+function stubSameList(body: List, tags: string[] = []) {
   const fetch = vi.fn<(url: string) => Promise<Response>>(() => Promise.resolve(Response.json(body)))
-  stubFetch(fetch, tags)
+  stubFetch(fetch, () => Promise.resolve(tagList(tags)))
   return fetch
 }
 
 const searchBox = () => screen.getByRole('searchbox', { name: 'Search title, description and URL' })
 
 describe('BookmarkListPage', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('shows loading and then the empty state', async () => {
     const fetch = stubList({ items: [], total: 0 })
 
@@ -151,6 +164,9 @@ describe('BookmarkListPage', () => {
 
     expect(router.state.location.search).toBe('?page=2')
     await waitFor(() => expect(router.state.location.search).toBe('?q=go'))
+    // Typing must not add history entries.
+    expect(router.state.historyAction).toBe('REPLACE')
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
     expect(searchBox()).toHaveValue('go ')
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       '/api/bookmarks?page=2&limit=20',
@@ -166,6 +182,7 @@ describe('BookmarkListPage', () => {
     fireEvent.submit(screen.getByRole('search'))
 
     expect(router.state.location.search).toBe('?q=go')
+    expect(router.state.historyAction).toBe('PUSH')
     expect(await screen.findByText('No bookmarks match.')).toBeInTheDocument()
   })
 
@@ -182,7 +199,6 @@ describe('BookmarkListPage', () => {
     fireEvent.compositionEnd(searchBox())
     await act(() => vi.advanceTimersByTimeAsync(1000))
     expect(new URLSearchParams(router.state.location.search).get('q')).toBe('にほ')
-    vi.useRealTimers()
   })
 
   it('filters by tag and rating at once, and clears all conditions', async () => {
@@ -197,11 +213,60 @@ describe('BookmarkListPage', () => {
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Minimum rating' }), { target: { value: '4' } })
     expect(router.state.location.search).toBe('?q=web&tag=go&rate=4')
+    expect(router.state.historyAction).toBe('PUSH')
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
     expect(router.state.location.search).toBe('')
+    expect(router.state.historyAction).toBe('PUSH')
     expect(searchBox()).toHaveValue('')
     expect(searchBox()).toHaveFocus()
+  })
+
+  it('keeps what is typed while the applied text is still being rendered', async () => {
+    // Without act, a keystroke can land between the navigation and its render.
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
+    stubSameList({ items: [], total: 0 })
+    const router = renderAt('/')
+    const box = await screen.findByRole('searchbox')
+    let typed = false
+    router.subscribe((state) => {
+      if (typed || state.location.search !== '?q=go') return
+      typed = true
+      fireEvent.change(box, { target: { value: 'gol' } })
+    })
+
+    fireEvent.change(box, { target: { value: 'go' } })
+
+    await waitFor(() => expect(router.state.location.search).toBe('?q=gol'), { timeout: 2000 })
+    expect(box).toHaveValue('gol')
+  })
+
+  it('passes the conditions to the edit page, to come back to them', async () => {
+    stubSameList({ items: [item(21)], total: 41 })
+    const router = renderAt('/?q=go&page=2')
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Edit Title 21' }))
+
+    expect(await screen.findByRole('heading', { name: 'edit' })).toBeInTheDocument()
+    expect(router.state.location.state).toEqual({ listSearch: '?q=go&page=2' })
+  })
+
+  it('says that the tags failed to load, and retries them', async () => {
+    const tags = vi
+      .fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(Response.json({ message: 'boom' }, { status: 500 }))
+      .mockResolvedValueOnce(tagList(['go']))
+    stubFetch(() => Promise.resolve(Response.json({ items: [item(1)], total: 1 })), tags)
+
+    renderAt('/')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Cannot load the tags. boom')
+    expect(await screen.findByRole('link', { name: 'Title 1' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    expect(await screen.findByRole('option', { name: 'go' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('follows the URL when it changes from outside', async () => {

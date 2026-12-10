@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react'
 import type { BookmarkFilters } from '../api/bookmarks'
+import { ApiError } from '../api/client'
 import { listTags } from '../api/tags'
 import { useApiResource } from '../api/useApiResource'
 import { hasFilters, noFilters } from './bookmarkFilters'
@@ -25,16 +26,23 @@ export function BookmarkSearch({
   // What is typed, which is applied only after a pause or Enter.
   const [draft, setDraft] = useState(filters.q)
   const [appliedQ, setAppliedQ] = useState(filters.q)
+  // The q last asked for, which may not be in the URL yet.
+  const [sentQ, setSentQ] = useState(filters.q)
   // Text still being composed with an input method is not a search term yet.
   const [composing, setComposing] = useState(false)
 
   // The URL can change from outside, for instance with the back button.
   if (appliedQ !== filters.q) {
     setAppliedQ(filters.q)
-    if (filters.q !== draft.trim()) setDraft(filters.q)
+    // Our own change coming back must not overwrite what was typed since.
+    if (filters.q !== sentQ) setDraft(filters.q)
+    setSentQ(filters.q)
   }
 
-  const applyDraft = useEffectEvent(() => onChange({ ...filters, q: draft.trim() }, true))
+  const applyDraft = useEffectEvent(() => {
+    setSentQ(draft.trim())
+    onChange({ ...filters, q: draft.trim() }, true)
+  })
 
   useEffect(() => {
     if (composing || draft.trim() === filters.q) return
@@ -44,6 +52,7 @@ export function BookmarkSearch({
 
   // The other controls apply at once, together with what has been typed.
   function apply(changed: Partial<BookmarkFilters>) {
+    setSentQ(draft.trim())
     onChange({ ...filters, q: draft.trim(), ...changed })
   }
 
@@ -102,6 +111,7 @@ export function BookmarkSearch({
             type="button"
             onClick={() => {
               setDraft('')
+              setSentQ('')
               onChange(noFilters)
               // This button disappears, so the focus needs another place.
               input.current?.focus()
@@ -112,7 +122,10 @@ export function BookmarkSearch({
           </button>
         )}
       </form>
-      {error && <ErrorNotice error={error} onRetry={reload} />}
+      {/* Say what failed: the list below may have loaded, or show its own error. */}
+      {error && (
+        <ErrorNotice error={new ApiError(error.status, `Cannot load the tags. ${error.message}`)} onRetry={reload} />
+      )}
     </div>
   )
 }
