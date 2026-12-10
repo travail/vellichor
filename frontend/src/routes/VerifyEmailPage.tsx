@@ -7,8 +7,9 @@ import { useApiResource } from '../api/useApiResource'
 import { useAuth } from '../auth/auth-context'
 import { ErrorNotice } from '../components/ErrorNotice'
 
-// The backend has no rule of its own, but bcrypt fails on a longer password and
-// the answer would be a 500. The limit counts bytes, not characters.
+// The length rules of ValidatePassword in the backend. The minimum counts
+// characters (code points), the maximum bytes.
+const MIN_PASSWORD_LENGTH = 12
 const MAX_PASSWORD_BYTES = 72
 
 // The character and length rules of ValidateUsername in the backend. Reserved
@@ -19,10 +20,17 @@ function nameProblem(name: string): string | undefined {
   if (!/^[a-z0-9](.*[a-z0-9])?$/.test(name)) return 'Start and end with a letter or a digit.'
 }
 
-function passwordProblem(password: string): string | undefined {
+function passwordTooLong(password: string): string | undefined {
   if (new TextEncoder().encode(password).length > MAX_PASSWORD_BYTES) {
     return `Use at most ${MAX_PASSWORD_BYTES} bytes (${MAX_PASSWORD_BYTES} letters or digits, fewer for other characters).`
   }
+}
+
+function passwordProblem(password: string): string | undefined {
+  if (!password) return 'Enter a password.'
+  // Spreading counts code points, where length would count UTF-16 units.
+  if ([...password].length < MIN_PASSWORD_LENGTH) return `Use at least ${MIN_PASSWORD_LENGTH} characters.`
+  return passwordTooLong(password)
 }
 
 const inputClass = 'mt-1 w-full rounded border border-gray-300 px-3 py-2'
@@ -38,13 +46,14 @@ function CompleteForm({ token, email }: { token: string; email: string }) {
 
   // The name is checked while it is typed, the rest once the form is sent.
   const nameError = name || submitted ? nameProblem(name) : undefined
-  const passwordError = passwordProblem(password)
+  // A password that is too long is reported at once; typing cannot fix it.
+  const passwordError = submitted ? passwordProblem(password) : passwordTooLong(password)
   const confirmationError = submitted && password !== confirmation ? 'The passwords do not match.' : undefined
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     setSubmitted(true)
-    if (nameProblem(name) || passwordError || !password || password !== confirmation) return
+    if (nameProblem(name) || passwordProblem(password) || password !== confirmation) return
     setError(undefined)
     setPending(true)
     try {
@@ -100,16 +109,14 @@ function CompleteForm({ token, email }: { token: string; email: string }) {
               autoComplete="new-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              aria-invalid={passwordError !== undefined || (submitted && !password)}
-              aria-describedby={passwordError || (submitted && !password) ? 'password-error' : undefined}
+              aria-invalid={passwordError !== undefined}
+              aria-describedby="password-help"
               className={inputClass}
             />
           </label>
-          {(passwordError || (submitted && !password)) && (
-            <p id="password-error" className="mt-1 text-xs text-red-700">
-              {passwordError ?? 'Enter a password.'}
-            </p>
-          )}
+          <p id="password-help" className={`mt-1 text-xs ${passwordError ? 'text-red-700' : 'text-gray-600'}`}>
+            {passwordError ?? `At least ${MIN_PASSWORD_LENGTH} characters and at most ${MAX_PASSWORD_BYTES} bytes.`}
+          </p>
         </div>
         <div>
           <label className="block text-sm">

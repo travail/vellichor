@@ -379,6 +379,66 @@ func TestCompleteSignUp(t *testing.T) {
 		}
 	})
 
+	t.Run("a password out of bounds is rejected and nothing is consumed", func(t *testing.T) {
+		email := uniqueEmail()
+		token := seedVerificationToken(t, h, email, time.Now().Add(time.Hour))
+		cleanupUserByEmail(t, h, email)
+
+		for name, password := range map[string]string{
+			"empty":     "",
+			"too short": strings.Repeat("a", minPasswordLength-1),
+			"too long":  strings.Repeat("a", maxPasswordBytes+1),
+			"75 bytes":  strings.Repeat("あ", 25),
+		} {
+			res, err := h.CompleteSignUp(ctx, &api.CompleteSignUpInput{
+				Token:    token,
+				Name:     uniqueName(),
+				Password: password,
+			})
+			if err != nil {
+				t.Fatalf("%s: CompleteSignUp: %v", name, err)
+			}
+			bad, ok := res.(*api.CompleteSignUpBadRequest)
+			if !ok {
+				t.Fatalf("%s: CompleteSignUp result = %#v, want *api.CompleteSignUpBadRequest", name, res)
+			}
+			if !strings.HasPrefix(bad.Message, "invalid password: ") {
+				t.Errorf("%s: message = %q, want it to start with %q", name, bad.Message, "invalid password: ")
+			}
+		}
+
+		if _, err := h.queries.GetUserByEmail(ctx, email); !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("a user was created for an invalid password, err=%v", err)
+		}
+		if _, err := h.queries.GetVerificationTokenByHash(ctx, crypto.HashToken(token)); err != nil {
+			t.Errorf("the verification token must stay usable after an invalid password, got err=%v", err)
+		}
+	})
+
+	t.Run("a password on the bounds is accepted", func(t *testing.T) {
+		for name, password := range map[string]string{
+			"12 characters":          strings.Repeat("a", minPasswordLength),
+			"12 Japanese characters": strings.Repeat("あ", minPasswordLength),
+			"72 bytes":               strings.Repeat("a", maxPasswordBytes),
+		} {
+			email := uniqueEmail()
+			token := seedVerificationToken(t, h, email, time.Now().Add(time.Hour))
+			cleanupUserByEmail(t, h, email)
+
+			res, err := h.CompleteSignUp(ctx, &api.CompleteSignUpInput{
+				Token:    token,
+				Name:     uniqueName(),
+				Password: password,
+			})
+			if err != nil {
+				t.Fatalf("%s: CompleteSignUp: %v", name, err)
+			}
+			if _, ok := res.(*api.AuthToken); !ok {
+				t.Errorf("%s: CompleteSignUp result = %#v, want *api.AuthToken", name, res)
+			}
+		}
+	})
+
 	t.Run("name already registered is rejected", func(t *testing.T) {
 		existingName := uniqueName()
 		existingEmail := uniqueEmail()

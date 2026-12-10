@@ -94,7 +94,7 @@ describe('opening the verification link', () => {
     return { fetchMock, router }
   }
 
-  function fill(name = 'new-user', password = 'password123', confirmation = password) {
+  function fill(name = 'new-user', password = 'password1234', confirmation = password) {
     type('Name', name)
     type('Password', password)
     type('Confirm password', confirmation)
@@ -112,8 +112,22 @@ describe('opening the verification link', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
     expect(getToken()).toBe('t1')
     expect(bodiesSentTo(fetchMock, '/api/signup/complete')).toEqual([
-      { token: 'tok', name: 'new-user', password: 'password123' },
+      { token: 'tok', name: 'new-user', password: 'password1234' },
     ])
+  })
+
+  it.each([
+    ['12 characters', 'a'.repeat(12)],
+    ['12 Japanese characters', 'あ'.repeat(12)],
+    ['72 bytes', 'a'.repeat(72)],
+  ])('sends a password of %s', async (_name, password) => {
+    const { fetchMock } = await openForm({
+      '/api/signup/complete': () => Response.json({ token: 't1' }),
+    })
+
+    fill('new-user', password)
+
+    await waitFor(() => expect(bodiesSentTo(fetchMock, '/api/signup/complete')).toHaveLength(1))
   })
 
   it.each([
@@ -133,8 +147,11 @@ describe('opening the verification link', () => {
 
   it.each([
     ['no password', '', '', 'Enter a password.'],
+    ['a password of 11 characters', 'a'.repeat(11), 'a'.repeat(11), 'Use at least 12 characters.'],
+    // 22 UTF-16 units: characters are counted as code points.
+    ['a password of 11 emoji', '🔑'.repeat(11), '🔑'.repeat(11), 'Use at least 12 characters.'],
     ['a password over 72 bytes', 'あ'.repeat(25), 'あ'.repeat(25), 'Use at most 72 bytes'],
-    ['two different passwords', 'password123', 'password124', 'The passwords do not match.'],
+    ['two different passwords', 'password1234', 'password1245', 'The passwords do not match.'],
   ])('refuses %s', async (_name, password, confirmation, problem) => {
     const { fetchMock } = await openForm()
 
