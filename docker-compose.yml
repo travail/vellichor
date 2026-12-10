@@ -1,13 +1,26 @@
+# A PostgreSQL for local development and for the tests. Production is not
+# deployed from here, so nothing in this file describes a deployment.
+#
+# The project is named, rather than taken from the directory, so that every
+# worktree of this repository shares one container and one volume.
+name: vellichor
+
 services:
   db:
     image: postgres:17
-    env_file: .env
+    environment:
+      POSTGRES_USER: vellichor
+      POSTGRES_PASSWORD: vellichor
+      # The database the image creates on first start. The other two are
+      # created by "make db-create", which also works on an existing volume.
+      POSTGRES_DB: vellichor_development
+    # Bound to the loopback interface: the credentials above are public.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      test: ["CMD-SHELL", "pg_isready -U vellichor -d vellichor_development"]
       interval: 5s
       timeout: 5s
       retries: 5

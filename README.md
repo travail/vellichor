@@ -22,10 +22,10 @@ It runs these steps in order:
 
 1. Creates `.env` from `.env.example` with a freshly generated `JWT_SECRET` and `EMAIL_CIPHER_KEY`
    (`openssl rand -base64 32`). An existing `.env` is never overwritten.
-2. Starts the database and waits until it is healthy (`docker compose up -d --wait db`).
-3. Applies the migrations (`make migrate`).
+2. Starts the database, waits until it is healthy and creates the three databases if they are missing (`make db-up`).
+3. Applies the migrations to the development database (`make migrate`).
 4. Starts the API server in the foreground (`make -C backend run`). It listens on `:8080` unless `SERVER_ADDR` is set.
-   Stop it with Ctrl-C; the database container keeps running until you run `docker compose down`.
+   Stop it with Ctrl-C; the database container keeps running until you run `make db-down`.
 
 If you keep your own `.env`, set `JWT_SECRET` and `EMAIL_CIPHER_KEY` in it first. They are empty in `.env.example`,
 and the server exits with `JWT_SECRET must be set` if they are left blank. `EMAIL_CIPHER_KEY` must be base64 that
@@ -34,6 +34,36 @@ decodes to exactly 32 bytes, which is what `openssl rand -base64 32` produces.
 The backend tools (ogen, goose, sqlc) are declared in `backend/go.mod` and run through `go tool`,
 so no separate install step is needed. Do not run `make setup` just to get started: it runs `go get tool`,
 which upgrades the dependencies in `backend/go.mod` and `backend/go.sum`.
+
+## Databases
+
+One PostgreSQL container (`docker-compose.yml`, project name `vellichor`, listening on `127.0.0.1:5432` only) holds
+one database per environment:
+
+| Database | Used by |
+| --- | --- |
+| `vellichor_development` | `make dev`, through `DATABASE_URL` in `.env` |
+| `vellichor_test` | the Go tests (`make test`, CI), through `TEST_DATABASE_URL` |
+| `vellichor_production` | nothing yet. It is only created locally; deployment is not set up (`make migrate-production` applies the migrations to it) |
+
+The project name is fixed, so every git worktree of this repository shares the same container and data volume.
+Port 5432 must be free, so stop any other PostgreSQL that publishes it before `make db-up`.
+
+The integration tests connect to `TEST_DATABASE_URL` only, never to `DATABASE_URL`, and fail unless the database name
+ends in `_test`. When `TEST_DATABASE_URL` is unset they are skipped, except when the `CI` environment variable is set
+(as GitHub Actions does), where they fail instead. If your shell sets `CI`, run `make test` rather than a bare
+`go test ./...`.
+
+### Upgrading from the single-database setup
+
+1. In `.env`, set `DATABASE_URL` to `.../vellichor_development?sslmode=disable` and delete the `POSTGRES_*` lines
+   (the compose file no longer reads `.env`). If you leave the old `DATABASE_URL`, `make dev` still works, because the
+   old `vellichor` database is still there, and silently keeps using it.
+2. Run `make db-up`. On an existing volume the old `vellichor` database is kept and an empty `vellichor_development`
+   is created next to it. If you do not need the old data, leave `vellichor` alone.
+3. To keep the old data, rename the database before `make db-up` (with no connections open to it), from the
+   `postgres` database:
+   `docker compose exec -T db psql -U vellichor -d postgres -c 'ALTER DATABASE vellichor RENAME TO vellichor_development'`
 
 ## Try the API
 
@@ -58,7 +88,7 @@ To get an account for local testing, insert one directly. The hash below is bcry
 and is for local development only:
 
 ```sh
-docker compose exec -T db psql -U vellichor -d vellichor -c \
+docker compose exec -T db psql -U vellichor -d vellichor_development -c \
   "INSERT INTO users (id, name, email, password_hash) VALUES (gen_random_uuid(), 'tester', 'tester@example.com', '\$2a\$10\$ZksEHuj5uxEFMllctoVaY.P1C2wLQvEUPufRpM2WzCLisiHGSvT3W')"
 ```
 
@@ -71,7 +101,14 @@ Run these from the repository root.
 | `make dev` | Creates `.env` if missing, starts the database, applies the migrations and runs the API server |
 | `make generate` | Generates Go code (ogen and sqlc) and the TypeScript API types. Needs frontend dependencies (run `make -C frontend setup` once) |
 | `make sqlc` | Generates Go code from the SQL queries with sqlc (backend only) |
-| `make migrate` | Applies the database migrations |
-| `make migrate-down` | Rolls back the last migration |
-| `make migrate-status` | Shows which migrations are applied |
+| `make db-up` | Starts PostgreSQL, waits until it is healthy and creates the three databases if missing |
+| `make db-down` | Stops PostgreSQL. The data volume is kept |
+| `make db-create` | Creates the development, test and production databases if missing (`make db-up` runs it) |
+| `make test` | Starts and migrates the test database, then runs the Go tests against it |
+| `make db-reset-test` | Drops and recreates the test database, then migrates it |
+| `make migrate` | Applies the database migrations to the development database (`DATABASE_URL` in `.env`) |
+| `make migrate-test` | Applies the database migrations to the test database |
+| `make migrate-production` | Applies the database migrations to the local production database |
+| `make migrate-down` | Rolls back the last migration of the development database |
+| `make migrate-status` | Shows which migrations are applied to the development database |
 | `make lint` | Lints the OpenAPI spec (needs frontend dependencies, as above). It does not check Go code; CI runs `gofmt`, `go vet` and `golangci-lint` for that |
