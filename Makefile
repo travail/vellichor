@@ -1,4 +1,4 @@
-.PHONY: setup dev generate sqlc lint test db-up db-down db-create db-reset-test migrate migrate-test migrate-production migrate-down migrate-status
+.PHONY: setup dev dev-frontend generate sqlc lint typecheck test build db-up db-down db-create db-reset-test migrate migrate-test migrate-production migrate-down migrate-status
 
 # One database per environment, all in the one PostgreSQL that
 # docker-compose.yml starts. The URLs are overridable, for instance to point
@@ -28,6 +28,9 @@ dev: .env ## Start the database, apply migrations and run the API server
 	$(MAKE) migrate
 	$(MAKE) -C backend run
 
+dev-frontend: ## Run the frontend dev server (it forwards /api to "make dev")
+	$(MAKE) -C frontend dev
+
 generate: ## Generate all code
 	$(MAKE) -C backend generate
 	$(MAKE) -C frontend generate
@@ -38,10 +41,18 @@ sqlc: ## Generate Go code from SQL queries
 lint:     ## Run all linters
 	$(MAKE) -C frontend lint
 
-test: ## Run the Go tests against the test database (starts and migrates it first)
+typecheck: ## Type check the frontend
+	$(MAKE) -C frontend typecheck
+
+build: ## Build the frontend (into frontend/dist) and the backend
+	$(MAKE) -C frontend build
+	$(MAKE) -C backend build
+
+test: ## Run the Go tests against the test database (starts and migrates it first), then the frontend tests
 	$(MAKE) db-up
 	$(MAKE) migrate-test
 	$(MAKE) -C backend test TEST_DATABASE_URL="$(TEST_DATABASE_URL)"
+	$(MAKE) -C frontend test
 
 db-up: ## Start PostgreSQL and make sure all three databases exist
 	docker compose up -d --wait db

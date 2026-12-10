@@ -1,11 +1,25 @@
-.PHONY: setup generate lint
+.PHONY: setup generate lint typecheck test build dev
 
 setup:    ## pnpm install
 	pnpm install
 
 # Keep request-side defaulted fields optional; list response fields that are always returned under "required".
-generate: ## openapi-typescript で型生成
+generate: ## Generate TypeScript types with openapi-typescript
 	pnpm openapi-typescript ../spec/openapi.yaml --default-non-nullable false --output src/types/api.ts
 
-lint:     ## OpenAPI spec を redocly で検証
+lint:     ## Run ESLint and lint the OpenAPI spec with redocly
+	pnpm eslint .
 	pnpm redocly lint --config ../redocly.yaml ../spec/openapi.yaml
+
+# tsc -b so that vite.config.ts (tsconfig.node.json) is checked too.
+typecheck:
+	pnpm tsc -b
+
+test:
+	pnpm vitest run
+
+build:
+	pnpm vite build
+
+dev:      ## Run the Vite dev server (forwards /api to the backend)
+	pnpm vite

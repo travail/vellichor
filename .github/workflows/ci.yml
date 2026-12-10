@@ -6,8 +6,11 @@ on:
   pull_request:
 
 jobs:
-  spec-lint:
+  frontend:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,9 +18,15 @@ jobs:
           node-version: "26.4.0"
       - run: corepack enable
       - name: Install frontend dependencies
-        working-directory: frontend
         run: pnpm install --frozen-lockfile
       - run: make lint
+      - run: make typecheck
+      - run: make test
+      - run: make build
+      - name: Check that the generated types are up to date
+        run: |
+          make generate
+          git diff --exit-code src/types
 
   backend-lint:
     runs-on: ubuntu-latest

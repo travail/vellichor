@@ -1,7 +1,7 @@
 # vellichor
 
 Monorepo with a Go backend (`backend/`), a frontend (`frontend/`) and the OpenAPI spec (`spec/`).
-This README covers setting up the backend for local development.
+This README covers setting up the backend and the frontend for local development.
 
 ## Prerequisites
 
@@ -34,6 +34,33 @@ decodes to exactly 32 bytes, which is what `openssl rand -base64 32` produces.
 The backend tools (ogen, goose, sqlc) are declared in `backend/go.mod` and run through `go tool`,
 so no separate install step is needed. Do not run `make setup` just to get started: it runs `go get tool`,
 which upgrades the dependencies in `backend/go.mod` and `backend/go.sum`.
+
+## Frontend
+
+A React single-page app built with Vite, in `frontend/`. With the API server running (`make dev`), run these in another
+terminal and open <http://localhost:5173>:
+
+```sh
+make -C frontend setup
+make dev-frontend
+```
+
+The dev server listens on port 5173 only. If it is taken, for instance by another worktree, run
+`pnpm vite --port 5174` in `frontend/`. The API port (8080) is shared by all worktrees too.
+
+The app calls the API under `/api` (`/api/bookmarks` for `/bookmarks`) so that API paths do not collide with page URLs,
+and the dev server strips the prefix. How the built app is served in production is not decided yet; whatever serves it
+has to do the same.
+
+To build a feature's page:
+
+- Pages are in `src/routes/`, and every page of the current features already has a placeholder registered in
+  `src/router.tsx`. Replace the placeholder file.
+- Put API calls in `src/api/<feature>.ts`, built on `apiFetch` (or `apiRequest` for non-JSON bodies) from
+  `src/api/client.ts`. They attach the token and throw `ApiError`. Load data with `useApiResource`.
+- `useAuth()` gives the signed-in user, `signIn(token)` and `signOut()`.
+- Show errors with `ErrorNotice`. Never display `ApiError.detail`.
+- Tests sit next to the code; `src/components/ErrorNotice.test.tsx` is an example.
 
 ## Databases
 
@@ -99,16 +126,19 @@ Run these from the repository root.
 | Command | What it does |
 | --- | --- |
 | `make dev` | Creates `.env` if missing, starts the database, applies the migrations and runs the API server |
+| `make dev-frontend` | Runs the frontend dev server (needs frontend dependencies, `make -C frontend setup`) |
 | `make generate` | Generates Go code (ogen and sqlc) and the TypeScript API types. Needs frontend dependencies (run `make -C frontend setup` once) |
 | `make sqlc` | Generates Go code from the SQL queries with sqlc (backend only) |
 | `make db-up` | Starts PostgreSQL, waits until it is healthy and creates the three databases if missing |
 | `make db-down` | Stops PostgreSQL. The data volume is kept |
 | `make db-create` | Creates the development, test and production databases if missing (`make db-up` runs it) |
-| `make test` | Starts and migrates the test database, then runs the Go tests against it |
+| `make test` | Starts and migrates the test database, runs the Go tests against it, then runs the frontend tests |
+| `make typecheck` | Type checks the frontend |
+| `make build` | Builds the frontend into `frontend/dist` and compiles the backend |
 | `make db-reset-test` | Drops and recreates the test database, then migrates it |
 | `make migrate` | Applies the database migrations to the development database (`DATABASE_URL` in `.env`) |
 | `make migrate-test` | Applies the database migrations to the test database |
 | `make migrate-production` | Applies the database migrations to the local production database |
 | `make migrate-down` | Rolls back the last migration of the development database |
 | `make migrate-status` | Shows which migrations are applied to the development database |
-| `make lint` | Lints the OpenAPI spec (needs frontend dependencies, as above). It does not check Go code; CI runs `gofmt`, `go vet` and `golangci-lint` for that |
+| `make lint` | Lints the frontend (ESLint) and the OpenAPI spec (needs frontend dependencies). It does not check Go code; CI runs `gofmt`, `go vet` and `golangci-lint` for that |
