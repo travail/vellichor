@@ -104,7 +104,7 @@ export function NewBookmarkPage() {
           <select name="rate" defaultValue="" className={inputClass}>
             <option value="">No rating</option>
             {[1, 2, 3, 4, 5].map((rate) => (
-              <option key={rate} value={rate}>
+              <option key={rate} value={rate} aria-label={`${rate} out of 5`}>
                 {'★'.repeat(rate)}
               </option>
             ))}
@@ -126,9 +126,12 @@ export function NewBookmarkPage() {
           >
             {submitting ? 'Saving…' : 'Save'}
           </button>
-          <Link to="/" className="text-sm hover:underline">
-            Cancel
-          </Link>
+          {/* A request already sent cannot be taken back, so do not offer to cancel it. */}
+          {!submitting && (
+            <Link to="/" className="text-sm hover:underline">
+              Cancel
+            </Link>
+          )}
         </div>
       </form>
     </div>

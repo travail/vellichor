@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { NewBookmarkPage } from './NewBookmarkPage'
@@ -10,6 +10,7 @@ function renderPage(response?: Response) {
     [
       { path: '/', element: <h1>list</h1> },
       { path: '/bookmarks/new', element: <NewBookmarkPage /> },
+      { path: '/other', element: <h1>other</h1> },
     ],
     { initialEntries: ['/bookmarks/new'] },
   )
@@ -63,6 +64,26 @@ describe('NewBookmarkPage', () => {
       note: null,
       isPublic: false,
     })
+  })
+
+  it('does not pull a user who has left the form back to the list', async () => {
+    const { fetch, router } = renderPage()
+    let respond: (response: Response) => void = () => {}
+    fetch.mockReturnValue(new Promise<Response>((resolve) => (respond = resolve)))
+
+    fill('URL', 'https://example.com/a')
+    save()
+
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled()
+    expect(screen.queryByRole('link', { name: 'Cancel' })).not.toBeInTheDocument()
+
+    await act(() => router.navigate('/other'))
+    await act(async () => {
+      respond(Response.json({}, { status: 201 }))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    expect(router.state.location.pathname).toBe('/other')
   })
 
   it.each([
