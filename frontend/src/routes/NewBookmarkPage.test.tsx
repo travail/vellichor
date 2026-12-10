@@ -1,0 +1,121 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { describe, expect, it, vi } from 'vitest'
+import { NewBookmarkPage } from './NewBookmarkPage'
+
+function renderPage(response?: Response) {
+  const fetch = vi.fn().mockResolvedValue(response)
+  vi.stubGlobal('fetch', fetch)
+  const router = createMemoryRouter(
+    [
+      { path: '/', element: <h1>list</h1> },
+      { path: '/bookmarks/new', element: <NewBookmarkPage /> },
+      { path: '/other', element: <h1>other</h1> },
+    ],
+    { initialEntries: ['/bookmarks/new'] },
+  )
+  render(<RouterProvider router={router} />)
+  return { fetch, router }
+}
+
+function fill(label: string | RegExp, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } })
+}
+
+function save() {
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+}
+
+describe('NewBookmarkPage', () => {
+  it('sends the input and goes back to the list', async () => {
+    const { fetch } = renderPage(Response.json({}, { status: 201 }))
+
+    fill('URL', ' https://example.com/a ')
+    fill(/^Tags/, 'go, web ,,')
+    fill('Rating', '4')
+    fill(/^Memo/, 'Read later')
+    fireEvent.click(screen.getByLabelText('Public'))
+    save()
+
+    expect(await screen.findByRole('heading', { name: 'list' })).toBeInTheDocument()
+    const [path, init] = fetch.mock.calls[0]
+    expect(path).toBe('/api/bookmarks')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body)).toEqual({
+      url: 'https://example.com/a',
+      tags: ['go', 'web'],
+      rate: 4,
+      note: 'Read later',
+      isPublic: true,
+    })
+  })
+
+  it('sends only the URL by default', async () => {
+    const { fetch } = renderPage(Response.json({}, { status: 201 }))
+
+    fill('URL', 'https://example.com/a')
+    save()
+
+    await screen.findByRole('heading', { name: 'list' })
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+      url: 'https://example.com/a',
+      tags: [],
+      rate: null,
+      note: null,
+      isPublic: false,
+    })
+  })
+
+  it('does not pull a user who has left the form back to the list', async () => {
+    const { fetch, router } = renderPage()
+    let respond: (response: Response) => void = () => {}
+    fetch.mockReturnValue(new Promise<Response>((resolve) => (respond = resolve)))
+
+    fill('URL', 'https://example.com/a')
+    save()
+
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled()
+    expect(screen.queryByRole('link', { name: 'Cancel' })).not.toBeInTheDocument()
+
+    await act(() => router.navigate('/other'))
+    await act(async () => {
+      respond(Response.json({}, { status: 201 }))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    expect(router.state.location.pathname).toBe('/other')
+  })
+
+  it.each([
+    ['URL', '', 'starts with http'],
+    ['URL', 'example.com', 'starts with http'],
+    ['URL', 'ftp://example.com/', 'starts with http'],
+    [/^Tags/, 'x'.repeat(101), 'at most 100'],
+    [/^Memo/, 'x'.repeat(2001), 'at most 2000'],
+  ])('rejects %s %j without calling the API', (label, value, message) => {
+    const { fetch } = renderPage()
+
+    fill('URL', 'https://example.com/a')
+    fill(label, value)
+    save()
+
+    expect(screen.getByRole('alert')).toHaveTextContent(message)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [409, { message: 'url already bookmarked' }, 'You have already bookmarked this URL.'],
+    [400, { message: 'url must be an absolute http or https URL' }, 'url must be an absolute http or https URL'],
+    [400, { error_message: 'operation CreateBookmark: decode request' }, 'The server rejected the input.'],
+  ])('shows a %i response and keeps the input', async (status, body, message) => {
+    const { router } = renderPage(Response.json(body, { status }))
+
+    fill('URL', 'https://example.com/a')
+    save()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(screen.getByLabelText('URL')).toHaveValue('https://example.com/a')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+    expect(router.state.location.pathname).toBe('/bookmarks/new')
+  })
+})
