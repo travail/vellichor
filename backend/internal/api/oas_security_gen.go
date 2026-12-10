@@ -34,13 +34,14 @@ func findAuthorization(h http.Header, prefix string) (string, bool) {
 
 // operationRolesBearerAuth is a private map storing roles per operation.
 var operationRolesBearerAuth = map[string][]string{
-	CreateBookmarkOperation: []string{},
-	DeleteBookmarkOperation: []string{},
-	GetBookmarkOperation:    []string{},
-	GetMeOperation:          []string{},
-	ListBookmarksOperation:  []string{},
-	ListTagsOperation:       []string{},
-	UpdateBookmarkOperation: []string{},
+	CreateBookmarkOperation:  []string{},
+	DeleteBookmarkOperation:  []string{},
+	ExportBookmarksOperation: []string{},
+	GetBookmarkOperation:     []string{},
+	GetMeOperation:           []string{},
+	ListBookmarksOperation:   []string{},
+	ListTagsOperation:        []string{},
+	UpdateBookmarkOperation:  []string{},
 }
 
 // GetRolesForBearerAuth returns the required roles for the given operation.

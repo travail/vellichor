@@ -11,6 +11,7 @@ const (
 	CompleteSignUpOperation     OperationName = "CompleteSignUp"
 	CreateBookmarkOperation     OperationName = "CreateBookmark"
 	DeleteBookmarkOperation     OperationName = "DeleteBookmark"
+	ExportBookmarksOperation    OperationName = "ExportBookmarks"
 	GetBookmarkOperation        OperationName = "GetBookmark"
 	GetMeOperation              OperationName = "GetMe"
 	ListBookmarksOperation      OperationName = "ListBookmarks"

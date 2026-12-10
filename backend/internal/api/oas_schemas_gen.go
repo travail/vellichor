@@ -3,6 +3,7 @@
 package api
 
 import (
+	"io"
 	"net/url"
 	"time"
 
@@ -346,12 +347,55 @@ func (s *Error) SetMessage(val string) {
 }
 
 func (*Error) authGoogleCallbackRes() {}
+func (*Error) exportBookmarksRes()    {}
 func (*Error) getMeRes()              {}
 func (*Error) listBookmarksRes()      {}
 func (*Error) listTagsRes()           {}
 func (*Error) listUserBookmarksRes()  {}
 func (*Error) signInRes()             {}
 func (*Error) verifyEmailRes()        {}
+
+type ExportBookmarksOK struct {
+	Data io.Reader
+}
+
+// Read reads data from the Data reader.
+//
+// Kept to satisfy the io.Reader interface.
+func (s ExportBookmarksOK) Read(p []byte) (n int, err error) {
+	if s.Data == nil {
+		return 0, io.EOF
+	}
+	return s.Data.Read(p)
+}
+
+// ExportBookmarksOKHeaders wraps ExportBookmarksOK with response headers.
+type ExportBookmarksOKHeaders struct {
+	ContentDisposition OptString
+	Response           ExportBookmarksOK
+}
+
+// GetContentDisposition returns the value of ContentDisposition.
+func (s *ExportBookmarksOKHeaders) GetContentDisposition() OptString {
+	return s.ContentDisposition
+}
+
+// GetResponse returns the value of Response.
+func (s *ExportBookmarksOKHeaders) GetResponse() ExportBookmarksOK {
+	return s.Response
+}
+
+// SetContentDisposition sets the value of ContentDisposition.
+func (s *ExportBookmarksOKHeaders) SetContentDisposition(val OptString) {
+	s.ContentDisposition = val
+}
+
+// SetResponse sets the value of Response.
+func (s *ExportBookmarksOKHeaders) SetResponse(val ExportBookmarksOK) {
+	s.Response = val
+}
+
+func (*ExportBookmarksOKHeaders) exportBookmarksRes() {}
 
 type GetBookmarkNotFound Error
 

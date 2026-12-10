@@ -17,6 +17,10 @@ type DeleteBookmarkRes interface {
 	deleteBookmarkRes()
 }
 
+type ExportBookmarksRes interface {
+	exportBookmarksRes()
+}
+
 type GetBookmarkRes interface {
 	getBookmarkRes()
 }

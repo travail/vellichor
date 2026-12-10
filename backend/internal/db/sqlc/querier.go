@@ -48,6 +48,10 @@ type Querier interface {
 	// Sets google_sub only while it is still unset, so two concurrent callbacks
 	// cannot overwrite each other; no row is returned when it was already set.
 	LinkGoogleSub(ctx context.Context, arg LinkGoogleSubParams) (User, error)
+	// Every bookmark of a user with its page, oldest first, without paging. Used by
+	// the export. Tags are loaded separately with GetTagsByBookmarkIDs: aggregating
+	// them here with array_agg would yield {NULL} for a bookmark without tags.
+	ListAllBookmarksWithPageByUserID(ctx context.Context, userID uuid.UUID) ([]ListAllBookmarksWithPageByUserIDRow, error)
 	ListBookmarksByUserID(ctx context.Context, arg ListBookmarksByUserIDParams) ([]Bookmark, error)
 	// id is the tie-breaker so that pages stay stable when created_at collides.
 	ListBookmarksWithPageByUserID(ctx context.Context, arg ListBookmarksWithPageByUserIDParams) ([]ListBookmarksWithPageByUserIDRow, error)
