@@ -6,6 +6,7 @@ import { ApiError } from '../api/client'
 import { useAuth, type SignInState } from '../auth/auth-context'
 import { savePendingGoogleSignIn } from '../auth/googleSignIn'
 import { returnPath } from '../auth/returnPath'
+import { useIsMounted } from '../auth/useIsMounted'
 import { ErrorNotice } from '../components/ErrorNotice'
 
 const inputClass = 'mt-1 w-full rounded border border-gray-300 px-3 py-2'
@@ -20,6 +21,7 @@ export function SignInPage() {
   const [error, setError] = useState<ApiError>()
   const [pending, setPending] = useState(false)
   const [googleUnavailable, setGoogleUnavailable] = useState(false)
+  const isMounted = useIsMounted()
 
   // The browser's back button can restore this page from its cache as it was
   // when it left for Google, with the buttons still disabled.
@@ -52,6 +54,8 @@ export function SignInPage() {
     setPending(true)
     try {
       const { authUrl } = await getGoogleAuthUrl()
+      // Leaving for Google now would take the user away from another page.
+      if (!isMounted()) return
       const state = new URL(authUrl).searchParams.get('state')
       if (!state) throw new ApiError(0, 'Cannot start Google sign-in')
       savePendingGoogleSignIn({ state, from })

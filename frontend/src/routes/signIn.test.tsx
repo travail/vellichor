@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -111,6 +111,20 @@ describe('sign in with Google', () => {
     expect(readPendingGoogleSignIn()).toEqual({ state: 's1', from: '/bookmarks/new' })
   })
 
+  it('enables the buttons again when the page is restored from the cache', async () => {
+    vi.stubGlobal('location', { assign: vi.fn() })
+    stubApi({ '/api/auth/google': () => Response.json({ authUrl: googleUrl }) })
+    renderAt('/signin')
+    const button = screen.getByRole('button', { name: 'Sign in with Google' })
+    fireEvent.click(button)
+    await waitFor(() => expect(readPendingGoogleSignIn()).not.toBeNull())
+    expect(button).toBeDisabled()
+
+    fireEvent(window, Object.assign(new Event('pageshow'), { persisted: true }))
+
+    expect(button).toBeEnabled()
+  })
+
   it('says so when the server has no Google settings', async () => {
     stubApi({ '/api/auth/google': () => new Response(null, { status: 501 }) })
     renderAt('/signin')
@@ -171,12 +185,60 @@ describe('sign in with Google', () => {
   })
 })
 
+describe('an answer that arrives after the user left the page', () => {
+  /** A response that is sent when the test says so. */
+  function deferred() {
+    let resolve!: (response: Response) => void
+    const promise = new Promise<Response>((r) => (resolve = r))
+    return { promise, resolve }
+  }
+
+  function stubPending(path: string) {
+    const response = deferred()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((called) =>
+        called === path ? response.promise : Promise.resolve(Response.json({ id: '1', name: 'tester' })),
+      ),
+    )
+    return response
+  }
+
+  it('still signs in after the Google callback, without moving', async () => {
+    const response = stubPending('/api/auth/google/callback')
+    savePendingGoogleSignIn({ state: 's1', from: '/bookmarks/new' })
+    const router = renderAt('/auth/google/callback?code=c1&state=s1')
+
+    await act(() => router.navigate('/users/tester'))
+    await act(async () => response.resolve(Response.json({ token: 'g1' })))
+
+    await waitFor(() => expect(getToken()).toBe('g1'))
+    expect(router.state.location.pathname).toBe('/users/tester')
+  })
+
+  it('does not leave for Google', async () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { assign })
+    const response = stubPending('/api/auth/google')
+    const router = renderAt('/signin')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }))
+    await act(() => router.navigate('/signup'))
+    await act(async () => response.resolve(Response.json({ authUrl: 'https://accounts.google.com/?state=s1' })))
+
+    expect(assign).not.toHaveBeenCalled()
+    expect(readPendingGoogleSignIn()).toBeNull()
+  })
+})
+
 describe('returnPath', () => {
   it.each([
     [undefined, '/'],
     ['/bookmarks/1?x=y#z', '/bookmarks/1?x=y#z'],
     ['//evil.example', '/'],
     ['https://evil.example', '/'],
+    ['/\\evil.example', '/'],
+    ['/\t/evil.example', '/'],
   ])('turns %s into %s', (from, expected) => {
     expect(returnPath(from)).toBe(expected)
   })

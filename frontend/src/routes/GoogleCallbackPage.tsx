@@ -6,6 +6,7 @@ import { ApiError } from '../api/client'
 import { useAuth, type SignInState } from '../auth/auth-context'
 import { clearPendingGoogleSignIn, readPendingGoogleSignIn } from '../auth/googleSignIn'
 import { returnPath } from '../auth/returnPath'
+import { useIsMounted } from '../auth/useIsMounted'
 import { ErrorNotice } from '../components/ErrorNotice'
 
 type Callback = { from: string } & ({ code: string; state: string } | { error: ApiError })
@@ -33,6 +34,7 @@ export function GoogleCallbackPage() {
   const [callback] = useState(() => checkCallback(params))
   const [failure, setFailure] = useState<ApiError>()
   const sent = useRef(false)
+  const isMounted = useIsMounted()
 
   useEffect(() => {
     // An authorization code works once, so send it once.
@@ -41,8 +43,9 @@ export function GoogleCallbackPage() {
     clearPendingGoogleSignIn()
     completeGoogleSignIn({ code: callback.code, state: callback.state })
       .then(({ token }) => {
+        // The user asked to sign in, so finish that even if they have moved on.
         signIn(token)
-        return navigate(callback.from, { replace: true })
+        if (isMounted()) return navigate(callback.from, { replace: true })
       })
       .catch((caught: unknown) => {
         const apiError = asApiError(caught)
@@ -50,7 +53,7 @@ export function GoogleCallbackPage() {
           apiError.status === 501 ? new ApiError(501, 'Google sign-in is not set up on this server.') : apiError,
         )
       })
-  }, [callback, signIn, navigate])
+  }, [callback, signIn, navigate, isMounted])
 
   const error = 'error' in callback ? callback.error : failure
   const state: SignInState = { from: callback.from }
