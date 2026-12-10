@@ -1,4 +1,4 @@
-.PHONY: setup dev dev-frontend generate sqlc lint typecheck test build db-updb-down db-create db-reset-test migrate migrate-test migrate-production migrate-down migrate-status
+.PHONY: setup dev dev-frontend generate sqlc lint typecheck test build db-up db-down db-create db-reset-test migrate migrate-test migrate-production migrate-down migrate-status
 
 # One database per environment, all in the one PostgreSQL that
 # docker-compose.yml starts. The URLs are overridable, for instance to point

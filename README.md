@@ -52,7 +52,7 @@ The app calls the API under `/api` (`/api/bookmarks` for `/bookmarks`) so that A
 and the dev server strips the prefix. How the built app is served in production is not decided yet; whatever serves it
 has to do the same.
 
-To add to a feature's page:
+To build a feature's page:
 
 - Pages are in `src/routes/`, and every page of the current features already has a placeholder registered in
   `src/router.tsx`. Replace the placeholder file.
