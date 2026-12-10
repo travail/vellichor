@@ -150,8 +150,9 @@ type ListBookmarksParams struct {
 	Page  OptInt `json:",omitempty,omitzero"`
 	Limit OptInt `json:",omitempty,omitzero"`
 	// Case-insensitive (ASCII; other characters depend on the database locale) substring search over the
-	// page title, description and URL. Leading and trailing whitespace is ignored and a blank value is the
-	// same as omitting it. A value containing invalid UTF-8 or a NUL character is rejected with 400.
+	// page title, description and URL and the bookmark note. Leading and trailing whitespace is ignored
+	// and a blank value is the same as omitting it. A value containing invalid UTF-8 or a NUL character is
+	// rejected with 400.
 	Q OptString `json:",omitempty,omitzero"`
 	// Exact tag name (case-sensitive). Leading and trailing whitespace is ignored and a blank value is the
 	// same as omitting it. A value containing invalid UTF-8 or a control character is rejected with 400.

@@ -31,7 +31,8 @@ export const routes: RouteObject[] = [
       { path: 'signup/verify/:token', element: <VerifyEmailPage /> },
       // GOOGLE_REDIRECT_URL points here.
       { path: 'auth/google/callback', element: <GoogleCallbackPage /> },
-      { path: 'users/:username', element: <UserBookmarksPage /> },
+      // /@{username}
+      { path: ':handle', element: <UserBookmarksPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

@@ -58,11 +58,17 @@ describe('routes', () => {
     expect(getToken()).toBe('t1')
   })
 
+  it.each(['/tester', '/@', '/users/tester'])('finds no page at %s', (path) => {
+    renderAt(path)
+
+    expect(screen.getByText('Page not found.')).toBeInTheDocument()
+  })
+
   it.each([
     ['/signup', 'Sign up'],
     ['/signup/verify/abc', 'Verify email'],
     ['/auth/google/callback?code=c', 'Signing in with Google'],
-    ['/users/tester', 'Public bookmarks'],
+    ['/@tester', 'Public bookmarks of @tester'],
   ])('serves %s without signing in', async (path, title) => {
     renderAt(path)
 

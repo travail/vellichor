@@ -97,6 +97,19 @@ func TestSignIn(t *testing.T) {
 		}
 	})
 
+	t.Run("a password shorter than the sign-up minimum still signs in", func(t *testing.T) {
+		email := uniqueEmail()
+		seedPasswordUser(t, h, email, "pw")
+
+		res, err := h.SignIn(ctx, &api.SignInInput{Email: email, Password: "pw"})
+		if err != nil {
+			t.Fatalf("SignIn: %v", err)
+		}
+		if _, ok := res.(*api.AuthToken); !ok {
+			t.Fatalf("response = %T, want *api.AuthToken", res)
+		}
+	})
+
 	t.Run("wrong password is rejected", func(t *testing.T) {
 		email := uniqueEmail()
 		seedPasswordUser(t, h, email, "correct-password")

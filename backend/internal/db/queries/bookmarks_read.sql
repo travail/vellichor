@@ -9,7 +9,8 @@ WHERE b.user_id = @user_id
   AND (sqlc.narg('q')::text IS NULL OR (
         p.title       ILIKE '%' || sqlc.narg('q') || '%'
      OR p.description ILIKE '%' || sqlc.narg('q') || '%'
-     OR p.url         ILIKE '%' || sqlc.narg('q') || '%'))
+     OR p.url         ILIKE '%' || sqlc.narg('q') || '%'
+     OR b.note        ILIKE '%' || sqlc.narg('q') || '%'))
   AND (sqlc.narg('tag')::text IS NULL OR EXISTS (
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = sqlc.narg('tag')))
@@ -36,7 +37,8 @@ WHERE b.user_id = @user_id
   AND (sqlc.narg('q')::text IS NULL OR (
         p.title       ILIKE '%' || sqlc.narg('q') || '%'
      OR p.description ILIKE '%' || sqlc.narg('q') || '%'
-     OR p.url         ILIKE '%' || sqlc.narg('q') || '%'))
+     OR p.url         ILIKE '%' || sqlc.narg('q') || '%'
+     OR b.note        ILIKE '%' || sqlc.narg('q') || '%'))
   AND (sqlc.narg('tag')::text IS NULL OR EXISTS (
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = sqlc.narg('tag')))

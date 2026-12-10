@@ -20,7 +20,8 @@ WHERE b.user_id = $1
   AND ($2::text IS NULL OR (
         p.title       ILIKE '%' || $2 || '%'
      OR p.description ILIKE '%' || $2 || '%'
-     OR p.url         ILIKE '%' || $2 || '%'))
+     OR p.url         ILIKE '%' || $2 || '%'
+     OR b.note        ILIKE '%' || $2 || '%'))
   AND ($3::text IS NULL OR EXISTS (
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = $3))
@@ -177,7 +178,8 @@ WHERE b.user_id = $1
   AND ($2::text IS NULL OR (
         p.title       ILIKE '%' || $2 || '%'
      OR p.description ILIKE '%' || $2 || '%'
-     OR p.url         ILIKE '%' || $2 || '%'))
+     OR p.url         ILIKE '%' || $2 || '%'
+     OR b.note        ILIKE '%' || $2 || '%'))
   AND ($3::text IS NULL OR EXISTS (
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = $3))
