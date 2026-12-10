@@ -1,7 +1,10 @@
 -include ../.env
 export
 
-.PHONY: setup run test generate sqlc migrate migrate-down migrate-status
+.PHONY: setup run test build generate sqlc migrate migrate-down migrate-status
+
+build:    ## Compile all packages
+	go build ./...
 
 test:     ## Run the tests (the integration tests read TEST_DATABASE_URL)
 	go test ./...

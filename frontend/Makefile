@@ -1,4 +1,4 @@
-.PHONY: setup generate lint
+.PHONY: setup generate lint typecheck test build dev
 
 setup:    ## pnpm install
 	pnpm install
@@ -7,5 +7,19 @@ setup:    ## pnpm install
 generate: ## openapi-typescript で型生成
 	pnpm openapi-typescript ../spec/openapi.yaml --default-non-nullable false --output src/types/api.ts
 
-lint:     ## OpenAPI spec を redocly で検証
+lint:     ## ESLint と、OpenAPI spec の redocly 検証
+	pnpm eslint .
 	pnpm redocly lint --config ../redocly.yaml ../spec/openapi.yaml
+
+# tsc -b so that vite.config.ts (tsconfig.node.json) is checked too.
+typecheck:
+	pnpm tsc -b
+
+test:
+	pnpm vitest run
+
+build:
+	pnpm vite build
+
+dev:      ## Vite の開発サーバ（/api はバックエンドへ転送）
+	pnpm vite

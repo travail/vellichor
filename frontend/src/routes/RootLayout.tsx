@@ -1,0 +1,35 @@
+import { Link, Outlet } from 'react-router'
+import { useAuth } from '../auth/auth-context'
+
+export function RootLayout() {
+  const { auth, signOut } = useAuth()
+
+  return (
+    <div className="min-h-screen">
+      <header className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
+        <Link to="/" className="font-semibold hover:underline">
+          vellichor
+        </Link>
+        {auth.status === 'anonymous' ? (
+          <Link to="/signin" className="text-sm hover:underline">
+            Sign in
+          </Link>
+        ) : (
+          <div className="flex items-center gap-4">
+            {auth.status === 'signed-in' && <span className="text-sm text-gray-600">{auth.user.name}</span>}
+            <button
+              type="button"
+              onClick={signOut}
+              className="rounded border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50"
+            >
+              Sign out
+            </button>
+          </div>
+        )}
+      </header>
+      <main className="mx-auto max-w-3xl p-6">
+        <Outlet />
+      </main>
+    </div>
+  )
+}
