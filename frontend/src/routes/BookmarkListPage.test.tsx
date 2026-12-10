@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { BookmarkListPage } from './BookmarkListPage'
@@ -20,12 +20,33 @@ function item(n: number) {
   }
 }
 
-function stubList(...bodies: { items: ReturnType<typeof item>[]; total: number }[]) {
-  const fetch = vi.fn()
+// The page also loads the tags, which are answered apart so that the returned
+// mock sees only the calls for the list.
+function stubFetch(list: (url: string) => Promise<Response>, tags: string[] = []) {
+  vi.stubGlobal('fetch', (url: string) =>
+    url === '/api/tags'
+      ? Promise.resolve(Response.json({ items: tags.map((name) => ({ id: name, name })), total: tags.length }))
+      : list(url),
+  )
+}
+
+type List = { items: ReturnType<typeof item>[]; total: number }
+
+function stubList(...bodies: List[]) {
+  const fetch = vi.fn<(url: string) => Promise<Response>>()
   for (const body of bodies) fetch.mockResolvedValueOnce(Response.json(body))
-  vi.stubGlobal('fetch', fetch)
+  stubFetch(fetch)
   return fetch
 }
+
+// Answers any number of requests, for tests that do not count them.
+function stubSameList(body: List, tags?: string[]) {
+  const fetch = vi.fn<(url: string) => Promise<Response>>(() => Promise.resolve(Response.json(body)))
+  stubFetch(fetch, tags)
+  return fetch
+}
+
+const searchBox = () => screen.getByRole('searchbox', { name: 'Search title, description and URL' })
 
 describe('BookmarkListPage', () => {
   it('shows loading and then the empty state', async () => {
@@ -95,7 +116,7 @@ describe('BookmarkListPage', () => {
       .fn()
       .mockResolvedValueOnce(Response.json({ message: 'boom' }, { status: 500 }))
       .mockResolvedValueOnce(Response.json({ items: [item(1)], total: 1 }))
-    vi.stubGlobal('fetch', fetch)
+    stubFetch(fetch)
 
     renderAt('/')
 
@@ -105,5 +126,105 @@ describe('BookmarkListPage', () => {
 
     expect(await screen.findByRole('link', { name: 'Title 1' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('searches and filters with the conditions of the URL', async () => {
+    const fetch = stubSameList({ items: [item(21)], total: 41 }, ['go', 'web'])
+
+    renderAt('/?q=a+b&tag=go&rate=3&page=2')
+
+    expect(await screen.findByRole('link', { name: 'Title 21' })).toBeInTheDocument()
+    expect(fetch.mock.calls[0][0]).toBe('/api/bookmarks?page=2&limit=20&q=a+b&tag=go&rate=3')
+    expect(searchBox()).toHaveValue('a b')
+    expect(screen.getByRole('combobox', { name: 'Tag' })).toHaveValue('go')
+    expect(screen.getByRole('combobox', { name: 'Minimum rating' })).toHaveValue('3')
+    expect(screen.getByRole('link', { name: 'Previous' })).toHaveAttribute('href', '/?q=a+b&tag=go&rate=3')
+    expect(screen.getByRole('link', { name: 'Next' })).toHaveAttribute('href', '/?q=a+b&tag=go&rate=3&page=3')
+  })
+
+  it('applies the typed text after a pause, and from the first page', async () => {
+    const fetch = stubSameList({ items: [item(1)], total: 21 })
+    const router = renderAt('/?page=2')
+
+    fireEvent.change(searchBox(), { target: { value: 'g' } })
+    fireEvent.change(searchBox(), { target: { value: 'go ' } })
+
+    expect(router.state.location.search).toBe('?page=2')
+    await waitFor(() => expect(router.state.location.search).toBe('?q=go'))
+    expect(searchBox()).toHaveValue('go ')
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      '/api/bookmarks?page=2&limit=20',
+      '/api/bookmarks?page=1&limit=20&q=go',
+    ])
+  })
+
+  it('applies the typed text at once on Enter', async () => {
+    stubSameList({ items: [], total: 0 })
+    const router = renderAt('/')
+
+    fireEvent.change(searchBox(), { target: { value: 'go' } })
+    fireEvent.submit(screen.getByRole('search'))
+
+    expect(router.state.location.search).toBe('?q=go')
+    expect(await screen.findByText('No bookmarks match.')).toBeInTheDocument()
+  })
+
+  it('waits for the input method to finish composing', async () => {
+    vi.useFakeTimers()
+    stubSameList({ items: [], total: 0 })
+    const router = renderAt('/')
+
+    fireEvent.compositionStart(searchBox())
+    fireEvent.change(searchBox(), { target: { value: 'にほ' } })
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(router.state.location.search).toBe('')
+
+    fireEvent.compositionEnd(searchBox())
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(new URLSearchParams(router.state.location.search).get('q')).toBe('にほ')
+    vi.useRealTimers()
+  })
+
+  it('filters by tag and rating at once, and clears all conditions', async () => {
+    stubSameList({ items: [item(1)], total: 1 }, ['go'])
+    const router = renderAt('/')
+    await screen.findByRole('option', { name: 'go' })
+    expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument()
+
+    fireEvent.change(searchBox(), { target: { value: 'web' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Tag' }), { target: { value: 'go' } })
+    expect(router.state.location.search).toBe('?q=web&tag=go')
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Minimum rating' }), { target: { value: '4' } })
+    expect(router.state.location.search).toBe('?q=web&tag=go&rate=4')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(router.state.location.search).toBe('')
+    expect(searchBox()).toHaveValue('')
+    expect(searchBox()).toHaveFocus()
+  })
+
+  it('follows the URL when it changes from outside', async () => {
+    stubSameList({ items: [], total: 0 })
+    const router = renderAt('/')
+
+    await act(() => router.navigate('/?q=go'))
+    expect(searchBox()).toHaveValue('go')
+
+    await act(() => router.navigate(-1))
+    expect(searchBox()).toHaveValue('')
+  })
+
+  it.each([
+    [`q=${'a'.repeat(201)}`, 'The search text must be at most 200 characters.'],
+    [`tag=${'a'.repeat(101)}`, 'The tag must be at most 100 characters.'],
+  ])('rejects too long conditions without asking the server (%#)', async (search, message) => {
+    const fetch = stubSameList({ items: [], total: 0 })
+
+    renderAt(`/?${search}`)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalled()
   })
 })

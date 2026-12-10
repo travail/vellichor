@@ -1,7 +1,10 @@
 import { Link, useSearchParams } from 'react-router'
-import { listBookmarks } from '../api/bookmarks'
+import { listBookmarks, type BookmarkFilters } from '../api/bookmarks'
+import { ApiError } from '../api/client'
 import { useApiResource } from '../api/useApiResource'
+import { hasFilters, parseFilters, toListSearch, validateFilters } from '../components/bookmarkFilters'
 import { BookmarkItem } from '../components/BookmarkItem'
+import { BookmarkSearch } from '../components/BookmarkSearch'
 import { ErrorNotice } from '../components/ErrorNotice'
 
 const PAGE_SIZE = 20
@@ -14,12 +17,21 @@ function parsePage(value: string | null): number {
 const linkClass = 'rounded border border-gray-300 px-3 py-1 hover:bg-gray-50'
 
 export function BookmarkListPage() {
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const page = parsePage(searchParams.get('page'))
+  const filters = parseFilters(searchParams)
+  const problem = validateFilters(filters)
   const { data, error, loading, reload } = useApiResource(
-    (signal) => listBookmarks({ page, limit: PAGE_SIZE }, signal),
-    [page],
+    (signal) =>
+      problem
+        ? Promise.reject(new ApiError(400, problem))
+        : listBookmarks({ page, limit: PAGE_SIZE, ...filters }, signal),
+    [page, filters.q, filters.tag, filters.rate],
   )
+  const listPath = (toPage: number) => `/${toListSearch(filters, toPage)}`
+  // A changed condition starts again from the first page.
+  const changeFilters = (changed: BookmarkFilters, replace?: boolean) =>
+    setSearchParams(toListSearch(changed), { replace })
   const pageCount = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1
 
   return (
@@ -31,14 +43,19 @@ export function BookmarkListPage() {
         </Link>
       </div>
 
-      {error && <ErrorNotice error={error} onRetry={reload} />}
+      <BookmarkSearch filters={filters} onChange={changeFilters} />
+
+      {/* Retrying cannot make rejected conditions valid. */}
+      {error && <ErrorNotice error={error} onRetry={problem ? undefined : reload} />}
       {loading && <p className="text-gray-500">Loading…</p>}
 
-      {data && data.total === 0 && <p className="text-gray-500">No bookmarks yet.</p>}
+      {data && data.total === 0 && (
+        <p className="text-gray-500">{hasFilters(filters) ? 'No bookmarks match.' : 'No bookmarks yet.'}</p>
+      )}
       {data && data.total > 0 && data.items.length === 0 && (
         <p className="text-gray-500">
           There is nothing on this page.{' '}
-          <Link to="/" className="underline">
+          <Link to={listPath(1)} className="underline">
             Go to the first page
           </Link>
         </p>
@@ -52,7 +69,7 @@ export function BookmarkListPage() {
                 actions={
                   <Link
                     to={`/bookmarks/${bookmark.id}`}
-                    state={{ listSearch: page > 1 ? `?page=${page}` : '' }}
+                    state={{ listSearch: toListSearch(filters, page) }}
                     aria-label={`Edit ${bookmark.page.title || bookmark.page.url}`}
                     className="underline"
                   >
@@ -69,7 +86,7 @@ export function BookmarkListPage() {
         <nav aria-label="Pagination" className="flex items-center justify-between text-sm">
           <span>
             {page > 1 && (
-              <Link to={page === 2 ? '/' : `/?page=${page - 1}`} className={linkClass}>
+              <Link to={listPath(page - 1)} className={linkClass}>
                 Previous
               </Link>
             )}
@@ -79,7 +96,7 @@ export function BookmarkListPage() {
           </span>
           <span>
             {page < pageCount && (
-              <Link to={`/?page=${page + 1}`} className={linkClass}>
+              <Link to={listPath(page + 1)} className={linkClass}>
                 Next
               </Link>
             )}
