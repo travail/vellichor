@@ -1,0 +1,295 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { BookmarkListPage } from './BookmarkListPage'
+
+function renderAt(path: string) {
+  const router = createMemoryRouter(
+    [
+      { path: '/', element: <BookmarkListPage /> },
+      { path: '/bookmarks/:id', element: <h1>edit</h1> },
+    ],
+    { initialEntries: [path] },
+  )
+  render(<RouterProvider router={router} />)
+  return router
+}
+
+function item(n: number) {
+  return {
+    id: `b${n}`,
+    page: { id: `p${n}`, url: `https://example.com/${n}`, title: `Title ${n}` },
+    tags: [],
+    isPublic: false,
+    createdAt: '2026-01-02T03:04:05Z',
+    updatedAt: '2026-01-02T03:04:05Z',
+  }
+}
+
+// The page also loads the tags, which are answered apart so that the returned
+// mock sees only the calls for the list.
+function tagList(names: string[]) {
+  return Response.json({ items: names.map((name) => ({ id: name, name })), total: names.length })
+}
+
+function stubFetch(
+  list: (url: string) => Promise<Response>,
+  tags: () => Promise<Response> = () => Promise.resolve(tagList([])),
+) {
+  vi.stubGlobal('fetch', (url: string) => (url === '/api/tags' ? tags() : list(url)))
+}
+
+type List = { items: ReturnType<typeof item>[]; total: number }
+
+function stubList(...bodies: List[]) {
+  const fetch = vi.fn<(url: string) => Promise<Response>>()
+  for (const body of bodies) fetch.mockResolvedValueOnce(Response.json(body))
+  stubFetch(fetch)
+  return fetch
+}
+
+// Answers any number of requests, for tests that do not count them.
+function stubSameList(body: List, tags: string[] = []) {
+  const fetch = vi.fn<(url: string) => Promise<Response>>(() => Promise.resolve(Response.json(body)))
+  stubFetch(fetch, () => Promise.resolve(tagList(tags)))
+  return fetch
+}
+
+const searchBox = () => screen.getByRole('searchbox', { name: 'Search title, description, URL and note' })
+
+describe('BookmarkListPage', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('shows loading and then the empty state', async () => {
+    const fetch = stubList({ items: [], total: 0 })
+
+    renderAt('/')
+
+    expect(screen.getByText('Loading…')).toBeInTheDocument()
+    expect(await screen.findByText('No bookmarks yet.')).toBeInTheDocument()
+    expect(fetch.mock.calls[0][0]).toBe('/api/bookmarks?page=1&limit=20')
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+  })
+
+  it('moves between pages', async () => {
+    const fetch = stubList({ items: [item(1)], total: 21 }, { items: [item(21)], total: 21 })
+    const router = renderAt('/')
+
+    expect(await screen.findByRole('link', { name: 'Title 1' })).toBeInTheDocument()
+    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Previous' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('link', { name: 'Next' }))
+
+    expect(await screen.findByRole('link', { name: 'Title 21' })).toBeInTheDocument()
+    expect(router.state.location.search).toBe('?page=2')
+    expect(fetch.mock.calls[1][0]).toBe('/api/bookmarks?page=2&limit=20')
+    expect(screen.getByRole('link', { name: 'Previous' })).toHaveAttribute('href', '/')
+  })
+
+  it('links each bookmark to its edit page, remembering the page of the list', async () => {
+    stubList({ items: [item(21)], total: 21 })
+    const router = createMemoryRouter(
+      [
+        { path: '/', element: <BookmarkListPage /> },
+        { path: '/bookmarks/:id', element: <h1>edit</h1> },
+      ],
+      { initialEntries: ['/?page=2'] },
+    )
+    render(<RouterProvider router={router} />)
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Edit Title 21' }))
+
+    expect(await screen.findByRole('heading', { name: 'edit' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/bookmarks/b21')
+    expect(router.state.location.state).toEqual({ listSearch: '?page=2' })
+  })
+
+  it('offers the first page when the page is past the end', async () => {
+    stubList({ items: [], total: 3 })
+
+    renderAt('/?page=9')
+
+    expect(await screen.findByRole('link', { name: 'Go to the first page' })).toBeInTheDocument()
+  })
+
+  it.each(['0', '-1', 'x', '1e30'])('treats page=%s as the first page', async (page) => {
+    const fetch = stubList({ items: [], total: 0 })
+
+    renderAt(`/?page=${page}`)
+
+    await screen.findByText('No bookmarks yet.')
+    expect(fetch.mock.calls[0][0]).toBe('/api/bookmarks?page=1&limit=20')
+  })
+
+  it('shows an error and retries', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ message: 'boom' }, { status: 500 }))
+      .mockResolvedValueOnce(Response.json({ items: [item(1)], total: 1 }))
+    stubFetch(fetch)
+
+    renderAt('/')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('boom')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    expect(await screen.findByRole('link', { name: 'Title 1' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('searches and filters with the conditions of the URL', async () => {
+    const fetch = stubSameList({ items: [item(21)], total: 41 }, ['go', 'web'])
+
+    renderAt('/?q=a+b&tag=go&rate=3&page=2')
+
+    expect(await screen.findByRole('link', { name: 'Title 21' })).toBeInTheDocument()
+    expect(fetch.mock.calls[0][0]).toBe('/api/bookmarks?page=2&limit=20&q=a+b&tag=go&rate=3')
+    expect(searchBox()).toHaveValue('a b')
+    expect(screen.getByRole('combobox', { name: 'Tag' })).toHaveValue('go')
+    expect(screen.getByRole('combobox', { name: 'Minimum rating' })).toHaveValue('3')
+    expect(screen.getByRole('link', { name: 'Previous' })).toHaveAttribute('href', '/?q=a+b&tag=go&rate=3')
+    expect(screen.getByRole('link', { name: 'Next' })).toHaveAttribute('href', '/?q=a+b&tag=go&rate=3&page=3')
+  })
+
+  it('applies the typed text after a pause, and from the first page', async () => {
+    const fetch = stubSameList({ items: [item(1)], total: 21 })
+    const router = renderAt('/?page=2')
+
+    fireEvent.change(searchBox(), { target: { value: 'g' } })
+    fireEvent.change(searchBox(), { target: { value: 'go ' } })
+
+    expect(router.state.location.search).toBe('?page=2')
+    await waitFor(() => expect(router.state.location.search).toBe('?q=go'))
+    // Typing must not add history entries.
+    expect(router.state.historyAction).toBe('REPLACE')
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    expect(searchBox()).toHaveValue('go ')
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      '/api/bookmarks?page=2&limit=20',
+      '/api/bookmarks?page=1&limit=20&q=go',
+    ])
+  })
+
+  it('applies the typed text at once on Enter', async () => {
+    stubSameList({ items: [], total: 0 })
+    const router = renderAt('/')
+
+    fireEvent.change(searchBox(), { target: { value: 'go' } })
+    fireEvent.submit(screen.getByRole('search'))
+
+    expect(router.state.location.search).toBe('?q=go')
+    expect(router.state.historyAction).toBe('PUSH')
+    expect(await screen.findByText('No bookmarks match.')).toBeInTheDocument()
+  })
+
+  it('waits for the input method to finish composing', async () => {
+    vi.useFakeTimers()
+    stubSameList({ items: [], total: 0 })
+    const router = renderAt('/')
+
+    fireEvent.compositionStart(searchBox())
+    fireEvent.change(searchBox(), { target: { value: 'にほ' } })
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(router.state.location.search).toBe('')
+
+    fireEvent.compositionEnd(searchBox())
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(new URLSearchParams(router.state.location.search).get('q')).toBe('にほ')
+  })
+
+  it('filters by tag and rating at once, and clears all conditions', async () => {
+    stubSameList({ items: [item(1)], total: 1 }, ['go'])
+    const router = renderAt('/')
+    await screen.findByRole('option', { name: 'go' })
+    expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument()
+
+    fireEvent.change(searchBox(), { target: { value: 'web' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Tag' }), { target: { value: 'go' } })
+    expect(router.state.location.search).toBe('?q=web&tag=go')
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Minimum rating' }), { target: { value: '4' } })
+    expect(router.state.location.search).toBe('?q=web&tag=go&rate=4')
+    expect(router.state.historyAction).toBe('PUSH')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(router.state.location.search).toBe('')
+    expect(router.state.historyAction).toBe('PUSH')
+    expect(searchBox()).toHaveValue('')
+    expect(searchBox()).toHaveFocus()
+  })
+
+  it('keeps what is typed while the applied text is still being rendered', async () => {
+    // Without act, a keystroke can land between the navigation and its render.
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
+    stubSameList({ items: [], total: 0 })
+    const router = renderAt('/')
+    const box = await screen.findByRole('searchbox')
+    let typed = false
+    router.subscribe((state) => {
+      if (typed || state.location.search !== '?q=go') return
+      typed = true
+      fireEvent.change(box, { target: { value: 'gol' } })
+    })
+
+    fireEvent.change(box, { target: { value: 'go' } })
+
+    await waitFor(() => expect(router.state.location.search).toBe('?q=gol'), { timeout: 2000 })
+    expect(box).toHaveValue('gol')
+  })
+
+  it('passes the conditions to the edit page, to come back to them', async () => {
+    stubSameList({ items: [item(21)], total: 41 })
+    const router = renderAt('/?q=go&page=2')
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Edit Title 21' }))
+
+    expect(await screen.findByRole('heading', { name: 'edit' })).toBeInTheDocument()
+    expect(router.state.location.state).toEqual({ listSearch: '?q=go&page=2' })
+  })
+
+  it('says that the tags failed to load, and retries them', async () => {
+    const tags = vi
+      .fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(Response.json({ message: 'boom' }, { status: 500 }))
+      .mockResolvedValueOnce(tagList(['go']))
+    stubFetch(() => Promise.resolve(Response.json({ items: [item(1)], total: 1 })), tags)
+
+    renderAt('/')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Cannot load the tags. boom')
+    expect(await screen.findByRole('link', { name: 'Title 1' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    expect(await screen.findByRole('option', { name: 'go' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('follows the URL when it changes from outside', async () => {
+    stubSameList({ items: [], total: 0 })
+    const router = renderAt('/')
+
+    await act(() => router.navigate('/?q=go'))
+    expect(searchBox()).toHaveValue('go')
+
+    await act(() => router.navigate(-1))
+    expect(searchBox()).toHaveValue('')
+  })
+
+  it.each([
+    [`q=${'a'.repeat(201)}`, 'The search text must be at most 200 characters.'],
+    [`tag=${'a'.repeat(101)}`, 'The tag must be at most 100 characters.'],
+  ])('rejects too long conditions without asking the server (%#)', async (search, message) => {
+    const fetch = stubSameList({ items: [], total: 0 })
+
+    renderAt(`/?${search}`)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+})

@@ -295,6 +295,7 @@ export interface components {
             token: string;
             /** @description User name. 3 to 30 characters of lowercase letters, digits, "-" and "_", starting and ending with a letter or a digit. Reserved names (for example "admin" or "api") are rejected. Anything else is answered with 400. */
             name: string;
+            /** @description Password. At least 12 characters (Unicode code points) and at most 72 bytes in UTF-8. No mix of character classes is required. Anything else is answered with 400. The limits apply to sign-up only, not to POST /signin. */
             password: string;
         };
         SignInInput: {
@@ -418,7 +419,7 @@ export interface operations {
                     "application/json": components["schemas"]["AuthToken"];
                 };
             };
-            /** @description Invalid or expired token, or invalid name */
+            /** @description Invalid or expired token, invalid name, or invalid password */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -590,7 +591,7 @@ export interface operations {
             query?: {
                 page?: number;
                 limit?: number;
-                /** @description Case-insensitive (ASCII; other characters depend on the database locale) substring search over the page title, description and URL. Leading and trailing whitespace is ignored and a blank value is the same as omitting it. A value containing invalid UTF-8 or a NUL character is rejected with 400. */
+                /** @description Case-insensitive (ASCII; other characters depend on the database locale) substring search over the page title, description and URL and the bookmark note. Leading and trailing whitespace is ignored and a blank value is the same as omitting it. A value containing invalid UTF-8 or a NUL character is rejected with 400. */
                 q?: string;
                 /** @description Exact tag name (case-sensitive). Leading and trailing whitespace is ignored and a blank value is the same as omitting it. A value containing invalid UTF-8 or a control character is rejected with 400. */
                 tag?: string;
