@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../auth/AuthProvider'
-import { getToken, setToken } from '../auth/tokenStore'
+import { clearToken, getToken, setToken } from '../auth/tokenStore'
 import { ExportButton } from './ExportButton'
 
 const me = () => Response.json({ id: '1', name: 'tester' })
@@ -56,6 +56,31 @@ describe('ExportButton', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Cannot reach the server')
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  })
+
+  it('can be dismissed', async () => {
+    stubExport(() => Promise.reject(new TypeError('offline')))
+
+    fireEvent.click(renderSignedIn())
+    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['a sign-out', () => clearToken(), () => new Response(null, { status: 500 })],
+    ['another sign-in', () => setToken('t2'), () => new Response(null, { status: 401 })],
+  ])('drops the failure of a request that outlived %s', async (_, change, answer) => {
+    let respond!: (response: Response) => void
+    const fetch = stubExport(() => new Promise<Response>((resolve) => (respond = resolve)))
+    fireEvent.click(renderSignedIn())
+    await waitFor(() => expect(fetch.mock.calls.some(([path]) => path === '/api/bookmarks/export')).toBe(true))
+
+    act(change)
+    await act(async () => respond(answer()))
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Exporting…' })).not.toBeInTheDocument()
   })
 
   it('explains the sign-out after a refused token, until the next sign-in', async () => {
