@@ -272,7 +272,10 @@ type CompleteSignUpInput struct {
 	// User name. 3 to 30 characters of lowercase letters, digits, "-" and "_", starting and ending with a
 	// letter or a digit. Reserved names (for example "admin" or "api") are rejected. Anything else is
 	// answered with 400.
-	Name     string `json:"name"`
+	Name string `json:"name"`
+	// Password. At least 12 characters (Unicode code points) and at most 72 bytes in UTF-8. No mix of
+	// character classes is required. Anything else is answered with 400. The limits apply to sign-up only,
+	// not to POST /signin.
 	Password string `json:"password"`
 }
 

@@ -86,6 +86,10 @@ func (h *Handler) CompleteSignUp(ctx context.Context, req *api.CompleteSignUpInp
 		return &api.CompleteSignUpBadRequest{Message: "invalid name: " + err.Error()}, nil
 	}
 
+	if err := ValidatePassword(req.Password); err != nil {
+		return &api.CompleteSignUpBadRequest{Message: "invalid password: " + err.Error()}, nil
+	}
+
 	email, err := h.emailCipher.Decrypt(req.Token)
 	if err != nil {
 		return nil, err
