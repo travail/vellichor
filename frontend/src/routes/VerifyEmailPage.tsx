@@ -101,11 +101,14 @@ function CompleteForm({ token, email }: { token: string; email: string }) {
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               aria-invalid={passwordError !== undefined || (submitted && !password)}
+              aria-describedby={passwordError || (submitted && !password) ? 'password-error' : undefined}
               className={inputClass}
             />
           </label>
           {(passwordError || (submitted && !password)) && (
-            <p className="mt-1 text-xs text-red-700">{passwordError ?? 'Enter a password.'}</p>
+            <p id="password-error" className="mt-1 text-xs text-red-700">
+              {passwordError ?? 'Enter a password.'}
+            </p>
           )}
         </div>
         <div>
@@ -117,10 +120,15 @@ function CompleteForm({ token, email }: { token: string; email: string }) {
               value={confirmation}
               onChange={(event) => setConfirmation(event.target.value)}
               aria-invalid={confirmationError !== undefined}
+              aria-describedby={confirmationError ? 'confirmation-error' : undefined}
               className={inputClass}
             />
           </label>
-          {confirmationError && <p className="mt-1 text-xs text-red-700">{confirmationError}</p>}
+          {confirmationError && (
+            <p id="confirmation-error" className="mt-1 text-xs text-red-700">
+              {confirmationError}
+            </p>
+          )}
         </div>
         <button
           type="submit"

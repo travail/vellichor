@@ -24,9 +24,12 @@ export function SignUpPage() {
       setSentTo(email)
     } catch (caught) {
       const apiError = asApiError(caught)
-      // detail is set only by the generated validation, which has no message to
-      // show. The browser accepts some addresses that the backend does not.
-      setError(apiError.detail ? new ApiError(apiError.status, 'Enter a valid email address.') : apiError)
+      // A 400 with detail comes from the generated validation, which has no
+      // message to show. The browser accepts some addresses that the backend
+      // does not. A 500 carries detail too.
+      setError(
+        apiError.status === 400 && apiError.detail ? new ApiError(400, 'Enter a valid email address.') : apiError,
+      )
     }
     setPending(false)
   }
