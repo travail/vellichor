@@ -1,8 +1,18 @@
-import { Link, Outlet } from 'react-router'
+import { flushSync } from 'react-dom'
+import { Link, Outlet, useNavigate } from 'react-router'
 import { useAuth } from '../auth/auth-context'
 
 export function RootLayout() {
   const { auth, signOut } = useAuth()
+  const navigate = useNavigate()
+
+  function handleSignOut() {
+    // On a protected page, dropping the token makes RequireSession redirect with
+    // the page to come back to. Let that happen first, then replace it, so that
+    // the next person to sign in is not sent to this page.
+    flushSync(signOut)
+    void navigate('/signin', { replace: true })
+  }
 
   return (
     <div className="min-h-screen">
@@ -19,7 +29,7 @@ export function RootLayout() {
             {auth.status === 'signed-in' && <span className="text-sm text-gray-600">{auth.user.name}</span>}
             <button
               type="button"
-              onClick={signOut}
+              onClick={handleSignOut}
               className="rounded border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50"
             >
               Sign out
