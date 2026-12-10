@@ -55,6 +55,24 @@ describe('BookmarkListPage', () => {
     expect(screen.getByRole('link', { name: 'Previous' })).toHaveAttribute('href', '/')
   })
 
+  it('links each bookmark to its edit page, remembering the page of the list', async () => {
+    stubList({ items: [item(21)], total: 21 })
+    const router = createMemoryRouter(
+      [
+        { path: '/', element: <BookmarkListPage /> },
+        { path: '/bookmarks/:id', element: <h1>edit</h1> },
+      ],
+      { initialEntries: ['/?page=2'] },
+    )
+    render(<RouterProvider router={router} />)
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Edit Title 21' }))
+
+    expect(await screen.findByRole('heading', { name: 'edit' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/bookmarks/b21')
+    expect(router.state.location.state).toEqual({ listSearch: '?page=2' })
+  })
+
   it('offers the first page when the page is past the end', async () => {
     stubList({ items: [], total: 3 })
 

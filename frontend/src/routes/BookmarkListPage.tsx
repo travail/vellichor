@@ -47,7 +47,19 @@ export function BookmarkListPage() {
         <ul className="divide-y divide-gray-200">
           {data.items.map((bookmark) => (
             <li key={bookmark.id}>
-              <BookmarkItem bookmark={bookmark} />
+              <BookmarkItem
+                bookmark={bookmark}
+                actions={
+                  <Link
+                    to={`/bookmarks/${bookmark.id}`}
+                    state={{ listSearch: page > 1 ? `?page=${page}` : '' }}
+                    aria-label={`Edit ${bookmark.page.title || bookmark.page.url}`}
+                    className="underline"
+                  >
+                    Edit
+                  </Link>
+                }
+              />
             </li>
           ))}
         </ul>
