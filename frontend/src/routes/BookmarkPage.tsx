@@ -25,7 +25,8 @@ function PublicHint() {
   return (
     <p className="mt-1 text-sm text-gray-500">
       Anyone can see your public bookmarks, without their memos, at{' '}
-      <a href={path} className="break-all underline">
+      {/* Opens a new tab, so that following it does not discard unsaved input. */}
+      <a href={path} target="_blank" rel="noreferrer" className="break-all underline">
         {window.location.origin + path}
       </a>
     </p>
@@ -38,7 +39,9 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
   const [isPublic, setPublic] = useState(bookmark.isPublic)
   const [error, setError] = useState<ApiError>()
   const [pending, setPending] = useState<'save' | 'delete'>()
-  const [confirming, setConfirming] = useState(false)
+  // Undefined until first opened, so that Delete takes the focus back only after
+  // the confirmation was closed.
+  const [confirming, setConfirming] = useState<boolean>()
   // A request can take seconds, and a user who has left the page must not be
   // pulled back to the list when it finishes.
   const mounted = useRef(false)
@@ -107,6 +110,9 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
           <div
             role="alertdialog"
             aria-labelledby="delete-question"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && pending === undefined) setConfirming(false)
+            }}
             className="space-y-3 rounded border border-red-200 bg-red-50 p-4"
           >
             <p id="delete-question" className="text-sm">
@@ -133,7 +139,13 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
             </div>
           </div>
         ) : (
-          <button type="button" disabled={pending !== undefined} onClick={() => setConfirming(true)} className={buttonClass}>
+          <button
+            type="button"
+            autoFocus={confirming === false}
+            disabled={pending !== undefined}
+            onClick={() => setConfirming(true)}
+            className={buttonClass}
+          >
             Delete
           </button>
         )}
@@ -146,12 +158,14 @@ export function BookmarkPage() {
   const { id = '' } = useParams()
   const listPath = useListPath()
   const { data, error, loading, reload } = useApiResource((signal) => getBookmark(id, signal), [id])
+  // An id that is not a UUID is answered with 400, and names no bookmark either.
+  const loadError = error?.status === 400 ? new ApiError(404, 'bookmark not found') : error
 
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">Edit bookmark</h1>
       {/* Retrying cannot bring back a bookmark that is not there. */}
-      {error && <ErrorNotice error={error} onRetry={error.status === 404 ? undefined : reload} />}
+      {loadError && <ErrorNotice error={loadError} onRetry={loadError.status === 404 ? undefined : reload} />}
       {loading && <p className="text-gray-500">Loading…</p>}
       {error && (
         <Link to={listPath} className="text-sm underline">
@@ -163,7 +177,7 @@ export function BookmarkPage() {
           {/* The title and the URL come from the page and cannot be edited. */}
           <div>
             <h2 className="font-medium break-words">{data.page.title || data.page.url}</h2>
-            <a href={data.page.url} rel="noreferrer" className="text-sm break-all text-gray-500 hover:underline">
+            <a href={data.page.url} target="_blank" rel="noreferrer" className="text-sm break-all text-gray-500 hover:underline">
               {data.page.url}
             </a>
           </div>

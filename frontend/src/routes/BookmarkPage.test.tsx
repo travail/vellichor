@@ -111,6 +111,8 @@ describe('BookmarkPage', () => {
     fireEvent.click(screen.getByLabelText('Public'))
 
     expect(screen.getByRole('link', { name: url })).toHaveAttribute('href', '/@tester')
+    expect(screen.getByRole('link', { name: url })).toHaveAttribute('target', '_blank')
+    expect(screen.getByRole('link', { name: 'https://example.com/a' })).toHaveAttribute('target', '_blank')
   })
 
   it('rejects input the backend would refuse without sending it', async () => {
@@ -151,6 +153,12 @@ describe('BookmarkPage', () => {
     expect(screen.getByRole('alertdialog')).toHaveTextContent('Delete this bookmark?')
     click('Keep')
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus()
+
+    click('Delete')
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Keep' }), { key: 'Escape' })
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus()
     expect(fetch).toHaveBeenCalledTimes(1)
 
     click('Delete')
@@ -197,8 +205,11 @@ describe('BookmarkPage', () => {
     expect(router.state.location.pathname).toBe('/other')
   })
 
-  it('says that a missing bookmark is not found, without offering a retry', async () => {
-    renderPage(Response.json({ message: 'bookmark not found' }, { status: 404 }))
+  it.each([
+    [404, { message: 'bookmark not found' }],
+    [400, { error_message: 'operation GetBookmark: decode params' }],
+  ])('says on a %i that there is no such bookmark, without offering a retry', async (status, body) => {
+    renderPage(Response.json(body, { status }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('bookmark not found')
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
