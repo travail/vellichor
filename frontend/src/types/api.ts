@@ -590,6 +590,12 @@ export interface operations {
             query?: {
                 page?: number;
                 limit?: number;
+                /** @description Case-insensitive (ASCII; other characters depend on the database locale) substring search over the page title, description and URL. Leading and trailing whitespace is ignored and a blank value is the same as omitting it. A value containing invalid UTF-8 or a NUL character is rejected with 400. */
+                q?: string;
+                /** @description Exact tag name (case-sensitive). Leading and trailing whitespace is ignored and a blank value is the same as omitting it. A value containing invalid UTF-8 or a control character is rejected with 400. */
+                tag?: string;
+                /** @description Minimum rate. Bookmarks without a rate are excluded. */
+                rate?: number;
             };
             header?: never;
             path?: never;
@@ -597,13 +603,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A list of bookmarks */
+            /** @description A list of bookmarks. When several filters are given they are combined with AND, and total counts the filtered bookmarks. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["BookmarkList"];
+                };
+            };
+            /** @description Bad request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
             /** @description Unauthorized */

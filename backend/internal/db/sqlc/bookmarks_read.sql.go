@@ -13,11 +13,37 @@ import (
 )
 
 const countBookmarksByUserID = `-- name: CountBookmarksByUserID :one
-SELECT count(*) FROM bookmarks WHERE user_id = $1
+SELECT count(*)
+FROM bookmarks b
+JOIN pages p ON p.id = b.page_id
+WHERE b.user_id = $1
+  AND ($2::text IS NULL OR (
+        p.title       ILIKE '%' || $2 || '%'
+     OR p.description ILIKE '%' || $2 || '%'
+     OR p.url         ILIKE '%' || $2 || '%'))
+  AND ($3::text IS NULL OR EXISTS (
+        SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
+        WHERE bt.bookmark_id = b.id AND t.name = $3))
+  AND ($4::smallint IS NULL OR b.rate >= $4)
 `
 
-func (q *Queries) CountBookmarksByUserID(ctx context.Context, userID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countBookmarksByUserID, userID)
+type CountBookmarksByUserIDParams struct {
+	UserID  uuid.UUID   `json:"user_id"`
+	Q       pgtype.Text `json:"q"`
+	Tag     pgtype.Text `json:"tag"`
+	MinRate pgtype.Int2 `json:"min_rate"`
+}
+
+// The filter conditions must stay identical to ListBookmarksWithPageByUserID so
+// that total matches the listed rows. q is a LIKE pattern (callers escape
+// \, % and _); every filter is skipped when its parameter is NULL.
+func (q *Queries) CountBookmarksByUserID(ctx context.Context, arg CountBookmarksByUserIDParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countBookmarksByUserID,
+		arg.UserID,
+		arg.Q,
+		arg.Tag,
+		arg.MinRate,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -148,14 +174,25 @@ SELECT
 FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
 WHERE b.user_id = $1
+  AND ($2::text IS NULL OR (
+        p.title       ILIKE '%' || $2 || '%'
+     OR p.description ILIKE '%' || $2 || '%'
+     OR p.url         ILIKE '%' || $2 || '%'))
+  AND ($3::text IS NULL OR EXISTS (
+        SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
+        WHERE bt.bookmark_id = b.id AND t.name = $3))
+  AND ($4::smallint IS NULL OR b.rate >= $4)
 ORDER BY b.created_at DESC, b.id DESC
-LIMIT $3 OFFSET $2
+LIMIT $6 OFFSET $5
 `
 
 type ListBookmarksWithPageByUserIDParams struct {
-	UserID    uuid.UUID `json:"user_id"`
-	RowOffset int32     `json:"row_offset"`
-	RowLimit  int32     `json:"row_limit"`
+	UserID    uuid.UUID   `json:"user_id"`
+	Q         pgtype.Text `json:"q"`
+	Tag       pgtype.Text `json:"tag"`
+	MinRate   pgtype.Int2 `json:"min_rate"`
+	RowOffset int32       `json:"row_offset"`
+	RowLimit  int32       `json:"row_limit"`
 }
 
 type ListBookmarksWithPageByUserIDRow struct {
@@ -173,8 +210,16 @@ type ListBookmarksWithPageByUserIDRow struct {
 }
 
 // id is the tie-breaker so that pages stay stable when created_at collides.
+// The filter conditions must stay identical to CountBookmarksByUserID.
 func (q *Queries) ListBookmarksWithPageByUserID(ctx context.Context, arg ListBookmarksWithPageByUserIDParams) ([]ListBookmarksWithPageByUserIDRow, error) {
-	rows, err := q.db.Query(ctx, listBookmarksWithPageByUserID, arg.UserID, arg.RowOffset, arg.RowLimit)
+	rows, err := q.db.Query(ctx, listBookmarksWithPageByUserID,
+		arg.UserID,
+		arg.Q,
+		arg.Tag,
+		arg.MinRate,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

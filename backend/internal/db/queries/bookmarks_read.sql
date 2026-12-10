@@ -1,8 +1,23 @@
 -- name: CountBookmarksByUserID :one
-SELECT count(*) FROM bookmarks WHERE user_id = $1;
+-- The filter conditions must stay identical to ListBookmarksWithPageByUserID so
+-- that total matches the listed rows. q is a LIKE pattern (callers escape
+-- \, % and _); every filter is skipped when its parameter is NULL.
+SELECT count(*)
+FROM bookmarks b
+JOIN pages p ON p.id = b.page_id
+WHERE b.user_id = @user_id
+  AND (sqlc.narg('q')::text IS NULL OR (
+        p.title       ILIKE '%' || sqlc.narg('q') || '%'
+     OR p.description ILIKE '%' || sqlc.narg('q') || '%'
+     OR p.url         ILIKE '%' || sqlc.narg('q') || '%'))
+  AND (sqlc.narg('tag')::text IS NULL OR EXISTS (
+        SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
+        WHERE bt.bookmark_id = b.id AND t.name = sqlc.narg('tag')))
+  AND (sqlc.narg('min_rate')::smallint IS NULL OR b.rate >= sqlc.narg('min_rate'));
 
 -- name: ListBookmarksWithPageByUserID :many
 -- id is the tie-breaker so that pages stay stable when created_at collides.
+-- The filter conditions must stay identical to CountBookmarksByUserID.
 SELECT
     b.id          AS bookmark_id,
     b.rate,
@@ -18,6 +33,14 @@ SELECT
 FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
 WHERE b.user_id = @user_id
+  AND (sqlc.narg('q')::text IS NULL OR (
+        p.title       ILIKE '%' || sqlc.narg('q') || '%'
+     OR p.description ILIKE '%' || sqlc.narg('q') || '%'
+     OR p.url         ILIKE '%' || sqlc.narg('q') || '%'))
+  AND (sqlc.narg('tag')::text IS NULL OR EXISTS (
+        SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
+        WHERE bt.bookmark_id = b.id AND t.name = sqlc.narg('tag')))
+  AND (sqlc.narg('min_rate')::smallint IS NULL OR b.rate >= sqlc.narg('min_rate'))
 ORDER BY b.created_at DESC, b.id DESC
 LIMIT @row_limit OFFSET @row_offset;
 

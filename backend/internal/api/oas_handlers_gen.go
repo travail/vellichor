@@ -1500,6 +1500,18 @@ func (s *Server) handleListBookmarksRequest(args [0]string, argsEscaped bool, w 
 					Name: "limit",
 					In:   "query",
 				}: params.Limit,
+				{
+					Name: "q",
+					In:   "query",
+				}: params.Q,
+				{
+					Name: "tag",
+					In:   "query",
+				}: params.Tag,
+				{
+					Name: "rate",
+					In:   "query",
+				}: params.Rate,
 			},
 			Raw: r,
 		}
