@@ -1,10 +1,22 @@
 -include ../.env
 export
 
-.PHONY: setup run test build generate sqlc migrate migrate-down migrate-status
+.PHONY: setup run test build vet lint generate sqlc migrate migrate-down migrate-status
 
 build:    ## Compile all packages
 	go build ./...
+
+vet:      ## Run go vet
+	go vet ./...
+
+lint:     ## Check formatting, run go vet, and run golangci-lint when available
+	@fmt_out=$$(gofmt -l .); if [ -n "$$fmt_out" ]; then echo "$$fmt_out"; exit 1; fi
+	$(MAKE) vet
+	@if golangci-lint --version >/dev/null 2>&1; then \
+		golangci-lint run; \
+	else \
+		echo "golangci-lint is not available in the active Go toolchain, skipping"; \
+	fi
 
 test:     ## Run the tests (the integration tests read TEST_DATABASE_URL)
 	go test ./...

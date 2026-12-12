@@ -85,7 +85,7 @@ one database per environment:
 | Database | Used by |
 | --- | --- |
 | `vellichor_development` | `make dev`, through `DATABASE_URL` in `.env` |
-| `vellichor_test` | the Go tests (`make test`, CI), through `TEST_DATABASE_URL` |
+| `vellichor_test` | the Go tests (`make test`, `make backend-test`, CI), through `TEST_DATABASE_URL` |
 | `vellichor_production` | nothing yet. It is only created locally; deployment is not set up (`make migrate-production` applies the migrations to it) |
 
 The project name is fixed, so every git worktree of this repository shares the same container and data volume.
@@ -148,6 +148,7 @@ Run these from the repository root.
 | `make db-down` | Stops PostgreSQL. The data volume is kept |
 | `make db-create` | Creates the development, test and production databases if missing (`make db-up` runs it) |
 | `make test` | Starts and migrates the test database, runs the Go tests against it, then runs the frontend tests |
+| `make backend-test` | Starts and migrates the test database, then runs the backend Go tests |
 | `make typecheck` | Type checks the frontend |
 | `make build` | Builds the frontend into `frontend/dist` and compiles the backend |
 | `make db-reset-test` | Drops and recreates the test database, then migrates it |
@@ -156,4 +157,7 @@ Run these from the repository root.
 | `make migrate-production` | Applies the database migrations to the local production database |
 | `make migrate-down` | Rolls back the last migration of the development database |
 | `make migrate-status` | Shows which migrations are applied to the development database |
-| `make lint` | Lints the frontend (ESLint) and the OpenAPI spec (needs frontend dependencies; `make dev` installs them, or run `make setup-frontend` once). It does not check Go code; CI runs `gofmt`, `go vet` and `golangci-lint` for that |
+| `make vet` | Runs `go vet` on the backend |
+| `make lint` | Lints the backend (`gofmt`, `go vet`, and `golangci-lint` when available) and the frontend (ESLint and the OpenAPI spec; needs frontend dependencies) |
+
+Individual targets in `backend/Makefile` and `frontend/Makefile` can also be invoked from the root without `-C` using `make backend-<target>` (e.g., `make backend-run`, `make backend-build`, `make backend-generate`, `make backend-vet`, `make backend-lint`) or `make frontend-<target>` (e.g., `make frontend-dev`, `make frontend-lint`, `make frontend-typecheck`, `make frontend-test`, `make frontend-build`, `make frontend-generate`, `make frontend-setup`). Note that `make backend-test` is not a plain passthrough: like `make test`, it starts and migrates the test database first. Root-only targets such as `make migrate-test` and `make migrate-production` do not have `backend-*` equivalents.
