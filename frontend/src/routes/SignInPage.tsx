@@ -1,13 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation } from 'react-router'
 import { asApiError } from '../api/asApiError'
-import { getGoogleAuthUrl, signInWithPassword } from '../api/auth'
+import { signInWithPassword } from '../api/auth'
 import { ApiError } from '../api/client'
 import { useAuth, type SignInState } from '../auth/auth-context'
-import { savePendingGoogleSignIn } from '../auth/googleSignIn'
 import { returnPath } from '../auth/returnPath'
-import { useIsMounted } from '../auth/useIsMounted'
 import { ErrorNotice } from '../components/ErrorNotice'
+import { GoogleAuthButton } from '../components/GoogleAuthButton'
 
 const inputClass = 'mt-1 w-full rounded border border-gray-300 px-3 py-2'
 
@@ -20,18 +19,6 @@ export function SignInPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<ApiError>()
   const [pending, setPending] = useState(false)
-  const [googleUnavailable, setGoogleUnavailable] = useState(false)
-  const isMounted = useIsMounted()
-
-  // The browser's back button can restore this page from its cache as it was
-  // when it left for Google, with the buttons still disabled.
-  useEffect(() => {
-    const restore = (event: PageTransitionEvent) => {
-      if (event.persisted) setPending(false)
-    }
-    window.addEventListener('pageshow', restore)
-    return () => window.removeEventListener('pageshow', restore)
-  }, [])
 
   if (auth.status !== 'anonymous') return <Navigate to={from} replace />
 
@@ -45,25 +32,6 @@ export function SignInPage() {
       signIn(token)
     } catch (caught) {
       setError(asApiError(caught))
-      setPending(false)
-    }
-  }
-
-  async function handleGoogle() {
-    setError(undefined)
-    setPending(true)
-    try {
-      const { authUrl } = await getGoogleAuthUrl()
-      // Leaving for Google now would take the user away from another page.
-      if (!isMounted()) return
-      const state = new URL(authUrl).searchParams.get('state')
-      if (!state) throw new ApiError(0, 'Cannot start Google sign-in')
-      savePendingGoogleSignIn({ state, from })
-      window.location.assign(authUrl)
-    } catch (caught) {
-      const apiError = asApiError(caught)
-      if (apiError.status === 501) setGoogleUnavailable(true)
-      else setError(apiError)
       setPending(false)
     }
   }
@@ -111,19 +79,13 @@ export function SignInPage() {
       </form>
 
       <div className="mt-4 border-t border-gray-200 pt-4">
-        <button
-          type="button"
-          onClick={handleGoogle}
-          disabled={pending || googleUnavailable}
-          className="w-full rounded border border-gray-300 px-3 py-2 hover:bg-gray-50 disabled:opacity-50"
-        >
-          Sign in with Google
-        </button>
-        {googleUnavailable && (
-          <p role="status" className="mt-2 text-sm text-gray-600">
-            Google sign-in is not set up on this server.
-          </p>
-        )}
+        <GoogleAuthButton
+          label="Sign in with Google"
+          from={from}
+          disabled={pending}
+          onPendingChange={setPending}
+          onError={setError}
+        />
       </div>
 
       <p className="mt-4 text-sm text-gray-600">

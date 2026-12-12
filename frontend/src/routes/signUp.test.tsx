@@ -3,6 +3,7 @@ import { StrictMode } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../auth/AuthProvider'
+import { readPendingGoogleSignIn } from '../auth/googleSignIn'
 import { getToken, setToken } from '../auth/tokenStore'
 import { routes } from '../router'
 
@@ -81,6 +82,60 @@ describe('sign up with an email address', () => {
     const router = renderAt('/signup')
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+  })
+})
+
+describe('sign up with Google', () => {
+  const googleUrl = 'https://accounts.google.com/o/oauth2/auth?client_id=c&state=s1'
+
+  it('saves the state and / as return path before leaving for Google', async () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { assign })
+    stubApi({ '/api/auth/google': () => Response.json({ authUrl: googleUrl }) })
+    renderAt('/signup')
+
+    click('Sign up with Google')
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(googleUrl))
+    expect(readPendingGoogleSignIn()).toEqual({ state: 's1', from: '/' })
+  })
+
+  it('enables the buttons again when the page is restored from the cache', async () => {
+    vi.stubGlobal('location', { assign: vi.fn() })
+    stubApi({ '/api/auth/google': () => Response.json({ authUrl: googleUrl }) })
+    renderAt('/signup')
+    const button = screen.getByRole('button', { name: 'Sign up with Google' })
+    fireEvent.click(button)
+    await waitFor(() => expect(readPendingGoogleSignIn()).not.toBeNull())
+    expect(button).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Send verification email' })).toBeDisabled()
+
+    fireEvent(window, Object.assign(new Event('pageshow'), { persisted: true }))
+
+    expect(button).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Send verification email' })).toBeEnabled()
+  })
+
+  it('says so when the server has no Google settings', async () => {
+    stubApi({ '/api/auth/google': () => new Response(null, { status: 501 }) })
+    renderAt('/signup')
+
+    click('Sign up with Google')
+
+    expect(await screen.findByRole('status')).toHaveTextContent('not set up')
+    expect(screen.getByRole('button', { name: 'Sign up with Google' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Send verification email' })).toBeEnabled()
+  })
+
+  it('shows an error when starting Google sign-up fails', async () => {
+    stubApi({ '/api/auth/google': () => new Response(null, { status: 500 }) })
+    renderAt('/signup')
+
+    click('Sign up with Google')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Request failed with status 500')
+    expect(screen.getByRole('button', { name: 'Sign up with Google' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Send verification email' })).toBeEnabled()
   })
 })
 
