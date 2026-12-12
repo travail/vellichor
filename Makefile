@@ -1,4 +1,4 @@
-.PHONY: setup dev dev-frontend generate sqlc lint typecheck test build db-up db-down db-create db-reset-test migrate migrate-test migrate-production migrate-down migrate-status
+.PHONY: setup setup-frontend dev generate sqlc lint typecheck test build db-up db-down db-create db-reset-test migrate migrate-test migrate-production migrate-down migrate-status
 
 # One database per environment, all in the one PostgreSQL that
 # docker-compose.yml starts. The URLs are overridable, for instance to point
@@ -20,16 +20,21 @@ PRODUCTION_DATABASE_URL ?= postgres://$(DB_ADDR)/$(PRODUCTION_DB)?sslmode=disabl
 	@echo "Created .env with generated JWT_SECRET and EMAIL_CIPHER_KEY"
 
 setup:    ## Install all dependencies
-	$(MAKE) -C frontend setup
+	$(MAKE) setup-frontend
 	$(MAKE) -C backend setup
 
-dev: .env ## Start the database, apply migrations and run the API server
+setup-frontend: ## Install frontend dependencies
+	$(MAKE) -C frontend setup
+
+# Run the API server and the frontend's Vite dev server side by side.
+# db-up, migrate and setup-frontend are called from the recipe, not as
+# prerequisites, so make -j can't run them out of order ahead of the database
+# coming up.
+dev: .env ## Create .env if missing, prepare frontend dependencies, start/migrate DB, and run backend & frontend servers
 	$(MAKE) db-up
 	$(MAKE) migrate
-	$(MAKE) -C backend run
-
-dev-frontend: ## Run the frontend dev server (it forwards /api to "make dev")
-	$(MAKE) -C frontend dev
+	$(MAKE) setup-frontend
+	./scripts/dev.sh
 
 generate: ## Generate all code
 	$(MAKE) -C backend generate

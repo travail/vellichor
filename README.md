@@ -24,8 +24,10 @@ It runs these steps in order:
    (`openssl rand -base64 32`). An existing `.env` is never overwritten.
 2. Starts the database, waits until it is healthy and creates the three databases if they are missing (`make db-up`).
 3. Applies the migrations to the development database (`make migrate`).
-4. Starts the API server in the foreground (`make -C backend run`). It listens on `:8080` unless `SERVER_ADDR` is set.
-   Stop it with Ctrl-C; the database container keeps running until you run `make db-down`.
+4. Installs the frontend dependencies (`make setup-frontend`).
+5. Starts both the API server (`:8080` unless `SERVER_ADDR` is set) and the frontend Vite dev server (<http://localhost:5173>)
+   in the foreground (`./scripts/dev.sh`). Open <http://localhost:5173> in a browser. Stop both with Ctrl-C (if either
+   exits, the other is stopped as well); the database container keeps running until you run `make db-down`.
 
 If you keep your own `.env`, set `JWT_SECRET` and `EMAIL_CIPHER_KEY` in it first. They are empty in `.env.example`,
 and the server exits with `JWT_SECRET must be set` if they are left blank. `EMAIL_CIPHER_KEY` must be base64 that
@@ -37,13 +39,8 @@ which upgrades the dependencies in `backend/go.mod` and `backend/go.sum`.
 
 ## Frontend
 
-A React single-page app built with Vite, in `frontend/`. With the API server running (`make dev`), run these in another
-terminal and open <http://localhost:5173>:
-
-```sh
-make -C frontend setup
-make dev-frontend
-```
+A React single-page app built with Vite, in `frontend/`. `make dev` starts the frontend dev server alongside the API
+server, so open <http://localhost:5173> once `make dev` is running.
 
 The dev server listens on port 5173 only. If it is taken, for instance by another worktree, run
 `pnpm vite --port 5174` in `frontend/`. The API port (8080) is shared by all worktrees too.
@@ -125,9 +122,9 @@ Run these from the repository root.
 
 | Command | What it does |
 | --- | --- |
-| `make dev` | Creates `.env` if missing, starts the database, applies the migrations and runs the API server |
-| `make dev-frontend` | Runs the frontend dev server (needs frontend dependencies, `make -C frontend setup`) |
-| `make generate` | Generates Go code (ogen and sqlc) and the TypeScript API types. Needs frontend dependencies (run `make -C frontend setup` once) |
+| `make dev` | Creates `.env` if missing, starts and migrates the database, installs frontend dependencies, and runs the API and frontend dev servers |
+| `make setup-frontend` | Installs frontend dependencies (`pnpm install`) |
+| `make generate` | Generates Go code (ogen and sqlc) and the TypeScript API types. Needs frontend dependencies (`make dev` installs them, or run `make setup-frontend` once) |
 | `make sqlc` | Generates Go code from the SQL queries with sqlc (backend only) |
 | `make db-up` | Starts PostgreSQL, waits until it is healthy and creates the three databases if missing |
 | `make db-down` | Stops PostgreSQL. The data volume is kept |
@@ -141,4 +138,4 @@ Run these from the repository root.
 | `make migrate-production` | Applies the database migrations to the local production database |
 | `make migrate-down` | Rolls back the last migration of the development database |
 | `make migrate-status` | Shows which migrations are applied to the development database |
-| `make lint` | Lints the frontend (ESLint) and the OpenAPI spec (needs frontend dependencies). It does not check Go code; CI runs `gofmt`, `go vet` and `golangci-lint` for that |
+| `make lint` | Lints the frontend (ESLint) and the OpenAPI spec (needs frontend dependencies; `make dev` installs them, or run `make setup-frontend` once). It does not check Go code; CI runs `gofmt`, `go vet` and `golangci-lint` for that |
