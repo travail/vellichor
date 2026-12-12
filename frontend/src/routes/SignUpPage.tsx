@@ -5,6 +5,7 @@ import { ApiError } from '../api/client'
 import { startSignUp } from '../api/signup'
 import { useAuth } from '../auth/auth-context'
 import { ErrorNotice } from '../components/ErrorNotice'
+import { GoogleAuthButton } from '../components/GoogleAuthButton'
 
 export function SignUpPage() {
   const { auth } = useAuth()
@@ -75,6 +76,16 @@ export function SignUpPage() {
               Send verification email
             </button>
           </form>
+
+          <div className="mt-4 border-t border-gray-200 pt-4">
+            <GoogleAuthButton
+              label="Sign up with Google"
+              from="/"
+              disabled={pending}
+              onPendingChange={setPending}
+              onError={setError}
+            />
+          </div>
         </>
       )}
 

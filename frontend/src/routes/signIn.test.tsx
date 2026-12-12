@@ -1,14 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../auth/AuthProvider'
 import { readPendingGoogleSignIn, savePendingGoogleSignIn } from '../auth/googleSignIn'
 import { returnPath } from '../auth/returnPath'
 import { getToken, setToken } from '../auth/tokenStore'
 import { routes } from '../router'
-
-afterEach(() => sessionStorage.clear())
 
 function renderAt(entry: string | { pathname: string; state: unknown }) {
   const router = createMemoryRouter(routes, { initialEntries: [entry] })

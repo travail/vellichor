@@ -37,6 +37,24 @@ The backend tools (ogen, goose, sqlc) are declared in `backend/go.mod` and run t
 so no separate install step is needed. Do not run `make setup` just to get started: it runs `go get tool`,
 which upgrades the dependencies in `backend/go.mod` and `backend/go.sum`.
 
+### Google sign-in
+
+Google sign-in (and sign-up, which automatically creates a user on first sign-in) is optional. Leave `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URL` empty in `.env` to disable it (`GET /auth/google` and `POST /auth/google/callback` then respond `501`); setting only some of them causes the server to fail on startup.
+
+To enable it in local development:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), configure the OAuth consent screen under **APIs & Services** (or **Google Auth Platform**). If the app is in testing mode, add your Google account under **Test users**.
+2. Create an **OAuth client ID** under **Credentials** with application type **Web application**, and add `http://localhost:5173/auth/google/callback` to **Authorized redirect URIs**.
+3. Set the issued credentials and redirect URL in `.env`:
+
+```sh
+GOOGLE_CLIENT_ID=<your-client-id>
+GOOGLE_CLIENT_SECRET=<your-client-secret>
+GOOGLE_REDIRECT_URL=http://localhost:5173/auth/google/callback
+```
+
+Open the app in your browser using the exact same host and port as `GOOGLE_REDIRECT_URL` (`http://localhost:5173` by default, not `http://127.0.0.1:5173`): `GoogleCallbackPage` validates the `state` saved in `sessionStorage`, which is scoped by origin. If you run Vite on another port (e.g., `pnpm vite --port 5174`), update both `GOOGLE_REDIRECT_URL` and the authorized redirect URI in Google Cloud console to match.
+
 ## Frontend
 
 A React single-page app built with Vite, in `frontend/`. `make dev` starts the frontend dev server alongside the API
