@@ -1,4 +1,4 @@
-.PHONY: setup setup-frontend dev generate sqlc lint typecheck test build db-up db-down db-create db-reset-test migrate migrate-test migrate-production migrate-down migrate-status
+.PHONY: setup setup-frontend dev generate sqlc vet lint typecheck test backend-test build db-up db-down db-create db-reset-test migrate migrate-test migrate-production migrate-down migrate-status
 
 # One database per environment, all in the one PostgreSQL that
 # docker-compose.yml starts. The URLs are overridable, for instance to point
@@ -20,11 +20,11 @@ PRODUCTION_DATABASE_URL ?= postgres://$(DB_ADDR)/$(PRODUCTION_DB)?sslmode=disabl
 	@echo "Created .env with generated JWT_SECRET and EMAIL_CIPHER_KEY"
 
 setup:    ## Install all dependencies
-	$(MAKE) setup-frontend
-	$(MAKE) -C backend setup
+	$(MAKE) frontend-setup
+	$(MAKE) backend-setup
 
 setup-frontend: ## Install frontend dependencies
-	$(MAKE) -C frontend setup
+	$(MAKE) frontend-setup
 
 # Run the API server and the frontend's Vite dev server side by side.
 # db-up, migrate and setup-frontend are called from the recipe, not as
@@ -37,27 +37,34 @@ dev: .env ## Create .env if missing, prepare frontend dependencies, start/migrat
 	./scripts/dev.sh
 
 generate: ## Generate all code
-	$(MAKE) -C backend generate
-	$(MAKE) -C frontend generate
+	$(MAKE) backend-generate
+	$(MAKE) frontend-generate
 
 sqlc: ## Generate Go code from SQL queries
-	$(MAKE) -C backend sqlc
+	$(MAKE) backend-sqlc
 
-lint:     ## Run all linters
-	$(MAKE) -C frontend lint
+vet: ## Run Go vet on the backend
+	$(MAKE) backend-vet
+
+lint:     ## Run all linters (backend and frontend)
+	$(MAKE) backend-lint
+	$(MAKE) frontend-lint
 
 typecheck: ## Type check the frontend
-	$(MAKE) -C frontend typecheck
+	$(MAKE) frontend-typecheck
 
 build: ## Build the frontend (into frontend/dist) and the backend
-	$(MAKE) -C frontend build
-	$(MAKE) -C backend build
+	$(MAKE) frontend-build
+	$(MAKE) backend-build
 
 test: ## Run the Go tests against the test database (starts and migrates it first), then the frontend tests
+	$(MAKE) backend-test
+	$(MAKE) frontend-test
+
+backend-test: ## Start and migrate the test database, then run the backend Go tests
 	$(MAKE) db-up
 	$(MAKE) migrate-test
 	$(MAKE) -C backend test TEST_DATABASE_URL="$(TEST_DATABASE_URL)"
-	$(MAKE) -C frontend test
 
 db-up: ## Start PostgreSQL and make sure all three databases exist
 	docker compose up -d --wait db
@@ -98,3 +105,12 @@ migrate-down: ## Roll back the last migration
 
 migrate-status: ## Show migration status
 	$(MAKE) -C backend migrate-status
+
+# Forward any other backend-* / frontend-* target to the corresponding
+# subdirectory Makefile so individual targets can be invoked from the root
+# without -C. Explicit rules above (such as backend-test) take precedence.
+backend-%:
+	$(MAKE) -C backend $*
+
+frontend-%:
+	$(MAKE) -C frontend $*
