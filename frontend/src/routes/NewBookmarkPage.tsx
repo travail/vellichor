@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { createBookmark, type BookmarkInput } from '../api/bookmarks'
 import { ApiError } from '../api/client'
+import { useIsMounted } from '../auth/useIsMounted'
 import { BookmarkFields, inputClass } from '../components/BookmarkFields'
 import { readBookmarkFields, toFormError, validateBookmarkFields } from '../components/bookmarkForm'
 import { ErrorNotice } from '../components/ErrorNotice'
@@ -29,15 +30,7 @@ export function NewBookmarkPage() {
   const navigate = useNavigate()
   const [error, setError] = useState<ApiError>()
   const [submitting, setSubmitting] = useState(false)
-  // Saving can take seconds, and a user who has left the form must not be
-  // pulled back to the list when it finishes.
-  const mounted = useRef(false)
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-    }
-  }, [])
+  const isMounted = useIsMounted()
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -51,9 +44,9 @@ export function NewBookmarkPage() {
     setSubmitting(true)
     try {
       await createBookmark(input)
-      if (mounted.current) navigate('/')
+      if (isMounted()) navigate('/')
     } catch (caught) {
-      if (!mounted.current) return
+      if (!isMounted()) return
       const failure = toFormError(caught)
       setError(failure.status === 409 ? new ApiError(409, 'You have already bookmarked this URL.') : failure)
       setSubmitting(false)
