@@ -74,17 +74,13 @@ func parseBookmarkInput(req *api.BookmarkInput) (parsedBookmarkInput, error) {
 	}, nil
 }
 
-// addBookmarkTag creates the tag when missing, links it to the bookmark, and
-// increments its bookmark count.
+// addBookmarkTag creates the tag when missing and links it to the bookmark.
 func addBookmarkTag(ctx context.Context, q *db.Queries, bookmarkID uuid.UUID, name string) error {
 	tag, err := q.GetOrCreateTag(ctx, db.GetOrCreateTagParams{ID: uuid.New(), Name: name})
 	if err != nil {
 		return err
 	}
-	if err := q.CreateBookmarkTag(ctx, db.CreateBookmarkTagParams{BookmarkID: bookmarkID, TagID: tag.ID}); err != nil {
-		return err
-	}
-	return q.IncrementTagBookmarkCount(ctx, tag.ID)
+	return q.CreateBookmarkTag(ctx, db.CreateBookmarkTagParams{BookmarkID: bookmarkID, TagID: tag.ID})
 }
 
 // resolvePagination resolves the 1-based page and limit parameters into a
