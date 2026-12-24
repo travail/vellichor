@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { ApiError, getMe, type User } from '../api/client'
+import { asApiError } from '../api/asApiError'
+import { getMe, type ApiError, type User } from '../api/client'
 import { AuthContext, type AuthState } from './auth-context'
 import { clearToken, getToken, setToken, subscribeToken } from './tokenStore'
 
@@ -29,9 +30,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
         // A 401 has already dropped the token, so the state is anonymous.
-        const apiError =
-          error instanceof ApiError ? error : new ApiError(0, 'Cannot read the response', String(error))
-        setLoaded({ token, error: apiError })
+        setLoaded({ token, error: asApiError(error) })
       })
     return () => controller.abort()
   }, [token, attempt])

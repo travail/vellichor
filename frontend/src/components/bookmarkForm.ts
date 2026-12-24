@@ -1,5 +1,6 @@
 // What the forms that create and update a bookmark share. The fields are in
 // BookmarkFields.tsx.
+import { asApiError } from '../api/asApiError'
 import type { BookmarkInput } from '../api/bookmarks'
 import { ApiError } from '../api/client'
 
@@ -32,8 +33,8 @@ export function validateBookmarkFields({ tags, note }: BookmarkFieldValues): str
 }
 
 export function toFormError(error: unknown): ApiError {
-  if (!(error instanceof ApiError)) return new ApiError(0, 'Cannot read the response', String(error))
+  const apiError = asApiError(error)
   // detail is set only by the generated validation, whose message is generic.
-  if (error.status === 400 && error.detail) return new ApiError(400, 'The server rejected the input.')
-  return error
+  if (apiError.status === 400 && apiError.detail) return new ApiError(400, 'The server rejected the input.')
+  return apiError
 }

@@ -1,18 +1,10 @@
-import { Link, useParams, useSearchParams } from 'react-router'
+import { useParams, useSearchParams } from 'react-router'
 import { useApiResource } from '../api/useApiResource'
 import { listPublicBookmarks } from '../api/publicBookmarks'
-import { BookmarkItem } from '../components/BookmarkItem'
 import { ErrorNotice } from '../components/ErrorNotice'
+import { PAGE_SIZE, parsePage } from '../components/bookmarkPagination'
+import { PaginatedBookmarkList } from '../components/PaginatedBookmarkList'
 import { NotFoundPage } from './NotFoundPage'
-
-const PAGE_SIZE = 20
-
-// Anything but a positive integer of a sane size is the first page.
-function parsePage(value: string | null): number {
-  return value && /^[1-9]\d{0,8}$/.test(value) ? Number(value) : 1
-}
-
-const linkClass = 'rounded border border-gray-300 px-3 py-1 hover:bg-gray-50'
 
 function PublicBookmarks({ username }: { username: string }) {
   const [searchParams] = useSearchParams()
@@ -21,7 +13,6 @@ function PublicBookmarks({ username }: { username: string }) {
     (signal) => listPublicBookmarks(username, { page, limit: PAGE_SIZE }, signal),
     [username, page],
   )
-  const pageCount = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1
   const pageTo = (n: number) => ({ search: n === 1 ? '' : `?page=${n}` })
 
   if (error?.status === 404) {
@@ -40,45 +31,13 @@ function PublicBookmarks({ username }: { username: string }) {
       {error && <ErrorNotice error={error} onRetry={reload} />}
       {loading && <p className="text-gray-500">Loading…</p>}
 
-      {data && data.total === 0 && <p className="text-gray-500">No public bookmarks yet.</p>}
-      {data && data.total > 0 && data.items.length === 0 && (
-        <p className="text-gray-500">
-          There is nothing on this page.{' '}
-          <Link to={pageTo(1)} className="underline">
-            Go to the first page
-          </Link>
-        </p>
-      )}
-      {data && data.items.length > 0 && (
-        <ul className="divide-y divide-gray-200">
-          {data.items.map((bookmark) => (
-            <li key={bookmark.id}>
-              <BookmarkItem bookmark={bookmark} />
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {data && data.items.length > 0 && pageCount > 1 && (
-        <nav aria-label="Pagination" className="flex items-center justify-between text-sm">
-          <span>
-            {page > 1 && (
-              <Link to={pageTo(page - 1)} className={linkClass}>
-                Previous
-              </Link>
-            )}
-          </span>
-          <span className="text-gray-500">
-            Page {page} of {pageCount}
-          </span>
-          <span>
-            {page < pageCount && (
-              <Link to={pageTo(page + 1)} className={linkClass}>
-                Next
-              </Link>
-            )}
-          </span>
-        </nav>
+      {data && (
+        <PaginatedBookmarkList
+          data={data}
+          page={page}
+          pageTo={pageTo}
+          emptyMessage="No public bookmarks yet."
+        />
       )}
     </div>
   )

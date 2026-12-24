@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type DependencyList } from 'react'
-import { ApiError } from './client'
+import { asApiError } from './asApiError'
+import type { ApiError } from './client'
 
 interface ApiResourceState<T> {
   data: T | undefined
@@ -37,9 +38,7 @@ export function useApiResource<T>(
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
-        const apiError =
-          error instanceof ApiError ? error : new ApiError(0, 'Cannot read the response', String(error))
-        setState((previous) => ({ data: previous.data, error: apiError, loading: false }))
+        setState((previous) => ({ data: previous.data, error: asApiError(error), loading: false }))
       })
     return () => controller.abort()
     // The caller recreates fetcher whenever deps change.

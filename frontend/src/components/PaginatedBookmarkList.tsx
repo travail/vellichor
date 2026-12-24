@@ -1,0 +1,71 @@
+import type { ReactNode } from 'react'
+import { Link, type To } from 'react-router'
+import type { Bookmark, BookmarkList } from '../api/bookmarks'
+import { BookmarkItem } from './BookmarkItem'
+import { PAGE_SIZE } from './bookmarkPagination'
+
+const linkClass = 'rounded border border-gray-300 px-3 py-1 hover:bg-gray-50'
+
+interface PaginatedBookmarkListProps {
+  data: BookmarkList
+  page: number
+  pageTo: (page: number) => To
+  emptyMessage: string
+  renderActions?: (bookmark: Bookmark) => ReactNode
+}
+
+/** A page of bookmarks with its empty states and pagination links. */
+export function PaginatedBookmarkList({
+  data,
+  page,
+  pageTo,
+  emptyMessage,
+  renderActions,
+}: PaginatedBookmarkListProps) {
+  const pageCount = Math.max(1, Math.ceil(data.total / PAGE_SIZE))
+
+  return (
+    <>
+      {data.total === 0 && <p className="text-gray-500">{emptyMessage}</p>}
+      {data.total > 0 && data.items.length === 0 && (
+        <p className="text-gray-500">
+          There is nothing on this page.{' '}
+          <Link to={pageTo(1)} className="underline">
+            Go to the first page
+          </Link>
+        </p>
+      )}
+      {data.items.length > 0 && (
+        <ul className="divide-y divide-gray-200">
+          {data.items.map((bookmark) => (
+            <li key={bookmark.id}>
+              <BookmarkItem bookmark={bookmark} actions={renderActions?.(bookmark)} />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {data.items.length > 0 && pageCount > 1 && (
+        <nav aria-label="Pagination" className="flex items-center justify-between text-sm">
+          <span>
+            {page > 1 && (
+              <Link to={pageTo(page - 1)} className={linkClass}>
+                Previous
+              </Link>
+            )}
+          </span>
+          <span className="text-gray-500">
+            Page {page} of {pageCount}
+          </span>
+          <span>
+            {page < pageCount && (
+              <Link to={pageTo(page + 1)} className={linkClass}>
+                Next
+              </Link>
+            )}
+          </span>
+        </nav>
+      )}
+    </>
+  )
+}

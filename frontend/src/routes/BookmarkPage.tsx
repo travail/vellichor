@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { deleteBookmark, getBookmark, updateBookmark, type Bookmark } from '../api/bookmarks'
 import { ApiError } from '../api/client'
 import { useApiResource } from '../api/useApiResource'
 import { useAuth } from '../auth/auth-context'
+import { useIsMounted } from '../auth/useIsMounted'
 import { BookmarkFields } from '../components/BookmarkFields'
 import { readBookmarkFields, toFormError, validateBookmarkFields } from '../components/bookmarkForm'
 import { ErrorNotice } from '../components/ErrorNotice'
@@ -42,15 +43,7 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
   // Undefined until first opened, so that Delete takes the focus back only after
   // the confirmation was closed.
   const [confirming, setConfirming] = useState<boolean>()
-  // A request can take seconds, and a user who has left the page must not be
-  // pulled back to the list when it finishes.
-  const mounted = useRef(false)
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-    }
-  }, [])
+  const isMounted = useIsMounted()
 
   async function send(action: 'save' | 'delete', request: () => Promise<unknown>) {
     setError(undefined)
@@ -58,9 +51,9 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
     try {
       await request()
       // A deleted bookmark must not be reachable with the back button.
-      if (mounted.current) navigate(listPath, { replace: action === 'delete' })
+      if (isMounted()) navigate(listPath, { replace: action === 'delete' })
     } catch (caught) {
-      if (!mounted.current) return
+      if (!isMounted()) return
       const failure = toFormError(caught)
       setError(failure.status === 404 ? new ApiError(404, 'This bookmark no longer exists.') : failure)
       setPending(undefined)
