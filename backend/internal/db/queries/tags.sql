@@ -15,14 +15,6 @@ VALUES ($1, $2)
 ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
 RETURNING *;
 
--- name: IncrementTagBookmarkCount :exec
-UPDATE tags SET bookmark_count = bookmark_count + 1, updated_at = NOW()
-WHERE id = $1;
-
--- name: DecrementTagBookmarkCount :exec
-UPDATE tags SET bookmark_count = GREATEST(bookmark_count - 1, 0), updated_at = NOW()
-WHERE id = $1;
-
 -- name: ListTagsByUserID :many
 SELECT t.* FROM tags t
 WHERE EXISTS (

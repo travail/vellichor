@@ -55,31 +55,16 @@ func getAs(t *testing.T, h *Handler, userID, id uuid.UUID) api.GetBookmarkRes {
 	return res
 }
 
-// tagCount returns tags.bookmark_count of the named tag, and -1 when the tag
-// row does not exist.
-func (f *bookmarksFixture) tagCount(t *testing.T, name string) int {
+// tagExists reports whether the named tag row exists in tags.
+func (f *bookmarksFixture) tagExists(t *testing.T, name string) bool {
 	t.Helper()
-	if f.count(t, "SELECT count(*) FROM tags WHERE name = $1", name) == 0 {
-		return -1
-	}
-	return f.count(t, "SELECT bookmark_count FROM tags WHERE name = $1", name)
+	return f.count(t, "SELECT count(*) FROM tags WHERE name = $1", name) > 0
 }
 
 // linkCount returns how many bookmark_tags rows reference the named tag.
 func (f *bookmarksFixture) linkCount(t *testing.T, name string) int {
 	t.Helper()
 	return f.count(t, "SELECT count(*) FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id WHERE t.name = $1", name)
-}
-
-// requireCountsMatchLinks fails unless bookmark_count equals the real number
-// of bookmark_tags rows for every named tag.
-func (f *bookmarksFixture) requireCountsMatchLinks(t *testing.T, names ...string) {
-	t.Helper()
-	for _, name := range names {
-		if got, want := f.tagCount(t, name), f.linkCount(t, name); got != want {
-			t.Errorf("tag %q: bookmark_count = %d, bookmark_tags rows = %d", name, got, want)
-		}
-	}
 }
 
 func TestUpdateBookmark(t *testing.T) {
@@ -162,7 +147,7 @@ func TestUpdateBookmark(t *testing.T) {
 		}
 	})
 
-	t.Run("only the difference changes bookmark_count; shared tags and unused tag rows stay", func(t *testing.T) {
+	t.Run("only the difference changes bookmark_tags; shared tags and unused tag rows stay", func(t *testing.T) {
 		f := newBookmarksFixture(t, h)
 		a, b := f.newUser(t), f.newUser(t)
 		first := mustBookmark(t, createAs(t, h, a, bookmarkInput(t, f.url("1"), f.tag("x"), f.tag("y"))))
@@ -171,16 +156,18 @@ func TestUpdateBookmark(t *testing.T) {
 		mustUpdated(t, updateAs(t, h, a, first.ID, bookmarkInput(t, f.url("1"), f.tag("y"), f.tag("w"))))
 
 		for name, want := range map[string]int{
-			f.tag("x"): 0, // removed: the row stays with a zero count
+			f.tag("x"): 0, // removed: no links left, though the tag row stays
 			f.tag("y"): 2, // kept, and shared with the other user
 			f.tag("w"): 1, // added
 			f.tag("z"): 1, // other user's tag, untouched
 		} {
-			if got := f.tagCount(t, name); got != want {
-				t.Errorf("bookmark_count of %q = %d, want %d", name, got, want)
+			if got := f.linkCount(t, name); got != want {
+				t.Errorf("linkCount of %q = %d, want %d", name, got, want)
 			}
 		}
-		f.requireCountsMatchLinks(t, f.tag("x"), f.tag("y"), f.tag("w"), f.tag("z"))
+		if !f.tagExists(t, f.tag("x")) {
+			t.Errorf("unused tag row %q was deleted", f.tag("x"))
+		}
 	})
 
 	t.Run("tag names are normalized like on registration", func(t *testing.T) {
@@ -193,7 +180,11 @@ func TestUpdateBookmark(t *testing.T) {
 		if want := []string{f.tag("a"), f.tag("b")}; !slices.Equal(bookmarkTagNames(got), want) {
 			t.Errorf("tags = %v, want %v", bookmarkTagNames(got), want)
 		}
-		f.requireCountsMatchLinks(t, f.tag("a"), f.tag("b"))
+		for _, name := range []string{f.tag("a"), f.tag("b")} {
+			if got := f.linkCount(t, name); got != 1 {
+				t.Errorf("linkCount of %q = %d, want 1", name, got)
+			}
+		}
 	})
 
 	t.Run("a different url responds 400 and changes nothing", func(t *testing.T) {
@@ -209,8 +200,8 @@ func TestUpdateBookmark(t *testing.T) {
 		if want := []string{f.tag("t")}; !slices.Equal(bookmarkTagNames(read), want) {
 			t.Errorf("tags after the rejected update = %v, want %v", bookmarkTagNames(read), want)
 		}
-		if got := f.tagCount(t, f.tag("changed")); got != -1 {
-			t.Errorf("tag of the rejected update was created (bookmark_count %d)", got)
+		if f.tagExists(t, f.tag("changed")) {
+			t.Errorf("tag of the rejected update was created")
 		}
 	})
 
@@ -251,8 +242,8 @@ func TestUpdateBookmark(t *testing.T) {
 		if want := []string{f.tag("t")}; !slices.Equal(bookmarkTagNames(read), want) {
 			t.Errorf("owner's tags = %v, want %v", bookmarkTagNames(read), want)
 		}
-		if got := f.tagCount(t, f.tag("hijack")); got != -1 {
-			t.Errorf("tag of the rejected update was created (bookmark_count %d)", got)
+		if f.tagExists(t, f.tag("hijack")) {
+			t.Errorf("tag of the rejected update was created")
 		}
 	})
 
@@ -280,7 +271,7 @@ func TestUpdateBookmark(t *testing.T) {
 func TestDeleteBookmark(t *testing.T) {
 	h := newTestHandler(t)
 
-	t.Run("removes the bookmark and its tag links, decrements counts and keeps the page", func(t *testing.T) {
+	t.Run("removes the bookmark and its tag links and keeps the page", func(t *testing.T) {
 		f := newBookmarksFixture(t, h)
 		a, b := f.newUser(t), f.newUser(t)
 		first := mustBookmark(t, createAs(t, h, a, bookmarkInput(t, f.url("shared"), f.tag("x"), f.tag("y"))))
@@ -299,13 +290,15 @@ func TestDeleteBookmark(t *testing.T) {
 		if got := f.count(t, "SELECT count(*) FROM pages WHERE url = $1", f.url("shared")); got != 1 {
 			t.Errorf("page rows = %d, want the shared page kept", got)
 		}
-		if got := f.tagCount(t, f.tag("x")); got != 0 {
-			t.Errorf("bookmark_count of x = %d, want 0", got)
+		if got := f.linkCount(t, f.tag("x")); got != 0 {
+			t.Errorf("linkCount of x = %d, want 0", got)
 		}
-		if got := f.tagCount(t, f.tag("y")); got != 1 {
-			t.Errorf("bookmark_count of y = %d, want 1 (the other user still has it)", got)
+		if !f.tagExists(t, f.tag("x")) {
+			t.Errorf("unused tag row x was deleted")
 		}
-		f.requireCountsMatchLinks(t, f.tag("x"), f.tag("y"))
+		if got := f.linkCount(t, f.tag("y")); got != 1 {
+			t.Errorf("linkCount of y = %d, want 1 (the other user still has it)", got)
+		}
 
 		// The other user's bookmark of the same page is untouched.
 		if _, ok := getAs(t, h, b, second.ID).(*api.Bookmark); !ok {
@@ -327,8 +320,8 @@ func TestDeleteBookmark(t *testing.T) {
 		if _, ok := getAs(t, h, owner, created.ID).(*api.Bookmark); !ok {
 			t.Error("the bookmark was deleted by the other user")
 		}
-		if got := f.tagCount(t, f.tag("t")); got != 1 {
-			t.Errorf("bookmark_count = %d, want 1", got)
+		if got := f.linkCount(t, f.tag("t")); got != 1 {
+			t.Errorf("linkCount = %d, want 1", got)
 		}
 	})
 }
@@ -485,14 +478,16 @@ func TestUpdateBookmarkConcurrent(t *testing.T) {
 			if errA != nil || errB != nil {
 				t.Fatalf("round %d: update A: %v; update B: %v", round, errA, errB)
 			}
-			f.requireCountsMatchLinks(t, x, y)
-			if got, want := f.tagCount(t, x), 1; got != want {
-				t.Fatalf("round %d: bookmark_count of x = %d, want %d", round, got, want)
+			if got, want := f.linkCount(t, x), 1; got != want {
+				t.Fatalf("round %d: linkCount of x = %d, want %d", round, got, want)
+			}
+			if got, want := f.linkCount(t, y), 1; got != want {
+				t.Fatalf("round %d: linkCount of y = %d, want %d", round, got, want)
 			}
 		}
 	})
 
-	t.Run("concurrent updates of the same bookmark keep bookmark_count equal to the links", func(t *testing.T) {
+	t.Run("concurrent updates of the same bookmark leave consistent tag links", func(t *testing.T) {
 		f := newBookmarksFixture(t, h)
 		user := f.newUser(t)
 		created := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, f.url("same"), f.tag("a"), f.tag("b"))))
@@ -518,6 +513,16 @@ func TestUpdateBookmarkConcurrent(t *testing.T) {
 			}
 		}
 
-		f.requireCountsMatchLinks(t, f.tag("a"), f.tag("b"), f.tag("c"))
+		read := getAs(t, h, user, created.ID).(*api.Bookmark)
+		gotTags := bookmarkTagNames(read)
+		matched := slices.ContainsFunc(sets, func(set []string) bool {
+			return slices.Equal(gotTags, set)
+		})
+		if !matched {
+			t.Errorf("final tags = %v, want one of %v", gotTags, sets)
+		}
+		if got := f.count(t, "SELECT count(*) FROM bookmark_tags WHERE bookmark_id = $1", created.ID); got != len(gotTags) {
+			t.Errorf("bookmark_tags rows = %d, want %d", got, len(gotTags))
+		}
 	})
 }

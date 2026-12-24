@@ -21,7 +21,6 @@ type Querier interface {
 	CreateBookmarkTag(ctx context.Context, arg CreateBookmarkTagParams) error
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateVerificationToken(ctx context.Context, arg CreateVerificationTokenParams) (VerificationToken, error)
-	DecrementTagBookmarkCount(ctx context.Context, id uuid.UUID) error
 	DeleteBookmark(ctx context.Context, id uuid.UUID) error
 	DeleteBookmarkByIDAndUserID(ctx context.Context, arg DeleteBookmarkByIDAndUserIDParams) error
 	DeleteBookmarkTag(ctx context.Context, arg DeleteBookmarkTagParams) error
@@ -47,7 +46,6 @@ type Querier interface {
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
 	GetUserByName(ctx context.Context, name string) (User, error)
 	GetVerificationTokenByHash(ctx context.Context, tokenHash string) (VerificationToken, error)
-	IncrementTagBookmarkCount(ctx context.Context, id uuid.UUID) error
 	// Sets google_sub only while it is still unset, so two concurrent callbacks
 	// cannot overwrite each other; no row is returned when it was already set.
 	LinkGoogleSub(ctx context.Context, arg LinkGoogleSubParams) (User, error)

@@ -37,11 +37,10 @@ type Page struct {
 }
 
 type Tag struct {
-	ID            uuid.UUID          `json:"id"`
-	Name          string             `json:"name"`
-	BookmarkCount int32              `json:"bookmark_count"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	ID        uuid.UUID          `json:"id"`
+	Name      string             `json:"name"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
 type User struct {

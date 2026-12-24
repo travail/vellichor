@@ -11,21 +11,11 @@ import (
 	"github.com/google/uuid"
 )
 
-const decrementTagBookmarkCount = `-- name: DecrementTagBookmarkCount :exec
-UPDATE tags SET bookmark_count = GREATEST(bookmark_count - 1, 0), updated_at = NOW()
-WHERE id = $1
-`
-
-func (q *Queries) DecrementTagBookmarkCount(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, decrementTagBookmarkCount, id)
-	return err
-}
-
 const getOrCreateTag = `-- name: GetOrCreateTag :one
 INSERT INTO tags (id, name)
 VALUES ($1, $2)
 ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
-RETURNING id, name, bookmark_count, created_at, updated_at
+RETURNING id, name, created_at, updated_at
 `
 
 type GetOrCreateTagParams struct {
@@ -39,7 +29,6 @@ func (q *Queries) GetOrCreateTag(ctx context.Context, arg GetOrCreateTagParams) 
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
-		&i.BookmarkCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -47,7 +36,7 @@ func (q *Queries) GetOrCreateTag(ctx context.Context, arg GetOrCreateTagParams) 
 }
 
 const getTagsByBookmarkID = `-- name: GetTagsByBookmarkID :many
-SELECT t.id, t.name, t.bookmark_count, t.created_at, t.updated_at FROM tags t
+SELECT t.id, t.name, t.created_at, t.updated_at FROM tags t
 JOIN bookmark_tags bt ON bt.tag_id = t.id
 WHERE bt.bookmark_id = $1
 ORDER BY t.name
@@ -65,7 +54,6 @@ func (q *Queries) GetTagsByBookmarkID(ctx context.Context, bookmarkID uuid.UUID)
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
-			&i.BookmarkCount,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -79,18 +67,8 @@ func (q *Queries) GetTagsByBookmarkID(ctx context.Context, bookmarkID uuid.UUID)
 	return items, nil
 }
 
-const incrementTagBookmarkCount = `-- name: IncrementTagBookmarkCount :exec
-UPDATE tags SET bookmark_count = bookmark_count + 1, updated_at = NOW()
-WHERE id = $1
-`
-
-func (q *Queries) IncrementTagBookmarkCount(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, incrementTagBookmarkCount, id)
-	return err
-}
-
 const listTags = `-- name: ListTags :many
-SELECT id, name, bookmark_count, created_at, updated_at FROM tags
+SELECT id, name, created_at, updated_at FROM tags
 WHERE ($1::text IS NULL OR name LIKE $1 || '%')
 ORDER BY name
 `
@@ -107,7 +85,6 @@ func (q *Queries) ListTags(ctx context.Context, dollar_1 string) ([]Tag, error) 
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
-			&i.BookmarkCount,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -122,7 +99,7 @@ func (q *Queries) ListTags(ctx context.Context, dollar_1 string) ([]Tag, error) 
 }
 
 const listTagsByUserID = `-- name: ListTagsByUserID :many
-SELECT t.id, t.name, t.bookmark_count, t.created_at, t.updated_at FROM tags t
+SELECT t.id, t.name, t.created_at, t.updated_at FROM tags t
 WHERE EXISTS (
     SELECT 1 FROM bookmark_tags bt
     JOIN bookmarks b ON b.id = bt.bookmark_id
@@ -149,7 +126,6 @@ func (q *Queries) ListTagsByUserID(ctx context.Context, arg ListTagsByUserIDPara
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
-			&i.BookmarkCount,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {

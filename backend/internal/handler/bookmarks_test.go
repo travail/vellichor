@@ -174,8 +174,8 @@ func TestCreateBookmark(t *testing.T) {
 		if n := f.count(t, "SELECT count(*) FROM bookmark_tags WHERE bookmark_id = $1", b.ID); n != 2 {
 			t.Errorf("bookmark_tags = %d, want 2", n)
 		}
-		if n := f.count(t, "SELECT count(*) FROM tags WHERE name LIKE $1 AND bookmark_count = 1", f.prefix+"%"); n != 2 {
-			t.Errorf("tags with bookmark_count = 1: %d, want 2", n)
+		if n := f.count(t, "SELECT count(*) FROM tags WHERE name LIKE $1", f.prefix+"%"); n != 2 {
+			t.Errorf("tags = %d, want 2", n)
 		}
 		if n := f.count(t, "SELECT count(*) FROM bookmarks WHERE id = $1 AND tags IS NULL", b.ID); n != 1 {
 			t.Errorf("bookmarks.tags should stay NULL")
@@ -248,8 +248,8 @@ func TestCreateBookmark(t *testing.T) {
 		if n := f.count(t, "SELECT count(*) FROM tags WHERE name = $1", f.tag("rolledback")); n != 0 {
 			t.Errorf("tag created by the rejected request survived the rollback")
 		}
-		if n := f.count(t, "SELECT bookmark_count FROM tags WHERE name = $1", f.tag("kept")); n != 1 {
-			t.Errorf("bookmark_count of the shared tag = %d, want 1", n)
+		if n := f.count(t, "SELECT count(*) FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id WHERE t.name = $1", f.tag("kept")); n != 1 {
+			t.Errorf("bookmark_tags links of the shared tag = %d, want 1", n)
 		}
 	})
 
@@ -267,11 +267,11 @@ func TestCreateBookmark(t *testing.T) {
 		if n := f.count(t, "SELECT count(*) FROM tags WHERE name LIKE $1", f.prefix+"%"); n != 2 {
 			t.Errorf("tags = %d, want 2 (the existing tag is reused)", n)
 		}
-		if n := f.count(t, "SELECT bookmark_count FROM tags WHERE name = $1", f.tag("old")); n != 2 {
-			t.Errorf("bookmark_count of the reused tag = %d, want 2", n)
+		if n := f.count(t, "SELECT count(*) FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id WHERE t.name = $1", f.tag("old")); n != 2 {
+			t.Errorf("bookmark_tags links of the reused tag = %d, want 2", n)
 		}
-		if n := f.count(t, "SELECT bookmark_count FROM tags WHERE name = $1", f.tag("new")); n != 1 {
-			t.Errorf("bookmark_count of the new tag = %d, want 1", n)
+		if n := f.count(t, "SELECT count(*) FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id WHERE t.name = $1", f.tag("new")); n != 1 {
+			t.Errorf("bookmark_tags links of the new tag = %d, want 1", n)
 		}
 	})
 
@@ -499,8 +499,8 @@ func TestCreateBookmarkConcurrent(t *testing.T) {
 		if got := f.count(t, "SELECT count(*) FROM bookmarks WHERE user_id = $1", user); got != 1 {
 			t.Errorf("bookmarks = %d, want 1", got)
 		}
-		if got := f.count(t, "SELECT bookmark_count FROM tags WHERE name = $1", f.tag("t")); got != 1 {
-			t.Errorf("bookmark_count = %d, want 1", got)
+		if got := f.count(t, "SELECT count(*) FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id WHERE t.name = $1", f.tag("t")); got != 1 {
+			t.Errorf("bookmark_tags links = %d, want 1", got)
 		}
 	})
 

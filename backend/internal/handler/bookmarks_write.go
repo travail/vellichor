@@ -281,19 +281,7 @@ func (h *Handler) DeleteBookmark(ctx context.Context, params api.DeleteBookmarkP
 		return nil, err
 	}
 
-	// Deleting the bookmark cascades to bookmark_tags but not to
-	// tags.bookmark_count, so the counts are decremented here. The tags come
-	// ordered by name, the order every other request locks tag rows in.
-	tags, err := q.GetTagsByBookmarkID(ctx, row.BookmarkID)
-	if err != nil {
-		return nil, err
-	}
-	for _, tag := range tags {
-		if err := q.DecrementTagBookmarkCount(ctx, tag.ID); err != nil {
-			return nil, err
-		}
-	}
-
+	// Deleting the bookmark cascades to bookmark_tags.
 	if err := q.DeleteBookmarkByIDAndUserID(ctx, db.DeleteBookmarkByIDAndUserIDParams{
 		ID:     row.BookmarkID,
 		UserID: userID,
@@ -310,8 +298,7 @@ func (h *Handler) DeleteBookmark(ctx context.Context, params api.DeleteBookmarkP
 // replaceBookmarkTags makes the tags of the bookmark equal to wantNames, which
 // normalizeTagNames has already trimmed, deduplicated and sorted. Only the
 // difference is written: tags that stay are not touched, removed tags lose
-// their link and one from bookmark_count, and added tags are created when
-// missing, linked and counted.
+// their link, and added tags are created when missing and linked.
 //
 // Removed and added tags are handled in one pass over the union of both, in
 // tag name order. Handling all removals before all additions would let two
@@ -348,9 +335,6 @@ func replaceBookmarkTags(ctx context.Context, q *db.Queries, bookmarkID uuid.UUI
 		switch {
 		case linked && !wanted:
 			if err := q.DeleteBookmarkTag(ctx, db.DeleteBookmarkTagParams{BookmarkID: bookmarkID, TagID: old.ID}); err != nil {
-				return err
-			}
-			if err := q.DecrementTagBookmarkCount(ctx, old.ID); err != nil {
 				return err
 			}
 		case !linked && wanted:
