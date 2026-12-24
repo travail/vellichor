@@ -3,7 +3,8 @@ package handler
 import (
 	"context"
 	"errors"
-	"log"
+	"fmt"
+	"math"
 	"net/url"
 	"sort"
 	"strings"
@@ -11,49 +12,54 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/travail/vellichor/backend/internal/api"
-	"github.com/travail/vellichor/backend/internal/auth"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
-	"github.com/travail/vellichor/backend/internal/pagemeta"
 )
 
 // maxTagNameLength is the length limit of tags.name (VARCHAR(100)), counted
 // in runes.
 const maxTagNameLength = 100
 
-// bookmarksUserPageKey is the unique constraint on bookmarks(user_id, page_id)
-// added by migration 00007. Its violation means the user has already
-// bookmarked the page.
-const bookmarksUserPageKey = "bookmarks_user_id_page_id_key"
+// maxNoteLength is the length limit of bookmarks.note, counted in runes. The
+// spec's maxLength and the column's CHECK constraint use the same limit; the
+// generated request validation answers 400 before a handler runs.
+const maxNoteLength = 2000
 
-// CreateBookmark registers the URL for the authenticated user. The page and
-// tags are fetched by URL / name and created when missing; everything is
-// written in one transaction. Registering a URL the user has already
-// bookmarked responds 409. The 401 response for an unauthenticated request is
-// produced by the security layer before this handler runs.
-func (h *Handler) CreateBookmark(ctx context.Context, req *api.BookmarkInput) (api.CreateBookmarkRes, error) {
-	userID, ok := auth.UserIDFromContext(ctx)
-	if !ok {
-		return nil, errors.New("handler: authenticated user ID missing from context")
-	}
+// bookmarkRow is the common shape of the joined bookmark + page rows returned
+// by the list and detail queries.
+type bookmarkRow struct {
+	bookmarkID uuid.UUID
+	rate       pgtype.Int2
+	note       pgtype.Text
+	isPublic   bool
+	createdAt  pgtype.Timestamptz
+	updatedAt  pgtype.Timestamptz
+	page       db.Page
+}
 
-	if (req.URL.Scheme != "http" && req.URL.Scheme != "https") || req.URL.Host == "" {
-		return &api.CreateBookmarkBadRequest{Message: "url must be an absolute http or https URL"}, nil
-	}
+// parsedBookmarkInput holds the normalized fields shared by CreateBookmark and
+// UpdateBookmark.
+type parsedBookmarkInput struct {
+	tagNames []string
+	note     pgtype.Text
+	rate     pgtype.Int2
+}
+
+// parseBookmarkInput validates and normalizes the tags, note and rate fields
+// of a bookmark write request.
+func parseBookmarkInput(req *api.BookmarkInput) (parsedBookmarkInput, error) {
 	// ogen leaves Tags nil when the request omits it (see backend/ogen.yml),
 	// which normalizeTagNames treats as an empty list.
 	tagNames, err := normalizeTagNames(req.Tags)
 	if err != nil {
-		return &api.CreateBookmarkBadRequest{Message: err.Error()}, nil
+		return parsedBookmarkInput{}, err
 	}
 
 	note, err := normalizeNote(req.Note)
 	if err != nil {
-		return &api.CreateBookmarkBadRequest{Message: err.Error()}, nil
+		return parsedBookmarkInput{}, err
 	}
 
 	var rate pgtype.Int2
@@ -61,139 +67,145 @@ func (h *Handler) CreateBookmark(ctx context.Context, req *api.BookmarkInput) (a
 		rate = pgtype.Int2{Int16: int16(req.Rate.Value), Valid: true}
 	}
 
-	// The fetch can take seconds, so it runs before the transaction opens and no
-	// connection or lock is held meanwhile.
-	meta, err := h.fetchPageMeta(ctx, req.URL)
+	return parsedBookmarkInput{
+		tagNames: tagNames,
+		note:     note,
+		rate:     rate,
+	}, nil
+}
+
+// addBookmarkTag creates the tag when missing, links it to the bookmark, and
+// increments its bookmark count.
+func addBookmarkTag(ctx context.Context, q *db.Queries, bookmarkID uuid.UUID, name string) error {
+	tag, err := q.GetOrCreateTag(ctx, db.GetOrCreateTagParams{ID: uuid.New(), Name: name})
+	if err != nil {
+		return err
+	}
+	if err := q.CreateBookmarkTag(ctx, db.CreateBookmarkTagParams{BookmarkID: bookmarkID, TagID: tag.ID}); err != nil {
+		return err
+	}
+	return q.IncrementTagBookmarkCount(ctx, tag.ID)
+}
+
+// resolvePagination resolves the 1-based page and limit parameters into a
+// query limit and offset. ok is false when offset would overflow int32, in
+// which case the caller should return an empty page. Compare by dividing so
+// that a huge page cannot overflow int64 before the check.
+func resolvePagination(pageParam, limitParam api.OptInt) (limit, offset int32, ok bool) {
+	// The spec defaults and bounds (page >= 1, 1 <= limit <= 100) are enforced
+	// by the generated request validation.
+	page := int64(pageParam.Or(1))
+	l := int64(limitParam.Or(20))
+	if page-1 > math.MaxInt32/l {
+		return 0, 0, false
+	}
+	return int32(l), int32((page - 1) * l), true
+}
+
+// buildBookmarkList wraps rows in a BookmarkList, loading tags for all rows in
+// a single query.
+func (h *Handler) buildBookmarkList(ctx context.Context, total int64, rows []db.ListBookmarksWithPageByUserIDRow) (*api.BookmarkList, error) {
+	res := &api.BookmarkList{Items: []api.Bookmark{}, Total: int(total)}
+	if len(rows) == 0 {
+		return res, nil
+	}
+
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.BookmarkID)
+	}
+	tagsByBookmark, err := h.tagsByBookmarkIDs(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
 
-	tx, err := h.pool.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	// After a successful Commit, Rollback is a no-op that returns ErrTxClosed.
-	defer func() { _ = tx.Rollback(ctx) }()
-	q := db.New(h.pool).WithTx(tx)
-
-	page, err := q.GetOrCreatePage(ctx, db.GetOrCreatePageParams{
-		ID:  uuid.New(),
-		Url: req.URL.String(),
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	bookmark, err := q.CreateBookmark(ctx, db.CreateBookmarkParams{
-		ID:       uuid.New(),
-		UserID:   userID,
-		PageID:   page.ID,
-		Rate:     rate,
-		Note:     note,
-		IsPublic: req.IsPublic.Or(false),
-	})
-	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation && pgErr.ConstraintName == bookmarksUserPageKey {
-			return &api.CreateBookmarkConflict{Message: "url already bookmarked"}, nil
-		}
-		return nil, err
-	}
-
-	// Store the fetched metadata only once the bookmark is created, so a 409
-	// leaves the page untouched. Only columns that are still empty are filled.
-	if meta != (pagemeta.Meta{}) {
-		page, err = q.UpdatePageMetaIfEmpty(ctx, db.UpdatePageMetaIfEmptyParams{
-			ID:          page.ID,
-			Title:       textOrNull(meta.Title),
-			Description: textOrNull(meta.Description),
-			FaviconUrl:  textOrNull(meta.FaviconURL),
-		})
+	for _, r := range rows {
+		item, err := rowToAPI(r, tagsByBookmark[r.BookmarkID])
 		if err != nil {
 			return nil, err
 		}
+		res.Items = append(res.Items, item)
 	}
-
-	// tagNames is sorted, so every request takes the tag row locks in the same
-	// order and concurrent requests cannot deadlock.
-	for _, name := range tagNames {
-		tag, err := q.GetOrCreateTag(ctx, db.GetOrCreateTagParams{ID: uuid.New(), Name: name})
-		if err != nil {
-			return nil, err
-		}
-		if err := q.CreateBookmarkTag(ctx, db.CreateBookmarkTagParams{BookmarkID: bookmark.ID, TagID: tag.ID}); err != nil {
-			return nil, err
-		}
-		if err := q.IncrementTagBookmarkCount(ctx, tag.ID); err != nil {
-			return nil, err
-		}
-	}
-
-	// Read the tags back so their order matches GetTagsByBookmarkID, which
-	// later APIs use.
-	tags, err := q.GetTagsByBookmarkID(ctx, bookmark.ID)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-
-	items := make([]api.Tag, 0, len(tags))
-	for _, tag := range tags {
-		items = append(items, api.Tag{
-			ID:        tag.ID,
-			Name:      tag.Name,
-			CreatedAt: tag.CreatedAt.Time,
-			UpdatedAt: tag.UpdatedAt.Time,
-		})
-	}
-
-	res := &api.Bookmark{
-		ID:        bookmark.ID,
-		Page:      pageToAPI(page, req.URL),
-		Tags:      items,
-		IsPublic:  bookmark.IsPublic,
-		CreatedAt: bookmark.CreatedAt.Time,
-		UpdatedAt: bookmark.UpdatedAt.Time,
-	}
-	if bookmark.Rate.Valid {
-		res.Rate = api.NewOptNilInt(int(bookmark.Rate.Int16))
-	} else {
-		res.Rate.SetToNull()
-	}
-	res.Note = optNilString(bookmark.Note)
 	return res, nil
 }
 
-// fetchPageMeta fetches the metadata of pageURL when a fetcher is configured
-// and the page has none stored yet: the page is new, or its title,
-// description and favicon_url are all NULL. A failed fetch is logged and
-// yields empty metadata, because registering the bookmark must not depend on
-// the page being reachable. Only a database error is returned.
-func (h *Handler) fetchPageMeta(ctx context.Context, pageURL url.URL) (pagemeta.Meta, error) {
-	if h.meta == nil {
-		return pagemeta.Meta{}, nil
-	}
-	page, err := h.queries.GetPageByURL(ctx, pageURL.String())
-	switch {
-	case err == nil:
-		if page.Title.Valid || page.Description.Valid || page.FaviconUrl.Valid {
-			return pagemeta.Meta{}, nil
-		}
-	case errors.Is(err, pgx.ErrNoRows):
-	default:
-		return pagemeta.Meta{}, err
-	}
-
-	meta, err := h.meta.Fetch(ctx, &pageURL)
+// tagsByBookmarkIDs loads the tags of all given bookmarks in one query and
+// groups them by bookmark, each group ordered by tag name.
+func (h *Handler) tagsByBookmarkIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]api.Tag, error) {
+	rows, err := h.queries.GetTagsByBookmarkIDs(ctx, ids)
 	if err != nil {
-		// Log the host only: the query string of the URL may hold a secret.
-		log.Printf("handler: fetch page metadata for %s: %v", pageURL.Hostname(), err)
-		return pagemeta.Meta{}, nil
+		return nil, err
 	}
-	return meta, nil
+	out := make(map[uuid.UUID][]api.Tag, len(ids))
+	for _, r := range rows {
+		out[r.BookmarkID] = append(out[r.BookmarkID], tagToAPI(db.Tag{
+			ID:        r.ID,
+			Name:      r.Name,
+			CreatedAt: r.CreatedAt,
+			UpdatedAt: r.UpdatedAt,
+		}))
+	}
+	return out, nil
+}
+
+func tagToAPI(tag db.Tag) api.Tag {
+	return api.Tag{
+		ID:        tag.ID,
+		Name:      tag.Name,
+		CreatedAt: tag.CreatedAt.Time,
+		UpdatedAt: tag.UpdatedAt.Time,
+	}
+}
+
+func tagsToAPI(tags []db.Tag) []api.Tag {
+	items := make([]api.Tag, 0, len(tags))
+	for _, tag := range tags {
+		items = append(items, tagToAPI(tag))
+	}
+	return items
+}
+
+func rowToAPI(r db.ListBookmarksWithPageByUserIDRow, tags []api.Tag) (api.Bookmark, error) {
+	return bookmarkToAPI(bookmarkRow{
+		bookmarkID: r.BookmarkID,
+		rate:       r.Rate,
+		note:       r.Note,
+		isPublic:   r.IsPublic,
+		createdAt:  r.BookmarkCreatedAt,
+		updatedAt:  r.BookmarkUpdatedAt,
+		page: db.Page{
+			ID:          r.PageID,
+			Url:         r.PageUrl,
+			Title:       r.PageTitle,
+			Description: r.PageDescription,
+			FaviconUrl:  r.PageFaviconUrl,
+		},
+	}, tags)
+}
+
+func bookmarkToAPI(r bookmarkRow, tags []api.Tag) (api.Bookmark, error) {
+	pageURL, err := url.Parse(r.page.Url)
+	if err != nil {
+		return api.Bookmark{}, fmt.Errorf("handler: stored page URL %q is invalid: %w", r.page.Url, err)
+	}
+	if tags == nil {
+		tags = []api.Tag{}
+	}
+	res := api.Bookmark{
+		ID:        r.bookmarkID,
+		Page:      pageToAPI(r.page, *pageURL),
+		Tags:      tags,
+		IsPublic:  r.isPublic,
+		CreatedAt: r.createdAt.Time,
+		UpdatedAt: r.updatedAt.Time,
+	}
+	if r.rate.Valid {
+		res.Rate = api.NewOptNilInt(int(r.rate.Int16))
+	} else {
+		res.Rate.SetToNull()
+	}
+	res.Note = optNilString(r.note)
+	return res, nil
 }
 
 // textOrNull maps the empty string to NULL, the way pages stores "not found".
@@ -225,11 +237,6 @@ func optNilString(t pgtype.Text) api.OptNilString {
 	}
 	return api.NewOptNilString(t.String)
 }
-
-// maxNoteLength is the length limit of bookmarks.note, counted in runes. The
-// spec's maxLength and the column's CHECK constraint use the same limit; the
-// generated request validation answers 400 before a handler runs.
-const maxNoteLength = 2000
 
 // normalizeNote converts the note of a request to the value stored in
 // bookmarks.note. Surrounding whitespace is removed first; a note that is
