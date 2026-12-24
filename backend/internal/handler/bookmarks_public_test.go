@@ -94,8 +94,20 @@ func TestListUserBookmarks(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ListUserBookmarks: %v", err)
 		}
-		if _, ok := res.(*api.Error); !ok {
-			t.Errorf("result = %#v, want *api.Error", res)
+		if _, ok := res.(*api.ListUserBookmarksNotFound); !ok {
+			t.Errorf("result = %#v, want *api.ListUserBookmarksNotFound", res)
+		}
+	})
+
+	t.Run("NUL or invalid UTF-8 in username responds 400", func(t *testing.T) {
+		for _, username := range []string{"user\x00", "\xff"} {
+			res, err := h.ListUserBookmarks(context.Background(), api.ListUserBookmarksParams{Username: username})
+			if err != nil {
+				t.Fatalf("ListUserBookmarks(%q): %v", username, err)
+			}
+			if _, ok := res.(*api.ListUserBookmarksBadRequest); !ok {
+				t.Errorf("ListUserBookmarks(%q) = %#v, want *api.ListUserBookmarksBadRequest", username, res)
+			}
 		}
 	})
 

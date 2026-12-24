@@ -352,8 +352,6 @@ func (s *Error) SetMessage(val string) {
 func (*Error) authGoogleCallbackRes() {}
 func (*Error) exportBookmarksRes()    {}
 func (*Error) getMeRes()              {}
-func (*Error) listTagsRes()           {}
-func (*Error) listUserBookmarksRes()  {}
 func (*Error) signInRes()             {}
 func (*Error) verifyEmailRes()        {}
 
@@ -440,6 +438,22 @@ func (*ListBookmarksBadRequest) listBookmarksRes() {}
 type ListBookmarksUnauthorized Error
 
 func (*ListBookmarksUnauthorized) listBookmarksRes() {}
+
+type ListTagsBadRequest Error
+
+func (*ListTagsBadRequest) listTagsRes() {}
+
+type ListTagsUnauthorized Error
+
+func (*ListTagsUnauthorized) listTagsRes() {}
+
+type ListUserBookmarksBadRequest Error
+
+func (*ListUserBookmarksBadRequest) listUserBookmarksRes() {}
+
+type ListUserBookmarksNotFound Error
+
+func (*ListUserBookmarksNotFound) listUserBookmarksRes() {}
 
 // NewOptBool returns new OptBool with value set to v.
 func NewOptBool(v bool) OptBool {

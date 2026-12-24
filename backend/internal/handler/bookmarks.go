@@ -27,6 +27,14 @@ const maxTagNameLength = 100
 // generated request validation answers 400 before a handler runs.
 const maxNoteLength = 2000
 
+// maxURLLength is the byte length limit of pages.url. PostgreSQL's B-tree
+// index on pages(url) rejects entries exceeding ~2704 bytes, and ogen ignores
+// maxLength on format: uri fields, so the handler enforces this limit.
+const maxURLLength = 2048
+
+// maxTagsPerBookmark is the maximum number of tags allowed on a bookmark.
+const maxTagsPerBookmark = 50
+
 // bookmarkRow is the common shape of the joined bookmark + page rows returned
 // by the list and detail queries.
 type bookmarkRow struct {
@@ -50,6 +58,10 @@ type parsedBookmarkInput struct {
 // parseBookmarkInput validates and normalizes the tags, note and rate fields
 // of a bookmark write request.
 func parseBookmarkInput(req *api.BookmarkInput) (parsedBookmarkInput, error) {
+	if len(req.URL.String()) > maxURLLength {
+		return parsedBookmarkInput{}, fmt.Errorf("url must be at most %d bytes", maxURLLength)
+	}
+
 	// ogen leaves Tags nil when the request omits it (see backend/ogen.yml),
 	// which normalizeTagNames treats as an empty list.
 	tagNames, err := normalizeTagNames(req.Tags)
@@ -266,6 +278,9 @@ func normalizeNote(note api.OptNilString) (pgtype.Text, error) {
 // longer than maxTagNameLength runes, and names containing control characters
 // (Postgres rejects NUL in text, which would otherwise surface as a 500).
 func normalizeTagNames(names []string) ([]string, error) {
+	if len(names) > maxTagsPerBookmark {
+		return nil, fmt.Errorf("at most %d tags are allowed", maxTagsPerBookmark)
+	}
 	seen := make(map[string]struct{}, len(names))
 	out := make([]string, 0, len(names))
 	for _, name := range names {

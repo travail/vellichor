@@ -3,6 +3,8 @@ package handler
 import (
 	"context"
 	"errors"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -18,10 +20,14 @@ import (
 // private ones. An unknown username responds 404, as the spec requires; a known
 // user without public bookmarks gets an empty list.
 func (h *Handler) ListUserBookmarks(ctx context.Context, params api.ListUserBookmarksParams) (api.ListUserBookmarksRes, error) {
+	if !utf8.ValidString(params.Username) || strings.ContainsRune(params.Username, 0) {
+		return &api.ListUserBookmarksBadRequest{Message: "username must be valid UTF-8 without NUL characters"}, nil
+	}
+
 	user, err := h.queries.GetUserByName(ctx, params.Username)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return &api.Error{Message: "user not found"}, nil
+			return &api.ListUserBookmarksNotFound{Message: "user not found"}, nil
 		}
 		return nil, err
 	}

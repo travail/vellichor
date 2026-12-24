@@ -148,11 +148,12 @@ func (h *Handler) resolveGoogleUser(ctx context.Context, p googleauth.Profile) (
 		return db.User{}, 0, err
 	}
 
-	if !p.EmailVerified || p.Email == "" {
+	email := normalizeEmail(p.Email)
+	if !p.EmailVerified || email == "" {
 		return db.User{}, googleRejected, nil
 	}
 
-	existing, found, err := h.findUserByEmail(ctx, p.Email)
+	existing, found, err := h.findUserByEmail(ctx, email)
 	if err != nil {
 		return db.User{}, 0, err
 	}
@@ -187,7 +188,7 @@ func (h *Handler) resolveGoogleUser(ctx context.Context, p googleauth.Profile) (
 	created, err := h.queries.CreateUser(ctx, db.CreateUserParams{
 		ID:        uuid.New(),
 		Name:      name,
-		Email:     p.Email,
+		Email:     email,
 		GoogleSub: pgtype.Text{String: p.Sub, Valid: true},
 	})
 	if err != nil {

@@ -59,7 +59,10 @@ func (h *Handler) SignIn(ctx context.Context, req *api.SignInInput) (api.SignInR
 // SignIn resolves an email to a user, so the matching strategy can be changed
 // in one spot (for example if issue #5 introduces a blind index).
 func (h *Handler) findUserByEmail(ctx context.Context, email string) (db.User, bool, error) {
-	user, err := h.queries.GetUserByEmail(ctx, email)
+	if !isCleanEmail(email) {
+		return db.User{}, false, nil
+	}
+	user, err := h.queries.GetUserByEmail(ctx, normalizeEmail(email))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return db.User{}, false, nil
 	}

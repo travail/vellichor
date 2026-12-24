@@ -521,3 +521,55 @@ func TestUpdateBookmarkConcurrent(t *testing.T) {
 		f.requireCountsMatchLinks(t, f.tag("a"), f.tag("b"), f.tag("c"))
 	})
 }
+
+func TestBookmarkInputValidation(t *testing.T) {
+	h := newTestHandler(t)
+
+	t.Run("rejects URL exceeding maxURLLength bytes", func(t *testing.T) {
+		f := newBookmarksFixture(t, h)
+		user := f.newUser(t)
+
+		prefix := "https://example.com/" + f.prefix + "/"
+		longASCII := prefix + strings.Repeat("a", maxURLLength-len(prefix)+1)
+		res := createAs(t, h, user, bookmarkInput(t, longASCII))
+		if _, ok := res.(*api.CreateBookmarkBadRequest); !ok {
+			t.Errorf("long ASCII URL = %#v, want *api.CreateBookmarkBadRequest", res)
+		}
+
+		// Multibyte characters (< 2048 runes) exceeding 2048 bytes must also be rejected.
+		longMultibyte := prefix + strings.Repeat("あ", 700)
+		res = createAs(t, h, user, bookmarkInput(t, longMultibyte))
+		if _, ok := res.(*api.CreateBookmarkBadRequest); !ok {
+			t.Errorf("long multibyte URL = %#v, want *api.CreateBookmarkBadRequest", res)
+		}
+	})
+
+	t.Run("enforces maxTagsPerBookmark on CreateBookmark and UpdateBookmark", func(t *testing.T) {
+		f := newBookmarksFixture(t, h)
+		user := f.newUser(t)
+
+		atLimit := make([]string, maxTagsPerBookmark)
+		for i := range atLimit {
+			atLimit[i] = f.tag("t" + strconv.Itoa(i))
+		}
+		created := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, f.url("at-limit"), atLimit...)))
+
+		overLimit := append(slices.Clone(atLimit), f.tag("extra"))
+		if res := createAs(t, h, user, bookmarkInput(t, f.url("over-limit"), overLimit...)); !isCreateBadRequest(res) {
+			t.Errorf("create with %d tags = %#v, want *api.CreateBookmarkBadRequest", len(overLimit), res)
+		}
+		if res := updateAs(t, h, user, created.ID, bookmarkInput(t, f.url("at-limit"), overLimit...)); !isUpdateBadRequest(res) {
+			t.Errorf("update with %d tags = %#v, want *api.UpdateBookmarkBadRequest", len(overLimit), res)
+		}
+	})
+}
+
+func isCreateBadRequest(res api.CreateBookmarkRes) bool {
+	_, ok := res.(*api.CreateBookmarkBadRequest)
+	return ok
+}
+
+func isUpdateBadRequest(res api.UpdateBookmarkRes) bool {
+	_, ok := res.(*api.UpdateBookmarkBadRequest)
+	return ok
+}
