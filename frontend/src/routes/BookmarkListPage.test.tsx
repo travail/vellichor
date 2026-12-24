@@ -155,6 +155,17 @@ describe('BookmarkListPage', () => {
     expect(screen.getByRole('link', { name: 'Next' })).toHaveAttribute('href', '/?q=a+b&tag=go&rate=3&page=3')
   })
 
+  it('keeps a tag from the URL at the top of the select when it is absent from listTags', async () => {
+    stubSameList({ items: [item(1)], total: 1 }, ['go', 'web'])
+
+    renderAt('/?tag=rust')
+
+    expect(await screen.findByRole('option', { name: 'go' })).toBeInTheDocument()
+    const select = screen.getByRole('combobox', { name: 'Tag' }) as HTMLSelectElement
+    expect(select).toHaveValue('rust')
+    expect(Array.from(select.options, (option) => option.value)).toEqual(['', 'rust', 'go', 'web'])
+  })
+
   it('applies the typed text after a pause, and from the first page', async () => {
     const fetch = stubSameList({ items: [item(1)], total: 21 })
     const router = renderAt('/?page=2')
