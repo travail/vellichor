@@ -286,6 +286,7 @@ describe('opening the verification link', () => {
     const router = renderAt('/signup/verify/tok')
 
     expect(await screen.findByLabelText('Name')).toBeInTheDocument()
+    await waitFor(() => expect(getToken()).toBeNull())
     expect(router.state.location.pathname).toBe('/signup/verify/tok')
   })
 })

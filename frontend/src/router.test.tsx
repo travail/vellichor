@@ -76,32 +76,36 @@ describe('routes', () => {
   })
 
   it('renders ErrorPage inside RootLayout with a link back to bookmarks when a child route throws', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    function Boom(): never {
-      throw new Error('boom')
-    }
-    const root = routes[0] as NonIndexRouteObject
-    const errorBoundary = root.children![0] as NonIndexRouteObject
-    const customRoutes: RouteObject[] = [
-      {
-        ...root,
-        children: [
-          {
-            ...errorBoundary,
-            children: [...(errorBoundary.children ?? []), { path: 'boom', element: <Boom /> }],
-          },
-        ],
-      },
-    ]
-    const router = createMemoryRouter(customRoutes, { initialEntries: ['/boom'] })
-    render(
-      <AuthProvider>
-        <RouterProvider router={router} />
-      </AuthProvider>,
-    )
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      function Boom(): never {
+        throw new Error('boom')
+      }
+      const root = routes[0] as NonIndexRouteObject
+      const errorBoundary = root.children![0] as NonIndexRouteObject
+      const customRoutes: RouteObject[] = [
+        {
+          ...root,
+          children: [
+            {
+              ...errorBoundary,
+              children: [...(errorBoundary.children ?? []), { path: 'boom', element: <Boom /> }],
+            },
+          ],
+        },
+      ]
+      const router = createMemoryRouter(customRoutes, { initialEntries: ['/boom'] })
+      render(
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>,
+      )
 
-    expect(await screen.findByText('Something went wrong.')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'vellichor' })).toHaveAttribute('href', '/')
-    expect(screen.getByRole('link', { name: 'Back to bookmarks' })).toHaveAttribute('href', '/')
+      expect(await screen.findByText('Something went wrong.')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'vellichor' })).toHaveAttribute('href', '/')
+      expect(screen.getByRole('link', { name: 'Back to bookmarks' })).toHaveAttribute('href', '/')
+    } finally {
+      errorSpy.mockRestore()
+    }
   })
 })
