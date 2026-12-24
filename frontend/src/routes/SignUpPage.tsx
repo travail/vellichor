@@ -14,7 +14,7 @@ export function SignUpPage() {
   const [error, setError] = useState<ApiError>()
   const [pending, setPending] = useState(false)
 
-  if (auth.status !== 'anonymous') return <Navigate to="/" replace />
+  if (auth.status === 'signed-in') return <Navigate to="/" replace />
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()

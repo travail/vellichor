@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react'
-import { createMemoryRouter, RouterProvider } from 'react-router'
+import { createMemoryRouter, RouterProvider, type NonIndexRouteObject, type RouteObject } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from './auth/AuthProvider'
 import { getToken, setToken } from './auth/tokenStore'
@@ -73,5 +73,35 @@ describe('routes', () => {
     renderAt(path)
 
     expect(await heading(title)).toBeInTheDocument()
+  })
+
+  it('renders ErrorPage inside RootLayout with a link back to bookmarks when a child route throws', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    function Boom(): never {
+      throw new Error('boom')
+    }
+    const root = routes[0] as NonIndexRouteObject
+    const errorBoundary = root.children![0] as NonIndexRouteObject
+    const customRoutes: RouteObject[] = [
+      {
+        ...root,
+        children: [
+          {
+            ...errorBoundary,
+            children: [...(errorBoundary.children ?? []), { path: 'boom', element: <Boom /> }],
+          },
+        ],
+      },
+    ]
+    const router = createMemoryRouter(customRoutes, { initialEntries: ['/boom'] })
+    render(
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>,
+    )
+
+    expect(await screen.findByText('Something went wrong.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'vellichor' })).toHaveAttribute('href', '/')
+    expect(screen.getByRole('link', { name: 'Back to bookmarks' })).toHaveAttribute('href', '/')
   })
 })

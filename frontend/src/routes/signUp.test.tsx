@@ -83,6 +83,22 @@ describe('sign up with an email address', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
   })
+
+  it('stays on the sign-up page when a stored token is expired', async () => {
+    setToken('expired')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((path) => {
+        if (path === '/api/users/me') return Promise.resolve(new Response(null, { status: 401 }))
+        return Promise.resolve(new Response(null, { status: 404 }))
+      }),
+    )
+    const router = renderAt('/signup')
+
+    expect(await screen.findByRole('heading', { name: 'Sign up' })).toBeInTheDocument()
+    await waitFor(() => expect(getToken()).toBeNull())
+    expect(router.state.location.pathname).toBe('/signup')
+  })
 })
 
 describe('sign up with Google', () => {
@@ -255,5 +271,21 @@ describe('opening the verification link', () => {
     fireEvent.click(retry)
 
     expect(await screen.findByLabelText('Name')).toBeInTheDocument()
+  })
+
+  it('stays on the verification page when a stored token is expired', async () => {
+    setToken('expired')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((path) => {
+        if (path === '/api/users/me') return Promise.resolve(new Response(null, { status: 401 }))
+        if (path === '/api/signup/verify/tok') return Promise.resolve(Response.json({ email: 'new@example.com' }))
+        return Promise.resolve(new Response(null, { status: 404 }))
+      }),
+    )
+    const router = renderAt('/signup/verify/tok')
+
+    expect(await screen.findByLabelText('Name')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/signup/verify/tok')
   })
 })

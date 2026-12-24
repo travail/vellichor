@@ -20,7 +20,7 @@ export function SignInPage() {
   const [error, setError] = useState<ApiError>()
   const [pending, setPending] = useState(false)
 
-  if (auth.status !== 'anonymous') return <Navigate to={from} replace />
+  if (auth.status === 'signed-in') return <Navigate to={from} replace />
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()

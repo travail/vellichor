@@ -1,7 +1,13 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
+import { AuthContext, type AuthState } from '../auth/auth-context'
 import { NewBookmarkPage } from './NewBookmarkPage'
+
+const signedInAuth: AuthState = {
+  status: 'signed-in',
+  user: { id: 'u1', name: 'tester', createdAt: '2026-01-02T03:04:05Z', updatedAt: '2026-01-02T03:04:05Z' },
+}
 
 function renderPage(response?: Response) {
   const fetch = vi.fn().mockResolvedValue(response)
@@ -14,7 +20,11 @@ function renderPage(response?: Response) {
     ],
     { initialEntries: ['/bookmarks/new'] },
   )
-  render(<RouterProvider router={router} />)
+  render(
+    <AuthContext.Provider value={{ auth: signedInAuth, signIn: vi.fn(), signOut: vi.fn(), retry: vi.fn() }}>
+      <RouterProvider router={router} />
+    </AuthContext.Provider>,
+  )
   return { fetch, router }
 }
 
@@ -64,6 +74,22 @@ describe('NewBookmarkPage', () => {
       note: null,
       isPublic: false,
     })
+  })
+
+  it('shows the public page hint only while Public is checked', () => {
+    renderPage()
+    const url = `${window.location.origin}/@tester`
+
+    expect(screen.queryByRole('link', { name: url })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByLabelText('Public'))
+
+    expect(screen.getByRole('link', { name: url })).toHaveAttribute('href', '/@tester')
+    expect(screen.getByRole('link', { name: url })).toHaveAttribute('target', '_blank')
+
+    fireEvent.click(screen.getByLabelText('Public'))
+
+    expect(screen.queryByRole('link', { name: url })).not.toBeInTheDocument()
   })
 
   it('does not pull a user who has left the form back to the list', async () => {

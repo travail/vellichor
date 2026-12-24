@@ -4,6 +4,7 @@ import { createBookmark, type BookmarkInput } from '../api/bookmarks'
 import { ApiError } from '../api/client'
 import { useIsMounted } from '../auth/useIsMounted'
 import { BookmarkFields, inputClass } from '../components/BookmarkFields'
+import { PublicHint } from '../components/PublicHint'
 import { readBookmarkFields, toFormError, validateBookmarkFields } from '../components/bookmarkForm'
 import { ErrorNotice } from '../components/ErrorNotice'
 
@@ -28,6 +29,7 @@ function validate(input: BookmarkInput): string | undefined {
 
 export function NewBookmarkPage() {
   const navigate = useNavigate()
+  const [isPublic, setPublic] = useState(false)
   const [error, setError] = useState<ApiError>()
   const [submitting, setSubmitting] = useState(false)
   const isMounted = useIsMounted()
@@ -62,7 +64,7 @@ export function NewBookmarkPage() {
           URL
           <input type="url" name="url" required autoFocus placeholder="https://example.com/" className={inputClass} />
         </label>
-        <BookmarkFields />
+        <BookmarkFields onPublicChange={setPublic} publicHint={isPublic && <PublicHint />} />
         <div className="flex items-center gap-4">
           <button
             type="submit"
