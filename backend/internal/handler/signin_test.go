@@ -139,6 +139,26 @@ func TestSignIn(t *testing.T) {
 		res, err := h.SignIn(ctx, &api.SignInInput{Email: email, Password: "whatever"})
 		wantSignInFailure(t, res, err)
 	})
+
+	t.Run("email matching is case-insensitive", func(t *testing.T) {
+		base := uniqueEmail()
+		lower := "alice." + base
+		upper := "ALICE." + base
+		user := seedPasswordUser(t, h, lower, "correct-password")
+
+		res, err := h.SignIn(ctx, &api.SignInInput{Email: "  " + upper + " ", Password: "correct-password"})
+		if err != nil {
+			t.Fatalf("SignIn: %v", err)
+		}
+		token, ok := res.(*api.AuthToken)
+		if !ok {
+			t.Fatalf("SignIn result = %#v, want *api.AuthToken", res)
+		}
+		gotID, err := h.tokens.Parse(token.Token)
+		if err != nil || gotID != user.ID {
+			t.Fatalf("token user = %v (err %v), want %s", gotID, err, user.ID)
+		}
+	})
 }
 
 // The tests below use a fake querier and do not need TEST_DATABASE_URL.
@@ -165,6 +185,20 @@ func TestSignInLookupErrors(t *testing.T) {
 		}
 		if res != nil {
 			t.Fatalf("response = %v, want nil", res)
+		}
+	})
+	t.Run("NUL or invalid UTF-8 email returns 401 without querying DB", func(t *testing.T) {
+		called := false
+		h := newFakeHandler(t, func(context.Context, string) (db.User, error) {
+			called = true
+			return db.User{}, pgx.ErrNoRows
+		})
+		for _, email := range []string{"a@example.com\x00", "a@example.com\xff"} {
+			res, err := h.SignIn(ctx, &api.SignInInput{Email: email, Password: "pw"})
+			wantSignInFailure(t, res, err)
+		}
+		if called {
+			t.Errorf("GetUserByEmail was called for invalid email input")
 		}
 	})
 }

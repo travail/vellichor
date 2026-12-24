@@ -309,4 +309,19 @@ func TestListTagsHTTP(t *testing.T) {
 			t.Errorf("total = %v, want 0 (body: %s)", decoded.Total, body)
 		}
 	})
+
+	t.Run("rejects NUL and invalid UTF-8 in q with 400", func(t *testing.T) {
+		f := newTagsFixture(t, h)
+		ctx := tagsAuthedContext(t, h, f.newUser(t))
+
+		for _, q := range []string{"tag\x00", "\xff"} {
+			res, err := h.ListTags(ctx, api.ListTagsParams{Q: api.NewOptString(q)})
+			if err != nil {
+				t.Fatalf("ListTags(%q): %v", q, err)
+			}
+			if _, ok := res.(*api.ListTagsBadRequest); !ok {
+				t.Errorf("ListTags(%q) = %#v, want *api.ListTagsBadRequest", q, res)
+			}
+		}
+	})
 }

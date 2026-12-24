@@ -97,6 +97,25 @@ func (s *BookmarkInput) Validate() error {
 
 	var failures []validate.FieldError
 	if err := func() error {
+		if s.Tags == nil {
+			return nil // optional
+		}
+		if err := (validate.Array{
+			MinLength:    0,
+			MinLengthSet: false,
+			MaxLength:    50,
+			MaxLengthSet: true,
+		}).ValidateLength(len(s.Tags)); err != nil {
+			return errors.Wrap(err, "array")
+		}
+		return nil
+	}(); err != nil {
+		failures = append(failures, validate.FieldError{
+			Name:  "tags",
+			Error: err,
+		})
+	}
+	if err := func() error {
 		if value, ok := s.Rate.Get(); ok {
 			if err := func() error {
 				if err := (validate.Int{
@@ -266,8 +285,8 @@ func (s *SignUpInput) Validate() error {
 		if err := (validate.String{
 			MinLength:     0,
 			MinLengthSet:  false,
-			MaxLength:     0,
-			MaxLengthSet:  false,
+			MaxLength:     255,
+			MaxLengthSet:  true,
 			Email:         true,
 			Hostname:      false,
 			Regex:         nil,

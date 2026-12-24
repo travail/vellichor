@@ -484,6 +484,45 @@ func assertConcurrentCallbacksAgree(t *testing.T, h *Handler) {
 	}
 }
 
+func TestGoogleEmailNormalizationAndBlank(t *testing.T) {
+	h := newTestHandler(t)
+	ctx := context.Background()
+
+	t.Run("links case-insensitively to an existing password user", func(t *testing.T) {
+		base := uniqueEmail()
+		lower := "alice." + base
+		existing := seedPasswordUser(t, h, lower, "correct-password")
+
+		user, outcome, err := h.resolveGoogleUser(ctx, googleauth.Profile{
+			Sub:           "sub-" + uuid.NewString(),
+			Email:         "  ALICE." + strings.ToUpper(base) + " ",
+			EmailVerified: true,
+			Name:          "Alice",
+		})
+		if err != nil {
+			t.Fatalf("resolveGoogleUser: %v", err)
+		}
+		if outcome != googleResolved || user.ID != existing.ID {
+			t.Errorf("outcome = %v, user.ID = %s, want googleResolved and %s", outcome, user.ID, existing.ID)
+		}
+	})
+
+	t.Run("rejects whitespace-only email after trimming", func(t *testing.T) {
+		_, outcome, err := h.resolveGoogleUser(ctx, googleauth.Profile{
+			Sub:           "sub-" + uuid.NewString(),
+			Email:         "   ",
+			EmailVerified: true,
+			Name:          "Blank",
+		})
+		if err != nil {
+			t.Fatalf("resolveGoogleUser: %v", err)
+		}
+		if outcome != googleRejected {
+			t.Errorf("outcome = %v, want googleRejected", outcome)
+		}
+	})
+}
+
 func TestGoogleBaseName(t *testing.T) {
 	tests := []struct {
 		name string

@@ -467,3 +467,77 @@ func TestCompleteSignUp(t *testing.T) {
 		}
 	})
 }
+
+func TestSignUpEmailValidationAndNormalization(t *testing.T) {
+	h := newTestHandler(t)
+	ctx := context.Background()
+
+	t.Run("SignUp rejects overly long, NUL, and invalid UTF-8 emails with 400", func(t *testing.T) {
+		longEmail := strings.Repeat("a", maxEmailLength) + "@example.com"
+		for _, email := range []string{longEmail, "a@example.com\x00", "a@example.com\xff"} {
+			res, err := h.SignUp(ctx, &api.SignUpInput{Email: email})
+			if err != nil {
+				t.Fatalf("SignUp(%q): %v", email, err)
+			}
+			if _, ok := res.(*api.SignUpBadRequest); !ok {
+				t.Errorf("SignUp(%q) = %#v, want *api.SignUpBadRequest", email, res)
+			}
+		}
+	})
+
+	t.Run("CompleteSignUp rejects overly long or NUL emails in tokens with 400", func(t *testing.T) {
+		longEmail := strings.Repeat("a", maxEmailLength) + "@example.com"
+		for _, email := range []string{longEmail, "a@example.com\x00"} {
+			token := seedVerificationToken(t, h, email, time.Now().Add(time.Hour))
+			res, err := h.CompleteSignUp(ctx, &api.CompleteSignUpInput{
+				Token:    token,
+				Name:     uniqueName(),
+				Password: "correct horse battery staple",
+			})
+			if err != nil {
+				t.Fatalf("CompleteSignUp(%q): %v", email, err)
+			}
+			if _, ok := res.(*api.CompleteSignUpBadRequest); !ok {
+				t.Errorf("CompleteSignUp(%q) = %#v, want *api.CompleteSignUpBadRequest", email, res)
+			}
+		}
+	})
+
+	t.Run("SignUp, VerifyEmail, and CompleteSignUp normalize email to lowercase", func(t *testing.T) {
+		base := uniqueEmail()
+		upper := "Alice." + strings.ToUpper(base)
+		lower := "alice." + strings.ToLower(base)
+		cleanupUserByEmail(t, h, lower)
+
+		token := seedVerificationToken(t, h, upper, time.Now().Add(time.Hour))
+
+		verifyRes, err := h.VerifyEmail(ctx, api.VerifyEmailParams{Token: token})
+		if err != nil {
+			t.Fatalf("VerifyEmail: %v", err)
+		}
+		verified, ok := verifyRes.(*api.VerifyEmailResult)
+		if !ok || verified.Email != lower {
+			t.Fatalf("VerifyEmail = %#v, want email %q", verifyRes, lower)
+		}
+
+		completeRes, err := h.CompleteSignUp(ctx, &api.CompleteSignUpInput{
+			Token:    token,
+			Name:     uniqueName(),
+			Password: "correct horse battery staple",
+		})
+		if err != nil {
+			t.Fatalf("CompleteSignUp: %v", err)
+		}
+		if _, ok := completeRes.(*api.AuthToken); !ok {
+			t.Fatalf("CompleteSignUp = %#v, want *api.AuthToken", completeRes)
+		}
+
+		dupRes, err := h.SignUp(ctx, &api.SignUpInput{Email: upper})
+		if err != nil {
+			t.Fatalf("SignUp duplicate: %v", err)
+		}
+		if _, ok := dupRes.(*api.SignUpConflict); !ok {
+			t.Errorf("SignUp duplicate = %#v, want *api.SignUpConflict", dupRes)
+		}
+	})
+}

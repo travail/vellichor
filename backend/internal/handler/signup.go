@@ -24,13 +24,18 @@ const verificationTokenTTL = time.Hour
 // not send an email, delivering the verification link is out of scope for
 // this issue.
 func (h *Handler) SignUp(ctx context.Context, req *api.SignUpInput) (api.SignUpRes, error) {
-	if _, err := h.queries.GetUserByEmail(ctx, req.Email); err == nil {
+	email, err := validateAndNormalizeEmail(req.Email)
+	if err != nil {
+		return &api.SignUpBadRequest{Message: err.Error()}, nil
+	}
+
+	if _, err := h.queries.GetUserByEmail(ctx, email); err == nil {
 		return &api.SignUpConflict{Message: "email already in use"}, nil
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
 
-	token, err := h.emailCipher.Encrypt(req.Email)
+	token, err := h.emailCipher.Encrypt(email)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +68,7 @@ func (h *Handler) VerifyEmail(ctx context.Context, params api.VerifyEmailParams)
 	if err != nil {
 		return nil, err
 	}
-	return &api.VerifyEmailResult{Email: email}, nil
+	return &api.VerifyEmailResult{Email: normalizeEmail(email)}, nil
 }
 
 // CompleteSignUp verifies the signup token, creates the user record, and
@@ -85,9 +90,13 @@ func (h *Handler) CompleteSignUp(ctx context.Context, req *api.CompleteSignUpInp
 		return &api.CompleteSignUpBadRequest{Message: "invalid password: " + err.Error()}, nil
 	}
 
-	email, err := h.emailCipher.Decrypt(req.Token)
+	rawEmail, err := h.emailCipher.Decrypt(req.Token)
 	if err != nil {
 		return nil, err
+	}
+	email, err := validateAndNormalizeEmail(rawEmail)
+	if err != nil {
+		return &api.CompleteSignUpBadRequest{Message: err.Error()}, nil
 	}
 
 	if _, err := h.queries.GetUserByEmail(ctx, email); err == nil {

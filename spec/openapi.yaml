@@ -133,8 +133,10 @@ components:
         url:
           type: string
           format: uri
+          maxLength: 2048
         tags:
           type: array
+          maxItems: 50
           items:
             type: string
           default: []
@@ -200,6 +202,7 @@ components:
         email:
           type: string
           format: email
+          maxLength: 255
 
     VerifyEmailResult:
       type: object
@@ -463,6 +466,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TagList"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "401":
           description: Unauthorized
           content:
@@ -639,6 +648,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BookmarkList"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: User not found
           content:
