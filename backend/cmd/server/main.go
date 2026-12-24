@@ -31,6 +31,14 @@ import (
 // shutdown signal arrives before the server is closed forcibly.
 const shutdownTimeout = 10 * time.Second
 
+// HTTP server timeouts guard against slowloris and stuck connections.
+const (
+	readHeaderTimeout = 5 * time.Second
+	readTimeout       = 15 * time.Second
+	writeTimeout      = 30 * time.Second
+	idleTimeout       = 60 * time.Second
+)
+
 // jwtTTL is how long issued JWTs remain valid.
 const jwtTTL = 24 * time.Hour
 
@@ -87,11 +95,23 @@ func run() error {
 	return serve(ctx, cfg.ServerAddr, server)
 }
 
+// newHTTPServer builds the http.Server with explicit timeouts.
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
+	}
+}
+
 // serve runs an HTTP server on addr until ctx is done, at which point it
 // shuts the server down gracefully, giving in-flight requests up to
 // shutdownTimeout to finish.
 func serve(ctx context.Context, addr string, handler http.Handler) error {
-	httpServer := &http.Server{Addr: addr, Handler: handler}
+	httpServer := newHTTPServer(addr, handler)
 
 	serveErr := make(chan error, 1)
 	go func() {
