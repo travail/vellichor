@@ -155,7 +155,7 @@ export function VerifyEmailPage() {
   const { data, error, loading, reload } = useApiResource((signal) => verifySignUpToken(token, signal), [token])
 
   // Also where a completed sign-up goes: to the bookmark list.
-  if (auth.status !== 'anonymous') return <Navigate to="/" replace />
+  if (auth.status === 'signed-in') return <Navigate to="/" replace />
 
   return (
     <div className="mx-auto max-w-sm">

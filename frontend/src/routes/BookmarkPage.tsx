@@ -3,9 +3,9 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { deleteBookmark, getBookmark, updateBookmark, type Bookmark } from '../api/bookmarks'
 import { ApiError } from '../api/client'
 import { useApiResource } from '../api/useApiResource'
-import { useAuth } from '../auth/auth-context'
 import { useIsMounted } from '../auth/useIsMounted'
 import { BookmarkFields } from '../components/BookmarkFields'
+import { PublicHint } from '../components/PublicHint'
 import { readBookmarkFields, toFormError, validateBookmarkFields } from '../components/bookmarkForm'
 import { ErrorNotice } from '../components/ErrorNotice'
 
@@ -17,21 +17,6 @@ const dangerClass = 'rounded bg-red-700 px-4 py-2 text-sm text-white hover:bg-re
 function useListPath(): string {
   const state = useLocation().state as { listSearch?: string } | null
   return `/${state?.listSearch ?? ''}`
-}
-
-function PublicHint() {
-  const { auth } = useAuth()
-  if (auth.status !== 'signed-in') return null
-  const path = `/@${encodeURIComponent(auth.user.name)}`
-  return (
-    <p className="mt-1 text-sm text-gray-500">
-      Anyone can see your public bookmarks, without their memos, at{' '}
-      {/* Opens a new tab, so that following it does not discard unsaved input. */}
-      <a href={path} target="_blank" rel="noreferrer" className="break-all underline">
-        {window.location.origin + path}
-      </a>
-    </p>
-  )
 }
 
 function EditForm({ bookmark }: { bookmark: Bookmark }) {

@@ -19,21 +19,26 @@ export const routes: RouteObject[] = [
     errorElement: <ErrorPage />,
     children: [
       {
-        element: <RequireSession />,
+        errorElement: <ErrorPage />,
         children: [
-          { index: true, element: <BookmarkListPage /> },
-          { path: 'bookmarks/new', element: <NewBookmarkPage /> },
-          { path: 'bookmarks/:id', element: <BookmarkPage /> },
+          {
+            element: <RequireSession />,
+            children: [
+              { index: true, element: <BookmarkListPage /> },
+              { path: 'bookmarks/new', element: <NewBookmarkPage /> },
+              { path: 'bookmarks/:id', element: <BookmarkPage /> },
+            ],
+          },
+          { path: 'signin', element: <SignInPage /> },
+          { path: 'signup', element: <SignUpPage /> },
+          { path: 'signup/verify/:token', element: <VerifyEmailPage /> },
+          // GOOGLE_REDIRECT_URL points here.
+          { path: 'auth/google/callback', element: <GoogleCallbackPage /> },
+          // /@{username}
+          { path: ':handle', element: <UserBookmarksPage /> },
+          { path: '*', element: <NotFoundPage /> },
         ],
       },
-      { path: 'signin', element: <SignInPage /> },
-      { path: 'signup', element: <SignUpPage /> },
-      { path: 'signup/verify/:token', element: <VerifyEmailPage /> },
-      // GOOGLE_REDIRECT_URL points here.
-      { path: 'auth/google/callback', element: <GoogleCallbackPage /> },
-      // /@{username}
-      { path: ':handle', element: <UserBookmarksPage /> },
-      { path: '*', element: <NotFoundPage /> },
     ],
   },
 ]

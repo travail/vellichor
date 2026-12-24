@@ -77,6 +77,22 @@ describe('sign in with email', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
   })
+
+  it('stays on the sign-in page when a stored token is expired', async () => {
+    setToken('expired')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>((path) => {
+        if (path === '/api/users/me') return Promise.resolve(new Response(null, { status: 401 }))
+        return Promise.resolve(new Response(null, { status: 404 }))
+      }),
+    )
+    const router = renderAt('/signin')
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    await waitFor(() => expect(getToken()).toBeNull())
+    expect(router.state.location.pathname).toBe('/signin')
+  })
 })
 
 describe('sign out', () => {
