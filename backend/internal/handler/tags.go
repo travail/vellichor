@@ -28,14 +28,6 @@ func (h *Handler) ListTags(ctx context.Context, params api.ListTagsParams) (api.
 		return nil, err
 	}
 
-	items := make([]api.Tag, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, api.Tag{
-			ID:        row.ID,
-			Name:      row.Name,
-			CreatedAt: row.CreatedAt.Time,
-			UpdatedAt: row.UpdatedAt.Time,
-		})
-	}
+	items := tagsToAPI(rows)
 	return &api.TagList{Items: items, Total: len(items)}, nil
 }

@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"golang.org/x/crypto/bcrypt"
 
@@ -19,10 +18,6 @@ import (
 
 // verificationTokenTTL is how long a signup verification token stays valid.
 const verificationTokenTTL = time.Hour
-
-// uniqueViolation is the PostgreSQL error code for a unique constraint
-// violation (23505).
-const uniqueViolation = "23505"
 
 // SignUp starts the signup flow. It stores a hashed, time-limited
 // verification token that embeds the AES-256-GCM encrypted email; it does
@@ -119,8 +114,7 @@ func (h *Handler) CompleteSignUp(ctx context.Context, req *api.CompleteSignUpInp
 		GoogleSub:    pgtype.Text{},
 	})
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
+		if isUniqueViolation(err, "") {
 			return &api.CompleteSignUpConflict{Message: "name or email already in use"}, nil
 		}
 		return nil, err

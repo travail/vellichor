@@ -4,6 +4,9 @@
 package handler
 
 import (
+	"errors"
+
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/travail/vellichor/backend/internal/api"
@@ -12,6 +15,21 @@ import (
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
 	"github.com/travail/vellichor/backend/internal/pagemeta"
 )
+
+// uniqueViolation is the PostgreSQL error code for a unique constraint
+// violation (23505).
+const uniqueViolation = "23505"
+
+// isUniqueViolation reports whether err is a PostgreSQL unique constraint
+// violation (23505). When constraint is non-empty, it also requires the
+// violated constraint name to match.
+func isUniqueViolation(err error, constraint string) bool {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != uniqueViolation {
+		return false
+	}
+	return constraint == "" || pgErr.ConstraintName == constraint
+}
 
 // Handler implements the signup and sign-in operations of api.Handler.
 // Operations outside these flows are not yet implemented and fall back

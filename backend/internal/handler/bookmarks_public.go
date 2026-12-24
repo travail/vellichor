@@ -3,9 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
-	"math"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/travail/vellichor/backend/internal/api"
@@ -28,55 +26,41 @@ func (h *Handler) ListUserBookmarks(ctx context.Context, params api.ListUserBook
 		return nil, err
 	}
 
-	page := int64(params.Page.Or(1))
-	limit := int64(params.Limit.Or(20))
+	limit, offset, ok := resolvePagination(params.Page, params.Limit)
 
 	total, err := h.queries.CountPublicBookmarksByUserID(ctx, user.ID)
 	if err != nil {
 		return nil, err
 	}
 
-	res := &api.BookmarkList{Items: []api.Bookmark{}, Total: int(total)}
-
-	// See ListBookmarks: an offset beyond int32 can never match a row.
-	if page-1 > math.MaxInt32/limit {
-		return res, nil
+	if !ok {
+		return &api.BookmarkList{Items: []api.Bookmark{}, Total: int(total)}, nil
 	}
-	offset := (page - 1) * limit
 
 	rows, err := h.queries.ListPublicBookmarksWithPageByUserID(ctx, db.ListPublicBookmarksWithPageByUserIDParams{
 		UserID:    user.ID,
-		RowLimit:  int32(limit),
-		RowOffset: int32(offset),
+		RowLimit:  limit,
+		RowOffset: offset,
 	})
 	if err != nil {
 		return nil, err
 	}
-	if len(rows) == 0 {
-		return res, nil
-	}
 
-	ids := make([]uuid.UUID, 0, len(rows))
-	for _, r := range rows {
-		ids = append(ids, r.BookmarkID)
+	listRows := make([]db.ListBookmarksWithPageByUserIDRow, len(rows))
+	for i, r := range rows {
+		// The public row has the same columns as the owner's list row, so it
+		// converts directly. If the queries ever diverge, this stops compiling.
+		listRows[i] = db.ListBookmarksWithPageByUserIDRow(r)
 	}
-	tagsByBookmark, err := h.tagsByBookmarkIDs(ctx, ids)
+	res, err := h.buildBookmarkList(ctx, total, listRows)
 	if err != nil {
 		return nil, err
 	}
-
-	for _, r := range rows {
-		// The public row has the same columns as the owner's list row, so it
-		// converts directly. If the queries ever diverge, this stops compiling.
-		item, err := rowToAPI(db.ListBookmarksWithPageByUserIDRow(r), tagsByBookmark[r.BookmarkID])
-		if err != nil {
-			return nil, err
-		}
-		// The note is the owner's private memo: it is not shown in the public
-		// view, even for a public bookmark. Reset it to unset so that the
-		// response omits the key.
-		item.Note = api.OptNilString{}
-		res.Items = append(res.Items, item)
+	// The note is the owner's private memo: it is not shown in the public
+	// view, even for a public bookmark. Reset it to unset so that the
+	// response omits the key.
+	for i := range res.Items {
+		res.Items[i].Note = api.OptNilString{}
 	}
 	return res, nil
 }

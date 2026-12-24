@@ -3,9 +3,6 @@ package handler
 import (
 	"context"
 	"errors"
-	"fmt"
-	"math"
-	"net/url"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -18,18 +15,6 @@ import (
 	"github.com/travail/vellichor/backend/internal/auth"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
 )
-
-// bookmarkRow is the common shape of the joined bookmark + page rows returned
-// by the list and detail queries.
-type bookmarkRow struct {
-	bookmarkID uuid.UUID
-	rate       pgtype.Int2
-	note       pgtype.Text
-	isPublic   bool
-	createdAt  pgtype.Timestamptz
-	updatedAt  pgtype.Timestamptz
-	page       db.Page
-}
 
 // likeEscaper escapes the characters that are special in a LIKE pattern, so
 // that a search term matches literally. A single pass is required: escaping
@@ -85,10 +70,7 @@ func (h *Handler) ListBookmarks(ctx context.Context, params api.ListBookmarksPar
 		return nil, errors.New("handler: authenticated user ID missing from context")
 	}
 
-	// The spec defaults and bounds (page >= 1, 1 <= limit <= 100) are enforced
-	// by the generated request validation.
-	page := int64(params.Page.Or(1))
-	limit := int64(params.Limit.Or(20))
+	limit, offset, ok := resolvePagination(params.Page, params.Limit)
 
 	filter, err := newBookmarkFilter(params)
 	if err != nil {
@@ -105,48 +87,22 @@ func (h *Handler) ListBookmarks(ctx context.Context, params api.ListBookmarksPar
 		return nil, err
 	}
 
-	res := &api.BookmarkList{Items: []api.Bookmark{}, Total: int(total)}
-
-	// offset = (page-1)*limit must fit in int32, the query parameter type. An
-	// offset beyond it can never match a row, so answer an empty page. Compare
-	// by dividing so that a huge page cannot overflow int64 before the check.
-	if page-1 > math.MaxInt32/limit {
-		return res, nil
+	if !ok {
+		return &api.BookmarkList{Items: []api.Bookmark{}, Total: int(total)}, nil
 	}
-	offset := (page - 1) * limit
 
 	rows, err := h.queries.ListBookmarksWithPageByUserID(ctx, db.ListBookmarksWithPageByUserIDParams{
 		UserID:    userID,
 		Q:         filter.q,
 		Tag:       filter.tag,
 		MinRate:   filter.minRate,
-		RowLimit:  int32(limit),
-		RowOffset: int32(offset),
+		RowLimit:  limit,
+		RowOffset: offset,
 	})
 	if err != nil {
 		return nil, err
 	}
-	if len(rows) == 0 {
-		return res, nil
-	}
-
-	ids := make([]uuid.UUID, 0, len(rows))
-	for _, r := range rows {
-		ids = append(ids, r.BookmarkID)
-	}
-	tagsByBookmark, err := h.tagsByBookmarkIDs(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-
-	for _, r := range rows {
-		item, err := rowToAPI(r, tagsByBookmark[r.BookmarkID])
-		if err != nil {
-			return nil, err
-		}
-		res.Items = append(res.Items, item)
-	}
-	return res, nil
+	return h.buildBookmarkList(ctx, total, rows)
 }
 
 // GetBookmark returns one bookmark of the authenticated user. A bookmark that
@@ -180,66 +136,4 @@ func (h *Handler) GetBookmark(ctx context.Context, params api.GetBookmarkParams)
 		return nil, err
 	}
 	return &item, nil
-}
-
-func rowToAPI(r db.ListBookmarksWithPageByUserIDRow, tags []api.Tag) (api.Bookmark, error) {
-	return bookmarkToAPI(bookmarkRow{
-		bookmarkID: r.BookmarkID,
-		rate:       r.Rate,
-		note:       r.Note,
-		isPublic:   r.IsPublic,
-		createdAt:  r.BookmarkCreatedAt,
-		updatedAt:  r.BookmarkUpdatedAt,
-		page: db.Page{
-			ID:          r.PageID,
-			Url:         r.PageUrl,
-			Title:       r.PageTitle,
-			Description: r.PageDescription,
-			FaviconUrl:  r.PageFaviconUrl,
-		},
-	}, tags)
-}
-
-// tagsByBookmarkIDs loads the tags of all given bookmarks in one query and
-// groups them by bookmark, each group ordered by tag name.
-func (h *Handler) tagsByBookmarkIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]api.Tag, error) {
-	rows, err := h.queries.GetTagsByBookmarkIDs(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[uuid.UUID][]api.Tag, len(ids))
-	for _, r := range rows {
-		out[r.BookmarkID] = append(out[r.BookmarkID], api.Tag{
-			ID:        r.ID,
-			Name:      r.Name,
-			CreatedAt: r.CreatedAt.Time,
-			UpdatedAt: r.UpdatedAt.Time,
-		})
-	}
-	return out, nil
-}
-
-func bookmarkToAPI(r bookmarkRow, tags []api.Tag) (api.Bookmark, error) {
-	pageURL, err := url.Parse(r.page.Url)
-	if err != nil {
-		return api.Bookmark{}, fmt.Errorf("handler: stored page URL %q is invalid: %w", r.page.Url, err)
-	}
-	if tags == nil {
-		tags = []api.Tag{}
-	}
-	res := api.Bookmark{
-		ID:        r.bookmarkID,
-		Page:      pageToAPI(r.page, *pageURL),
-		Tags:      tags,
-		IsPublic:  r.isPublic,
-		CreatedAt: r.createdAt.Time,
-		UpdatedAt: r.updatedAt.Time,
-	}
-	if r.rate.Valid {
-		res.Rate = api.NewOptNilInt(int(r.rate.Int16))
-	} else {
-		res.Rate.SetToNull()
-	}
-	res.Note = optNilString(r.note)
-	return res, nil
 }

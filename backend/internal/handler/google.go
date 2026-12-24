@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/travail/vellichor/backend/internal/api"
@@ -192,8 +191,7 @@ func (h *Handler) resolveGoogleUser(ctx context.Context, p googleauth.Profile) (
 		GoogleSub: pgtype.Text{String: p.Sub, Valid: true},
 	})
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
+		if isUniqueViolation(err, "") {
 			// A concurrent request took the name, the email, or this sub.
 			return db.User{}, googleRetry, nil
 		}
