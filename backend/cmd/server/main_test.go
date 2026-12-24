@@ -85,3 +85,19 @@ func waitForListener(t *testing.T, addr string) {
 	}
 	t.Fatalf("server did not start listening on %s", addr)
 }
+
+func TestNewHTTPServerTimeouts(t *testing.T) {
+	srv := newHTTPServer(":0", http.NotFoundHandler())
+	if srv.ReadHeaderTimeout != readHeaderTimeout || srv.ReadHeaderTimeout <= 0 {
+		t.Errorf("ReadHeaderTimeout = %v, want %v (> 0)", srv.ReadHeaderTimeout, readHeaderTimeout)
+	}
+	if srv.ReadTimeout != readTimeout || srv.ReadTimeout <= 0 {
+		t.Errorf("ReadTimeout = %v, want %v (> 0)", srv.ReadTimeout, readTimeout)
+	}
+	if srv.WriteTimeout != writeTimeout || srv.WriteTimeout <= 0 {
+		t.Errorf("WriteTimeout = %v, want %v (> 0)", srv.WriteTimeout, writeTimeout)
+	}
+	if srv.IdleTimeout != idleTimeout || srv.IdleTimeout <= 0 {
+		t.Errorf("IdleTimeout = %v, want %v (> 0)", srv.IdleTimeout, idleTimeout)
+	}
+}
