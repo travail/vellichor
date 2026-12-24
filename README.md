@@ -69,8 +69,7 @@ has to do the same.
 
 To build a feature's page:
 
-- Pages are in `src/routes/`, and every page of the current features already has a placeholder registered in
-  `src/router.tsx`. Replace the placeholder file.
+- Pages are in `src/routes/` and registered in `src/router.tsx`.
 - Put API calls in `src/api/<feature>.ts`, built on `apiFetch` (or `apiRequest` for non-JSON bodies) from
   `src/api/client.ts`. They attach the token and throw `ApiError`. Load data with `useApiResource`.
 - `useAuth()` gives the signed-in user, `signIn(token)` and `signOut()`.

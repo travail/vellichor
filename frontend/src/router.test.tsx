@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider, type NonIndexRouteObject, type RouteObject } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from './auth/AuthProvider'
@@ -56,6 +56,36 @@ describe('routes', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('500')
     expect(getToken()).toBe('t1')
+  })
+
+  it('recovers to signed-in when retrying after a server error', async () => {
+    setToken('t1')
+    let meCalls = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url === '/api/users/me') {
+          meCalls += 1
+          return Promise.resolve(
+            meCalls === 1
+              ? new Response(null, { status: 500 })
+              : Response.json({ id: '1', name: 'tester' }),
+          )
+        }
+        return Promise.resolve(Response.json({ items: [], total: 0 }))
+      }),
+    )
+
+    renderAt('/')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('500')
+    expect(getToken()).toBe('t1')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    expect(await heading('Bookmarks')).toBeInTheDocument()
+    expect(screen.getByText('tester')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it.each(['/tester', '/@', '/users/tester'])('finds no page at %s', (path) => {
