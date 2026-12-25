@@ -25,6 +25,7 @@ func validEnv() map[string]string {
 		EnvJWTSecret:      "jwt-secret",
 		EnvEmailCipherKey: keyB64(crypto.KeySize),
 		EnvServerAddr:     ":9000",
+		EnvStaticDir:      "/app/dist",
 	}
 }
 
@@ -44,6 +45,9 @@ func TestFromEnv_ReadsAllVariables(t *testing.T) {
 	}
 	if cfg.ServerAddr != ":9000" {
 		t.Errorf("ServerAddr = %q, want %q", cfg.ServerAddr, ":9000")
+	}
+	if cfg.StaticDir != "/app/dist" {
+		t.Errorf("StaticDir = %q, want %q", cfg.StaticDir, "/app/dist")
 	}
 }
 
@@ -70,6 +74,19 @@ func TestFromEnv_ServerAddrDefaultsWhenUnset(t *testing.T) {
 	}
 	if cfg.ServerAddr != ":8080" {
 		t.Errorf("ServerAddr = %q, want %q", cfg.ServerAddr, ":8080")
+	}
+}
+
+func TestFromEnv_StaticDirOptional(t *testing.T) {
+	m := validEnv()
+	delete(m, EnvStaticDir)
+
+	cfg, err := FromEnv(env(m))
+	if err != nil {
+		t.Fatalf("FromEnv() error = %v", err)
+	}
+	if cfg.StaticDir != "" {
+		t.Errorf("StaticDir = %q, want empty", cfg.StaticDir)
 	}
 }
 
