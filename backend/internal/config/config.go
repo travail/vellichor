@@ -22,6 +22,7 @@ const (
 	EnvJWTSecret      = "JWT_SECRET"
 	EnvEmailCipherKey = "EMAIL_CIPHER_KEY"
 	EnvServerAddr     = "SERVER_ADDR"
+	EnvStaticDir      = "STATIC_DIR"
 
 	EnvGoogleClientID     = "GOOGLE_CLIENT_ID"
 	EnvGoogleClientSecret = "GOOGLE_CLIENT_SECRET"
@@ -56,6 +57,10 @@ type Config struct {
 
 	ServerAddr string
 
+	// StaticDir is the optional directory of built frontend assets to serve.
+	// When empty, only the /api/ routes are served.
+	StaticDir string
+
 	// Google is zero when Google sign-in is not configured.
 	Google Google
 }
@@ -68,7 +73,10 @@ type Config struct {
 // variable but never include its value, since JWT_SECRET and
 // EMAIL_CIPHER_KEY are secrets.
 func FromEnv(getenv func(string) string) (Config, error) {
-	cfg := Config{ServerAddr: getenv(EnvServerAddr)}
+	cfg := Config{
+		ServerAddr: getenv(EnvServerAddr),
+		StaticDir:  getenv(EnvStaticDir),
+	}
 	if cfg.ServerAddr == "" {
 		cfg.ServerAddr = DefaultServerAddr
 	}

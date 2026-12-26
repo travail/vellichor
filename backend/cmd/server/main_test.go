@@ -4,7 +4,11 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
+	"testing/fstest"
 	"time"
 )
 
@@ -100,4 +104,127 @@ func TestNewHTTPServerTimeouts(t *testing.T) {
 	if srv.IdleTimeout != idleTimeout || srv.IdleTimeout <= 0 {
 		t.Errorf("IdleTimeout = %v, want %v (> 0)", srv.IdleTimeout, idleTimeout)
 	}
+}
+
+func TestValidateStaticDir(t *testing.T) {
+	t.Run("valid directory with index.html", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<html></html>"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := validateStaticDir(dir); err != nil {
+			t.Errorf("validateStaticDir() error = %v, want nil", err)
+		}
+	})
+
+	t.Run("missing directory", func(t *testing.T) {
+		if err := validateStaticDir(filepath.Join(t.TempDir(), "missing")); err == nil {
+			t.Error("validateStaticDir() error = nil, want error")
+		}
+	})
+
+	t.Run("file instead of directory", func(t *testing.T) {
+		f := filepath.Join(t.TempDir(), "file")
+		if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := validateStaticDir(f); err == nil {
+			t.Error("validateStaticDir() error = nil, want error")
+		}
+	})
+
+	t.Run("missing index.html", func(t *testing.T) {
+		if err := validateStaticDir(t.TempDir()); err == nil {
+			t.Error("validateStaticDir() error = nil, want error")
+		}
+	})
+
+	t.Run("index.html is a directory", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, "index.html"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := validateStaticDir(dir); err == nil {
+			t.Error("validateStaticDir() error = nil, want error")
+		}
+	})
+}
+
+func TestNewRootHandler(t *testing.T) {
+	apiHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("api:" + r.URL.Path))
+	})
+	staticFS := fstest.MapFS{
+		"index.html":        {Data: []byte("<html>spa</html>")},
+		"favicon.svg":       {Data: []byte("<svg/>")},
+		"assets/app-123.js": {Data: []byte("console.log(1)")},
+	}
+
+	t.Run("API mounted under /api/ without staticFS", func(t *testing.T) {
+		h := newRootHandler(apiHandler, nil)
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/bookmarks", nil))
+		if rec.Code != http.StatusOK || rec.Body.String() != "api:/bookmarks" {
+			t.Errorf("GET /api/bookmarks = (%d, %q), want (200, api:/bookmarks)", rec.Code, rec.Body.String())
+		}
+
+		recBare := httptest.NewRecorder()
+		h.ServeHTTP(recBare, httptest.NewRequest(http.MethodPost, "/api", nil))
+		if recBare.Code != http.StatusNotFound {
+			t.Errorf("POST /api = %d, want 404", recBare.Code)
+		}
+
+		recRoot := httptest.NewRecorder()
+		h.ServeHTTP(recRoot, httptest.NewRequest(http.MethodGet, "/", nil))
+		if recRoot.Code != http.StatusNotFound {
+			t.Errorf("GET / = %d, want 404", recRoot.Code)
+		}
+	})
+
+	t.Run("SPA static files, fallback, and cache headers", func(t *testing.T) {
+		h := newRootHandler(apiHandler, staticFS)
+
+		tests := []struct {
+			name      string
+			method    string
+			target    string
+			wantCode  int
+			wantBody  string
+			wantCache string
+		}{
+			{"api route", http.MethodGet, "/api/signin", http.StatusOK, "api:/signin", ""},
+			{"bare /api", http.MethodGet, "/api", http.StatusNotFound, "", ""},
+			{"root", http.MethodGet, "/", http.StatusOK, "<html>spa</html>", "no-cache"},
+			{"direct index.html no redirect", http.MethodGet, "/index.html", http.StatusOK, "<html>spa</html>", "no-cache"},
+			{"static file", http.MethodGet, "/favicon.svg", http.StatusOK, "<svg/>", ""},
+			{"hashed asset", http.MethodGet, "/assets/app-123.js", http.StatusOK, "console.log(1)", "public, max-age=31536000, immutable"},
+			{"missing asset", http.MethodGet, "/assets/missing.js", http.StatusNotFound, "", ""},
+			{"bare /assets directory", http.MethodGet, "/assets", http.StatusNotFound, "", ""},
+			{"SPA route", http.MethodGet, "/bookmarks/123", http.StatusOK, "<html>spa</html>", "no-cache"},
+			{"SPA route colliding with API path", http.MethodGet, "/auth/google/callback?code=abc", http.StatusOK, "<html>spa</html>", "no-cache"},
+			{"HEAD on SPA route", http.MethodHead, "/bookmarks", http.StatusOK, "", "no-cache"},
+			{"POST on SPA route", http.MethodPost, "/bookmarks", http.StatusMethodNotAllowed, "", ""},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, httptest.NewRequest(tt.method, tt.target, nil))
+				if rec.Code != tt.wantCode {
+					t.Errorf("status = %d, want %d", rec.Code, tt.wantCode)
+				}
+				if tt.wantBody != "" && rec.Body.String() != tt.wantBody {
+					t.Errorf("body = %q, want %q", rec.Body.String(), tt.wantBody)
+				}
+				if tt.wantCache != "" && rec.Header().Get("Cache-Control") != tt.wantCache {
+					t.Errorf("Cache-Control = %q, want %q", rec.Header().Get("Cache-Control"), tt.wantCache)
+				}
+				if tt.wantCode == http.StatusNotFound && rec.Header().Get("Cache-Control") != "" {
+					t.Errorf("404 response must not set Cache-Control, got %q", rec.Header().Get("Cache-Control"))
+				}
+			})
+		}
+	})
 }

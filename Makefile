@@ -1,4 +1,4 @@
-.PHONY: setup setup-frontend dev generate sqlc vet lint typecheck test backend-test build db-up db-down db-create db-reset-test migrate migrate-test migrate-production migrate-down migrate-status
+.PHONY: setup setup-frontend dev generate sqlc vet lint typecheck test backend-test build docker-build db-up db-down db-create db-reset-test migrate migrate-test migrate-production migrate-down migrate-status
 
 # One database per environment, all in the one PostgreSQL that
 # docker-compose.yml starts. The URLs are overridable, for instance to point
@@ -56,6 +56,9 @@ typecheck: ## Type check the frontend
 build: ## Build the frontend (into frontend/dist) and the backend
 	$(MAKE) frontend-build
 	$(MAKE) backend-build
+
+docker-build: ## Build the production container image
+	docker build -t vellichor:local .
 
 test: ## Run the Go tests against the test database (starts and migrates it first), then the frontend tests
 	$(MAKE) backend-test

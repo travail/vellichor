@@ -4,13 +4,18 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"path"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -90,9 +95,102 @@ func run() error {
 		return fmt.Errorf("build server: %w", err)
 	}
 
+	var staticFS fs.FS
+	if cfg.StaticDir != "" {
+		if err := validateStaticDir(cfg.StaticDir); err != nil {
+			return err
+		}
+		staticFS = os.DirFS(cfg.StaticDir)
+	}
+
 	go cleanup.RunVerificationTokens(ctx, db.New(pool), verificationTokenCleanupInterval)
 
-	return serve(ctx, cfg.ServerAddr, server)
+	return serve(ctx, cfg.ServerAddr, newRootHandler(server, staticFS))
+}
+
+// validateStaticDir checks that dir exists and contains an index.html file so
+// misconfigured STATIC_DIR values fail fast at startup.
+func validateStaticDir(dir string) error {
+	info, err := os.Stat(dir)
+	if err != nil {
+		return fmt.Errorf("static dir %q: %w", dir, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("static dir %q: not a directory", dir)
+	}
+	indexPath := filepath.Join(dir, "index.html")
+	indexInfo, err := os.Stat(indexPath)
+	if err != nil {
+		return fmt.Errorf("static dir %q: %w", dir, err)
+	}
+	if !indexInfo.Mode().IsRegular() {
+		return fmt.Errorf("static dir %q: index.html is not a regular file", dir)
+	}
+	return nil
+}
+
+// newRootHandler mounts the API under /api/ (stripping the prefix) and, when
+// staticFS is non-nil, serves the built SPA for all other paths.
+func newRootHandler(apiHandler http.Handler, staticFS fs.FS) http.Handler {
+	mux := http.NewServeMux()
+	// Return 404 for bare /api instead of ServeMux's automatic 301 to /api/.
+	mux.HandleFunc("/api", http.NotFound)
+	mux.Handle("/api/", http.StripPrefix("/api", apiHandler))
+	if staticFS != nil {
+		mux.Handle("/", newSPAHandler(staticFS))
+	}
+	return mux
+}
+
+// newSPAHandler serves static files from fsys and falls back to index.html for
+// client-side routes. Missing files under /assets/ return 404 instead of
+// falling back to HTML.
+func newSPAHandler(fsys fs.FS) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+			return
+		}
+
+		clean := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+		if clean == "" || clean == "index.html" {
+			serveIndexHTML(w, r, fsys)
+			return
+		}
+
+		isAsset := clean == "assets" || strings.HasPrefix(clean, "assets/")
+		info, err := fs.Stat(fsys, clean)
+		if err != nil || info.IsDir() {
+			if isAsset {
+				http.NotFound(w, r)
+				return
+			}
+			serveIndexHTML(w, r, fsys)
+			return
+		}
+
+		if isAsset {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		http.ServeFileFS(w, r, fsys, clean)
+	})
+}
+
+// serveIndexHTML writes index.html directly via http.ServeContent so requests to
+// /index.html do not trigger http.ServeFileFS's redirect to ./.
+func serveIndexHTML(w http.ResponseWriter, r *http.Request, fsys fs.FS) {
+	data, err := fs.ReadFile(fsys, "index.html")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	var modTime time.Time
+	if info, err := fs.Stat(fsys, "index.html"); err == nil {
+		modTime = info.ModTime()
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeContent(w, r, "index.html", modTime, bytes.NewReader(data))
 }
 
 // newHTTPServer builds the http.Server with explicit timeouts.

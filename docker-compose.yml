@@ -1,5 +1,5 @@
-# A PostgreSQL for local development and for the tests. Production is not
-# deployed from here, so nothing in this file describes a deployment.
+# PostgreSQL for local development and tests, plus an optional "prod" profile
+# for running the built app container against vellichor_production.
 #
 # The project is named, rather than taken from the directory, so that every
 # worktree of this repository shares one container and one volume.
@@ -24,6 +24,21 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+
+  app:
+    profiles: ["prod"]
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Override host-side 127.0.0.1 in .env with the compose service name.
+      DATABASE_URL: ${PROD_DATABASE_URL:-postgres://vellichor:vellichor@db:5432/vellichor_production?sslmode=disable}
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   postgres_data:

@@ -39,7 +39,7 @@ which upgrades the dependencies in `backend/go.mod` and `backend/go.sum`.
 
 ### Google sign-in
 
-Google sign-in (and sign-up, which automatically creates a user on first sign-in) is optional. Leave `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URL` empty in `.env` to disable it (`GET /auth/google` and `POST /auth/google/callback` then respond `501`); setting only some of them causes the server to fail on startup.
+Google sign-in (and sign-up, which automatically creates a user on first sign-in) is optional. Leave `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URL` empty in `.env` to disable it (`GET /api/auth/google` and `POST /api/auth/google/callback` then respond `501`); setting only some of them causes the server to fail on startup.
 
 To enable it in local development:
 
@@ -53,7 +53,7 @@ GOOGLE_CLIENT_SECRET=<your-client-secret>
 GOOGLE_REDIRECT_URL=http://localhost:5173/auth/google/callback
 ```
 
-Open the app in your browser using the exact same host and port as `GOOGLE_REDIRECT_URL` (`http://localhost:5173` by default, not `http://127.0.0.1:5173`): `GoogleCallbackPage` validates the `state` saved in `sessionStorage`, which is scoped by origin. If you run Vite on another port (e.g., `pnpm vite --port 5174`), update both `GOOGLE_REDIRECT_URL` and the authorized redirect URI in Google Cloud console to match.
+Open the app in your browser using the exact same host and port as `GOOGLE_REDIRECT_URL` (`http://localhost:5173` by default, not `http://127.0.0.1:5173`): `GoogleCallbackPage` validates the `state` saved in `sessionStorage`, which is scoped by origin. If you run Vite on another port (e.g., `pnpm vite --port 5174`), or test the production container on `:8080`, update both `GOOGLE_REDIRECT_URL` and the authorized redirect URI in Google Cloud console to match.
 
 ## Frontend
 
@@ -63,9 +63,13 @@ server, so open <http://localhost:5173> once `make dev` is running.
 The dev server listens on port 5173 only. If it is taken, for instance by another worktree, run
 `pnpm vite --port 5174` in `frontend/`. The API port (8080) is shared by all worktrees too.
 
-The app calls the API under `/api` (`/api/bookmarks` for `/bookmarks`) so that API paths do not collide with page URLs,
-and the dev server strips the prefix. How the built app is served in production is not decided yet; whatever serves it
-has to do the same.
+The app calls the API under `/api` (`/api/bookmarks` for `/bookmarks`) so that API paths do not collide with page URLs. The backend mounts the API under `/api/` in both development and production; in production, setting `STATIC_DIR` makes the Go server also serve the built `frontend/dist` assets and SPA fallback from `/` on the same origin.
+
+To build and run the production container locally (using `vellichor_production` after `make db-up` and `make migrate-production`):
+
+```sh
+docker compose --profile prod up --build
+```
 
 To build a feature's page:
 
@@ -85,7 +89,7 @@ one database per environment:
 | --- | --- |
 | `vellichor_development` | `make dev`, through `DATABASE_URL` in `.env` |
 | `vellichor_test` | the Go tests (`make test`, `make backend-test`, CI), through `TEST_DATABASE_URL` |
-| `vellichor_production` | nothing yet. It is only created locally; deployment is not set up (`make migrate-production` applies the migrations to it) |
+| `vellichor_production` | the production container (`docker compose --profile prod up --build`). Run `make db-up` and `make migrate-production` before starting it |
 
 The project name is fixed, so every git worktree of this repository shares the same container and data volume.
 Port 5432 must be free, so stop any other PostgreSQL that publishes it before `make db-up`.
@@ -113,7 +117,7 @@ With the server running, call it from another terminal.
 Sign in. This returns `{"token":"..."}` for a valid account and `401` otherwise:
 
 ```sh
-curl -i -X POST localhost:8080/signin \
+curl -i -X POST localhost:8080/api/signin \
   -H 'Content-Type: application/json' \
   -d '{"email":"tester@example.com","password":"password123"}'
 ```
@@ -121,7 +125,7 @@ curl -i -X POST localhost:8080/signin \
 Call an authenticated endpoint with the token:
 
 ```sh
-curl -i localhost:8080/users/me -H "Authorization: Bearer <token>"
+curl -i localhost:8080/api/users/me -H "Authorization: Bearer <token>"
 ```
 
 Sign-up does not deliver the verification email yet, so there is no way to get a verification token through the API.
@@ -150,6 +154,7 @@ Run these from the repository root.
 | `make backend-test` | Starts and migrates the test database, then runs the backend Go tests |
 | `make typecheck` | Type checks the frontend |
 | `make build` | Builds the frontend into `frontend/dist` and compiles the backend |
+| `make docker-build` | Builds the production container image (`vellichor:local`) |
 | `make db-reset-test` | Drops and recreates the test database, then migrates it |
 | `make migrate` | Applies the database migrations to the development database (`DATABASE_URL` in `.env`) |
 | `make migrate-test` | Applies the database migrations to the test database |
