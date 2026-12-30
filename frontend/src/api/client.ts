@@ -93,9 +93,12 @@ async function performRefresh(): Promise<boolean> {
 
 function refreshSessionSingleFlight(): Promise<boolean> {
   if (!refreshInFlight) {
-    refreshInFlight = performRefresh().finally(() => {
-      refreshInFlight = null
+    const current = performRefresh().finally(() => {
+      if (refreshInFlight === current) {
+        refreshInFlight = null
+      }
     })
+    refreshInFlight = current
   }
   return refreshInFlight
 }
