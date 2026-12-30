@@ -135,7 +135,9 @@ func (*Bookmark) updateBookmarkRes() {}
 
 // Ref: #/components/schemas/BookmarkInput
 type BookmarkInput struct {
-	URL  url.URL   `json:"url"`
+	URL url.URL `json:"url"`
+	// Tag names. Surrounding whitespace is removed, and each tag must be at most 100 characters after
+	// trimming.
 	Tags []string  `json:"tags"`
 	Rate OptNilInt `json:"rate"`
 	// A private memo of at most 2000 characters. Surrounding whitespace is removed, and a blank memo is
@@ -332,6 +334,11 @@ func (*DeleteBookmarkUnauthorized) deleteBookmarkRes() {}
 // Ref: #/components/schemas/Error
 type Error struct {
 	Message string `json:"message"`
+	// Machine-readable error category (for example invalid_request, unauthorized, not_found,
+	// method_not_allowed, unsupported_media_type, not_implemented, conflict, internal_error).
+	Code OptString `json:"code"`
+	// Request identifier matching the X-Request-ID response header.
+	RequestId OptString `json:"requestId"`
 }
 
 // GetMessage returns the value of Message.
@@ -339,9 +346,29 @@ func (s *Error) GetMessage() string {
 	return s.Message
 }
 
+// GetCode returns the value of Code.
+func (s *Error) GetCode() OptString {
+	return s.Code
+}
+
+// GetRequestId returns the value of RequestId.
+func (s *Error) GetRequestId() OptString {
+	return s.RequestId
+}
+
 // SetMessage sets the value of Message.
 func (s *Error) SetMessage(val string) {
 	s.Message = val
+}
+
+// SetCode sets the value of Code.
+func (s *Error) SetCode(val OptString) {
+	s.Code = val
+}
+
+// SetRequestId sets the value of RequestId.
+func (s *Error) SetRequestId(val OptString) {
+	s.RequestId = val
 }
 
 func (*Error) authGoogleRes()      {}

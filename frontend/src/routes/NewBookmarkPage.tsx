@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
+import { asApiError } from '../api/asApiError'
 import { createBookmark, type BookmarkInput } from '../api/bookmarks'
 import { ApiError } from '../api/client'
 import { useIsMounted } from '../auth/useIsMounted'
 import { BookmarkFields, inputClass } from '../components/BookmarkFields'
 import { PublicHint } from '../components/PublicHint'
-import { readBookmarkFields, toFormError, validateBookmarkFields } from '../components/bookmarkForm'
+import { readBookmarkFields, validateBookmarkFields } from '../components/bookmarkForm'
 import { ErrorNotice } from '../components/ErrorNotice'
 
 function isWebURL(value: string): boolean {
@@ -49,7 +50,7 @@ export function NewBookmarkPage() {
       if (isMounted()) navigate('/')
     } catch (caught) {
       if (!isMounted()) return
-      const failure = toFormError(caught)
+      const failure = asApiError(caught)
       setError(failure.status === 409 ? new ApiError(409, 'You have already bookmarked this URL.') : failure)
       setSubmitting(false)
     }

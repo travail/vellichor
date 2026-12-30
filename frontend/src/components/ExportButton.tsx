@@ -50,7 +50,7 @@ export function ExportButton() {
     try {
       save(await exportBookmarks(), fileName(new Date()))
     } catch (caught) {
-      const failure = caught instanceof ApiError ? caught : new ApiError(0, 'Export failed', String(caught))
+      const failure = caught instanceof ApiError ? caught : new ApiError(0, 'Export failed', { cause: caught })
       // Ignore failures from an earlier session generation unless it is a 401.
       if (getSessionEpoch() !== sentEpoch && failure.status !== 401) return
       setError(

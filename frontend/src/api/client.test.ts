@@ -55,13 +55,39 @@ describe('apiFetch', () => {
     expect(error).toMatchObject({ status: 409, message: 'URL already bookmarked' })
   })
 
-  it('keeps error_message out of message', async () => {
-    stubFetch(Response.json({ error_message: 'operation X: internal' }, { status: 400 }))
+  it('reads message, code, and requestId from the unified error body', async () => {
+    stubFetch(
+      Response.json(
+        { message: 'invalid email', code: 'invalid_request', requestId: 'req-123' },
+        { status: 400, headers: { 'X-Request-ID': 'req-header' } },
+      ),
+    )
 
     const error = await failure(apiFetch('/bookmarks'))
 
-    expect(error.message).toBe('Request failed with status 400')
-    expect(error.detail).toBe('operation X: internal')
+    expect(error).toMatchObject({
+      status: 400,
+      message: 'invalid email',
+      code: 'invalid_request',
+      requestId: 'req-123',
+    })
+  })
+
+  it('falls back to X-Request-ID header when body omits requestId', async () => {
+    stubFetch(
+      Response.json(
+        { message: 'url already bookmarked' },
+        { status: 409, headers: { 'X-Request-ID': 'req-header' } },
+      ),
+    )
+
+    const error = await failure(apiFetch('/bookmarks'))
+
+    expect(error).toMatchObject({
+      status: 409,
+      message: 'url already bookmarked',
+      requestId: 'req-header',
+    })
   })
 
   it('reports a network failure with status 0', async () => {

@@ -3,7 +3,8 @@ package cleanup
 
 import (
 	"context"
-	"log"
+	"errors"
+	"log/slog"
 	"time"
 )
 
@@ -34,6 +35,9 @@ func RunVerificationTokens(ctx context.Context, queries verificationTokenDeleter
 
 func deleteExpired(ctx context.Context, queries verificationTokenDeleter) {
 	if err := queries.DeleteExpiredVerificationTokens(ctx); err != nil {
-		log.Printf("cleanup: delete expired verification tokens: %v", err)
+		if errors.Is(err, context.Canceled) {
+			return
+		}
+		slog.ErrorContext(ctx, "cleanup: delete expired verification tokens failed", "error", err)
 	}
 }

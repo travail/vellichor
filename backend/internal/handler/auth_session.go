@@ -3,7 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,6 +14,7 @@ import (
 	"github.com/travail/vellichor/backend/internal/auth"
 	"github.com/travail/vellichor/backend/internal/crypto"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
+	"github.com/travail/vellichor/backend/internal/httpmw"
 )
 
 const invalidSessionMessage = "invalid or expired session"
@@ -177,7 +178,10 @@ func (h *Handler) Logout(ctx context.Context) (api.LogoutRes, error) {
 	}
 
 	if err := auth.ClearSessionCookies(ctx, h.sessionCfg); err != nil {
-		log.Printf("handler: failed to clear session cookies on logout: %v", err)
+		slog.ErrorContext(ctx, "failed to clear session cookies on logout",
+			"request_id", httpmw.RequestIDFromContext(ctx),
+			"error", err,
+		)
 		return nil, err
 	}
 	return &api.LogoutNoContent{}, nil

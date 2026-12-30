@@ -5,11 +5,20 @@ import { ApiError } from '../api/client'
 import { ErrorNotice } from './ErrorNotice'
 
 describe('ErrorNotice', () => {
-  it('shows the message and not the detail', () => {
-    render(<ErrorNotice error={new ApiError(500, 'Request failed', 'pq: internal')} />)
+  it('shows the message and not internal cause or metadata', () => {
+    render(
+      <ErrorNotice
+        error={new ApiError(500, 'Request failed', {
+          code: 'internal_error',
+          requestId: 'req-123',
+          cause: new Error('pq: internal'),
+        })}
+      />,
+    )
 
     expect(screen.getByRole('alert')).toHaveTextContent('Request failed')
     expect(screen.queryByText(/pq: internal/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/req-123/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 

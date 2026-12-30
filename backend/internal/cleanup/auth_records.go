@@ -2,7 +2,8 @@ package cleanup
 
 import (
 	"context"
-	"log"
+	"errors"
+	"log/slog"
 	"time"
 )
 
@@ -31,10 +32,10 @@ func RunAuthRecords(ctx context.Context, queries authRecordDeleter, interval tim
 }
 
 func deleteAuthRecords(ctx context.Context, queries authRecordDeleter) {
-	if err := queries.DeleteExpiredOrRevokedRefreshTokens(ctx); err != nil {
-		log.Printf("cleanup: delete expired refresh tokens: %v", err)
+	if err := queries.DeleteExpiredOrRevokedRefreshTokens(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		slog.ErrorContext(ctx, "cleanup: delete expired refresh tokens failed", "error", err)
 	}
-	if err := queries.DeleteExpiredOAuthStates(ctx); err != nil {
-		log.Printf("cleanup: delete expired oauth states: %v", err)
+	if err := queries.DeleteExpiredOAuthStates(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		slog.ErrorContext(ctx, "cleanup: delete expired oauth states failed", "error", err)
 	}
 }

@@ -70,9 +70,10 @@ describe('sign up with an email address', () => {
   })
 
   it.each([
-    ['an address the server rejects', 400, { error_message: 'operation SignUp: email' }, 'Enter a valid email address.'],
+    ['a used address', 409, { message: 'email already in use' }, 'email already in use'],
+    ['an address the server rejects', 400, { message: 'invalid email', code: 'invalid_request' }, 'invalid email'],
     ['a rate limit response', 429, { message: 'too many requests' }, 'too many requests'],
-    ['a server failure', 500, { error_message: 'db down' }, 'Request failed with status 500'],
+    ['a server failure', 500, { message: 'internal server error', code: 'internal_error' }, 'internal server error'],
   ])('shows why %s failed', async (_name, status, body, shown) => {
     stubApi({ '/api/signup': () => Response.json(body, { status }) })
     renderAt('/signup')

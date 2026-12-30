@@ -1,8 +1,6 @@
 // What the forms that create and update a bookmark share. The fields are in
 // BookmarkFields.tsx.
-import { asApiError } from '../api/asApiError'
 import type { BookmarkInput } from '../api/bookmarks'
-import { ApiError } from '../api/client'
 
 // The limits of the backend. Both count characters, not UTF-16 code units.
 const MAX_TAG_LENGTH = 100
@@ -30,11 +28,4 @@ export function validateBookmarkFields({ tags, note }: BookmarkFieldValues): str
   if (tags?.some((tag) => [...tag].length > MAX_TAG_LENGTH))
     return `Each tag must be at most ${MAX_TAG_LENGTH} characters.`
   if (note && [...note].length > MAX_NOTE_LENGTH) return `The memo must be at most ${MAX_NOTE_LENGTH} characters.`
-}
-
-export function toFormError(error: unknown): ApiError {
-  const apiError = asApiError(error)
-  // detail is set only by the generated validation, whose message is generic.
-  if (apiError.status === 400 && apiError.detail) return new ApiError(400, 'The server rejected the input.')
-  return apiError
 }
