@@ -27,7 +27,7 @@ go -C backend run ./cmd/e2eseed
 go -C backend build -o "$SERVER_BIN" ./cmd/server
 
 if [ ! -f frontend/dist/index.html ]; then
-  pnpm --dir frontend vite build
+  (cd frontend && pnpm vite build)
 fi
 
 SERVER_ADDR="127.0.0.1:${E2E_PORT}" \
@@ -61,4 +61,4 @@ if [ "$ready" -ne 1 ]; then
   exit 1
 fi
 
-pnpm --dir frontend exec playwright test
+(cd frontend && pnpm exec playwright test)
