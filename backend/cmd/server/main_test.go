@@ -164,7 +164,7 @@ func TestNewRootHandler(t *testing.T) {
 	}
 
 	t.Run("API mounted under /api/ without staticFS", func(t *testing.T) {
-		h := newRootHandler(apiHandler, nil, func(context.Context) error { return nil })
+		h := newRootHandler(apiHandler, nil, rootOptions{readyCheck: func(context.Context) error { return nil }})
 
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/bookmarks", nil))
@@ -186,7 +186,7 @@ func TestNewRootHandler(t *testing.T) {
 	})
 
 	t.Run("healthz and readyz probes", func(t *testing.T) {
-		hOK := newRootHandler(apiHandler, nil, func(context.Context) error { return nil })
+		hOK := newRootHandler(apiHandler, nil, rootOptions{readyCheck: func(context.Context) error { return nil }})
 
 		recHealth := httptest.NewRecorder()
 		hOK.ServeHTTP(recHealth, httptest.NewRequest(http.MethodGet, "/healthz", nil))
@@ -200,14 +200,14 @@ func TestNewRootHandler(t *testing.T) {
 			t.Errorf("GET /readyz (ok) = (%d, %q), want (200, {\"status\":\"ok\"})", recReadyOK.Code, recReadyOK.Body.String())
 		}
 
-		hNil := newRootHandler(apiHandler, nil, nil)
+		hNil := newRootHandler(apiHandler, nil, rootOptions{})
 		recReadyNil := httptest.NewRecorder()
 		hNil.ServeHTTP(recReadyNil, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 		if recReadyNil.Code != http.StatusServiceUnavailable || strings.TrimSpace(recReadyNil.Body.String()) != `{"status":"unavailable"}` {
 			t.Errorf("GET /readyz (nil) = (%d, %q), want (503, {\"status\":\"unavailable\"})", recReadyNil.Code, recReadyNil.Body.String())
 		}
 
-		hFail := newRootHandler(apiHandler, nil, func(context.Context) error { return errors.New("db down") })
+		hFail := newRootHandler(apiHandler, nil, rootOptions{readyCheck: func(context.Context) error { return errors.New("db down") }})
 		recReadyFail := httptest.NewRecorder()
 		hFail.ServeHTTP(recReadyFail, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 		if recReadyFail.Code != http.StatusServiceUnavailable || strings.Contains(recReadyFail.Body.String(), "db down") {
@@ -216,7 +216,7 @@ func TestNewRootHandler(t *testing.T) {
 	})
 
 	t.Run("SPA static files, fallback, and cache headers", func(t *testing.T) {
-		h := newRootHandler(apiHandler, staticFS, func(context.Context) error { return nil })
+		h := newRootHandler(apiHandler, staticFS, rootOptions{readyCheck: func(context.Context) error { return nil }})
 
 		tests := []struct {
 			name      string

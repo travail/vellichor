@@ -9,20 +9,30 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
+	"strings"
 
 	"github.com/travail/vellichor/backend/internal/crypto"
 )
+
+// MinSecretKeySize is the minimum decoded byte length for HMAC signing keys
+// (JWT_SECRET and OAUTH_STATE_SECRET).
+const MinSecretKeySize = 32
 
 // DefaultServerAddr is the listen address used when SERVER_ADDR is unset.
 const DefaultServerAddr = ":8080"
 
 // Environment variables read by FromEnv.
 const (
-	EnvDatabaseURL    = "DATABASE_URL"
-	EnvJWTSecret      = "JWT_SECRET"
-	EnvEmailCipherKey = "EMAIL_CIPHER_KEY"
-	EnvServerAddr     = "SERVER_ADDR"
-	EnvStaticDir      = "STATIC_DIR"
+	EnvDatabaseURL      = "DATABASE_URL"
+	EnvJWTSecret        = "JWT_SECRET"
+	EnvOAuthStateSecret = "OAUTH_STATE_SECRET"
+	EnvEmailCipherKey   = "EMAIL_CIPHER_KEY"
+	EnvServerAddr       = "SERVER_ADDR"
+	EnvStaticDir        = "STATIC_DIR"
+	EnvCookieSecure     = "COOKIE_SECURE"
+	EnvAllowedOrigins   = "ALLOWED_ORIGINS"
+	EnvTrustProxy       = "TRUST_PROXY"
 
 	EnvGoogleClientID     = "GOOGLE_CLIENT_ID"
 	EnvGoogleClientSecret = "GOOGLE_CLIENT_SECRET"
@@ -46,10 +56,13 @@ func (g Google) Enabled() bool {
 type Config struct {
 	DatabaseURL string
 
-	// JWTSecret is the value of JWT_SECRET taken as-is: its characters are
-	// the key bytes, and it is not base64-decoded, although .env.example
-	// describes it as base64-encoded.
+	// JWTSecret is JWT_SECRET after base64 decoding. It is at least
+	// MinSecretKeySize bytes long.
 	JWTSecret []byte
+
+	// OAuthStateSecret is OAUTH_STATE_SECRET after base64 decoding. It is
+	// required (at least MinSecretKeySize bytes) when Google sign-in is enabled.
+	OAuthStateSecret []byte
 
 	// EmailCipherKey is EMAIL_CIPHER_KEY after base64 decoding. It is always
 	// crypto.KeySize bytes long.
@@ -60,6 +73,18 @@ type Config struct {
 	// StaticDir is the optional directory of built frontend assets to serve.
 	// When empty, only the /api/ routes are served.
 	StaticDir string
+
+	// CookieSecure controls the Secure attribute on session cookies. It
+	// defaults to true so misconfigured production deployments fail closed.
+	CookieSecure bool
+
+	// AllowedOrigins is an optional list of allowed origins for CSRF checks.
+	// When empty, only same-origin requests matching the request's origin are allowed.
+	AllowedOrigins []string
+
+	// TrustProxy allows reading client IP from X-Forwarded-For and scheme from
+	// X-Forwarded-Proto. Defaults to false.
+	TrustProxy bool
 
 	// Google is zero when Google sign-in is not configured.
 	Google Google
@@ -89,23 +114,45 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		errs = append(errs, required(EnvDatabaseURL))
 	}
 
-	if secret := getenv(EnvJWTSecret); secret == "" {
-		errs = append(errs, required(EnvJWTSecret))
-	} else {
-		cfg.JWTSecret = []byte(secret)
+	jwtSecret, err := parseBase64KeyMin(EnvJWTSecret, getenv(EnvJWTSecret), MinSecretKeySize)
+	if err != nil {
+		errs = append(errs, err)
 	}
+	cfg.JWTSecret = jwtSecret
 
-	key, err := parseEmailCipherKey(getenv(EnvEmailCipherKey))
+	key, err := parseBase64KeyExact(EnvEmailCipherKey, getenv(EnvEmailCipherKey), crypto.KeySize)
 	if err != nil {
 		errs = append(errs, err)
 	}
 	cfg.EmailCipherKey = key
+
+	cookieSecure, err := parseBoolDefault(EnvCookieSecure, getenv(EnvCookieSecure), true)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.CookieSecure = cookieSecure
+
+	trustProxy, err := parseBoolDefault(EnvTrustProxy, getenv(EnvTrustProxy), false)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.TrustProxy = trustProxy
+
+	cfg.AllowedOrigins = parseOrigins(getenv(EnvAllowedOrigins))
 
 	google, err := parseGoogle(getenv)
 	if err != nil {
 		errs = append(errs, err)
 	}
 	cfg.Google = google
+
+	if google.Enabled() {
+		stateSecret, err := parseBase64KeyMin(EnvOAuthStateSecret, getenv(EnvOAuthStateSecret), MinSecretKeySize)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		cfg.OAuthStateSecret = stateSecret
+	}
 
 	return cfg, errors.Join(errs...)
 }
@@ -144,20 +191,60 @@ func parseGoogle(getenv func(string) string) (Google, error) {
 	return g, nil
 }
 
-// parseEmailCipherKey decodes the base64 key and checks its length. The
-// error never contains the input.
-func parseEmailCipherKey(s string) ([]byte, error) {
+// parseBase64KeyExact decodes a base64 key and checks its exact byte length.
+// The error never contains the input.
+func parseBase64KeyExact(name, s string, exactLen int) ([]byte, error) {
 	if s == "" {
-		return nil, required(EnvEmailCipherKey)
+		return nil, required(name)
 	}
 	key, err := base64.StdEncoding.DecodeString(s)
 	if err != nil {
-		return nil, fmt.Errorf("%s: not valid base64: %w", EnvEmailCipherKey, err)
+		return nil, fmt.Errorf("%s: not valid base64", name)
 	}
-	if len(key) != crypto.KeySize {
-		return nil, fmt.Errorf("%s: must decode to %d bytes, got %d", EnvEmailCipherKey, crypto.KeySize, len(key))
+	if len(key) != exactLen {
+		return nil, fmt.Errorf("%s: must decode to %d bytes, got %d", name, exactLen, len(key))
 	}
 	return key, nil
+}
+
+// parseBase64KeyMin decodes a base64 key and checks its minimum byte length.
+// The error never contains the input.
+func parseBase64KeyMin(name, s string, minLen int) ([]byte, error) {
+	if s == "" {
+		return nil, required(name)
+	}
+	key, err := base64.StdEncoding.DecodeString(s)
+	if err != nil {
+		return nil, fmt.Errorf("%s: not valid base64", name)
+	}
+	if len(key) < minLen {
+		return nil, fmt.Errorf("%s: must decode to at least %d bytes, got %d", name, minLen, len(key))
+	}
+	return key, nil
+}
+
+func parseBoolDefault(name, s string, defaultVal bool) (bool, error) {
+	if s == "" {
+		return defaultVal, nil
+	}
+	v, err := strconv.ParseBool(strings.TrimSpace(s))
+	if err != nil {
+		return false, fmt.Errorf("%s: must be a boolean", name)
+	}
+	return v, nil
+}
+
+func parseOrigins(s string) []string {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 func required(name string) error {

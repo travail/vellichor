@@ -1,5 +1,5 @@
 // Package auth issues and verifies the JWTs used to authenticate requests
-// (spec/openapi.yaml's bearerAuth scheme), and implements the ogen
+// (spec/openapi.yaml's cookieAuth scheme), and implements the ogen
 // SecurityHandler that enforces it.
 package auth
 

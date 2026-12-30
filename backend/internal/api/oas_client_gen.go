@@ -34,10 +34,10 @@ type Invoker interface {
 	// Get Google authorization URL.
 	//
 	// GET /auth/google
-	AuthGoogle(ctx context.Context) (*AuthUrl, error)
+	AuthGoogle(ctx context.Context) (AuthGoogleRes, error)
 	// AuthGoogleCallback invokes authGoogleCallback operation.
 	//
-	// Exchange Google authorization code for a JWT.
+	// Exchange Google authorization code for session cookies.
 	//
 	// POST /auth/google/callback
 	AuthGoogleCallback(ctx context.Context, request *GoogleCallbackInput) (AuthGoogleCallbackRes, error)
@@ -96,6 +96,18 @@ type Invoker interface {
 	//
 	// GET /bookmarks/@{username}
 	ListUserBookmarks(ctx context.Context, params ListUserBookmarksParams) (ListUserBookmarksRes, error)
+	// Logout invokes logout operation.
+	//
+	// Revoke current session and clear session cookies.
+	//
+	// POST /auth/logout
+	Logout(ctx context.Context) (LogoutRes, error)
+	// RefreshSession invokes refreshSession operation.
+	//
+	// Rotate refresh token and issue new session cookies.
+	//
+	// POST /auth/refresh
+	RefreshSession(ctx context.Context) (RefreshSessionRes, error)
 	// SignIn invokes signIn operation.
 	//
 	// Sign in with email and password.
@@ -168,12 +180,12 @@ func (c *Client) requestURL(ctx context.Context) *url.URL {
 // Get Google authorization URL.
 //
 // GET /auth/google
-func (c *Client) AuthGoogle(ctx context.Context) (*AuthUrl, error) {
+func (c *Client) AuthGoogle(ctx context.Context) (AuthGoogleRes, error) {
 	res, err := c.sendAuthGoogle(ctx)
 	return res, err
 }
 
-func (c *Client) sendAuthGoogle(ctx context.Context) (res *AuthUrl, err error) {
+func (c *Client) sendAuthGoogle(ctx context.Context) (res AuthGoogleRes, err error) {
 	otelAttrs := []attribute.KeyValue{
 		otelogen.OperationID("authGoogle"),
 		semconv.HTTPRequestMethodKey.String("GET"),
@@ -245,7 +257,7 @@ func (c *Client) sendAuthGoogle(ctx context.Context) (res *AuthUrl, err error) {
 
 // AuthGoogleCallback invokes authGoogleCallback operation.
 //
-// Exchange Google authorization code for a JWT.
+// Exchange Google authorization code for session cookies.
 //
 // POST /auth/google/callback
 func (c *Client) AuthGoogleCallback(ctx context.Context, request *GoogleCallbackInput) (AuthGoogleCallbackRes, error) {
@@ -473,14 +485,14 @@ func (c *Client) sendCreateBookmark(ctx context.Context, request *BookmarkInput)
 		type bitset = [1]uint8
 		var satisfied bitset
 		{
-			stage = "Security:BearerAuth"
-			switch err := c.securityBearerAuth(ctx, CreateBookmarkOperation, r); {
+			stage = "Security:CookieAuth"
+			switch err := c.securityCookieAuth(ctx, CreateBookmarkOperation, r); {
 			case err == nil: // if NO error
 				satisfied[0] |= 1 << 0
 			case errors.Is(err, ogenerrors.ErrSkipClientSecurity):
 				// Skip this security.
 			default:
-				return res, errors.Wrap(err, "security \"BearerAuth\"")
+				return res, errors.Wrap(err, "security \"CookieAuth\"")
 			}
 		}
 
@@ -604,14 +616,14 @@ func (c *Client) sendDeleteBookmark(ctx context.Context, params DeleteBookmarkPa
 		type bitset = [1]uint8
 		var satisfied bitset
 		{
-			stage = "Security:BearerAuth"
-			switch err := c.securityBearerAuth(ctx, DeleteBookmarkOperation, r); {
+			stage = "Security:CookieAuth"
+			switch err := c.securityCookieAuth(ctx, DeleteBookmarkOperation, r); {
 			case err == nil: // if NO error
 				satisfied[0] |= 1 << 0
 			case errors.Is(err, ogenerrors.ErrSkipClientSecurity):
 				// Skip this security.
 			default:
-				return res, errors.Wrap(err, "security \"BearerAuth\"")
+				return res, errors.Wrap(err, "security \"CookieAuth\"")
 			}
 		}
 
@@ -718,14 +730,14 @@ func (c *Client) sendExportBookmarks(ctx context.Context) (res ExportBookmarksRe
 		type bitset = [1]uint8
 		var satisfied bitset
 		{
-			stage = "Security:BearerAuth"
-			switch err := c.securityBearerAuth(ctx, ExportBookmarksOperation, r); {
+			stage = "Security:CookieAuth"
+			switch err := c.securityCookieAuth(ctx, ExportBookmarksOperation, r); {
 			case err == nil: // if NO error
 				satisfied[0] |= 1 << 0
 			case errors.Is(err, ogenerrors.ErrSkipClientSecurity):
 				// Skip this security.
 			default:
-				return res, errors.Wrap(err, "security \"BearerAuth\"")
+				return res, errors.Wrap(err, "security \"CookieAuth\"")
 			}
 		}
 
@@ -849,14 +861,14 @@ func (c *Client) sendGetBookmark(ctx context.Context, params GetBookmarkParams) 
 		type bitset = [1]uint8
 		var satisfied bitset
 		{
-			stage = "Security:BearerAuth"
-			switch err := c.securityBearerAuth(ctx, GetBookmarkOperation, r); {
+			stage = "Security:CookieAuth"
+			switch err := c.securityCookieAuth(ctx, GetBookmarkOperation, r); {
 			case err == nil: // if NO error
 				satisfied[0] |= 1 << 0
 			case errors.Is(err, ogenerrors.ErrSkipClientSecurity):
 				// Skip this security.
 			default:
-				return res, errors.Wrap(err, "security \"BearerAuth\"")
+				return res, errors.Wrap(err, "security \"CookieAuth\"")
 			}
 		}
 
@@ -962,14 +974,14 @@ func (c *Client) sendGetMe(ctx context.Context) (res GetMeRes, err error) {
 		type bitset = [1]uint8
 		var satisfied bitset
 		{
-			stage = "Security:BearerAuth"
-			switch err := c.securityBearerAuth(ctx, GetMeOperation, r); {
+			stage = "Security:CookieAuth"
+			switch err := c.securityCookieAuth(ctx, GetMeOperation, r); {
 			case err == nil: // if NO error
 				satisfied[0] |= 1 << 0
 			case errors.Is(err, ogenerrors.ErrSkipClientSecurity):
 				// Skip this security.
 			default:
-				return res, errors.Wrap(err, "security \"BearerAuth\"")
+				return res, errors.Wrap(err, "security \"CookieAuth\"")
 			}
 		}
 
@@ -1164,14 +1176,14 @@ func (c *Client) sendListBookmarks(ctx context.Context, params ListBookmarksPara
 		type bitset = [1]uint8
 		var satisfied bitset
 		{
-			stage = "Security:BearerAuth"
-			switch err := c.securityBearerAuth(ctx, ListBookmarksOperation, r); {
+			stage = "Security:CookieAuth"
+			switch err := c.securityCookieAuth(ctx, ListBookmarksOperation, r); {
 			case err == nil: // if NO error
 				satisfied[0] |= 1 << 0
 			case errors.Is(err, ogenerrors.ErrSkipClientSecurity):
 				// Skip this security.
 			default:
-				return res, errors.Wrap(err, "security \"BearerAuth\"")
+				return res, errors.Wrap(err, "security \"CookieAuth\"")
 			}
 		}
 
@@ -1298,14 +1310,14 @@ func (c *Client) sendListTags(ctx context.Context, params ListTagsParams) (res L
 		type bitset = [1]uint8
 		var satisfied bitset
 		{
-			stage = "Security:BearerAuth"
-			switch err := c.securityBearerAuth(ctx, ListTagsOperation, r); {
+			stage = "Security:CookieAuth"
+			switch err := c.securityCookieAuth(ctx, ListTagsOperation, r); {
 			case err == nil: // if NO error
 				satisfied[0] |= 1 << 0
 			case errors.Is(err, ogenerrors.ErrSkipClientSecurity):
 				// Skip this security.
 			default:
-				return res, errors.Wrap(err, "security \"BearerAuth\"")
+				return res, errors.Wrap(err, "security \"CookieAuth\"")
 			}
 		}
 
@@ -1479,6 +1491,166 @@ func (c *Client) sendListUserBookmarks(ctx context.Context, params ListUserBookm
 
 	stage = "DecodeResponse"
 	result, err := decodeListUserBookmarksResponse(resp)
+	if err != nil {
+		return res, errors.Wrap(err, "decode response")
+	}
+
+	return result, nil
+}
+
+// Logout invokes logout operation.
+//
+// Revoke current session and clear session cookies.
+//
+// POST /auth/logout
+func (c *Client) Logout(ctx context.Context) (LogoutRes, error) {
+	res, err := c.sendLogout(ctx)
+	return res, err
+}
+
+func (c *Client) sendLogout(ctx context.Context) (res LogoutRes, err error) {
+	otelAttrs := []attribute.KeyValue{
+		otelogen.OperationID("logout"),
+		semconv.HTTPRequestMethodKey.String("POST"),
+		semconv.URLTemplateKey.String("/auth/logout"),
+	}
+	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
+
+	// Run stopwatch.
+	startTime := time.Now()
+	defer func() {
+		// Use floating point division here for higher precision (instead of Millisecond method).
+		elapsedDuration := time.Since(startTime)
+		c.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), metric.WithAttributes(otelAttrs...))
+	}()
+
+	// Increment request counter.
+	c.requests.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+
+	// Start a span for this request.
+	ctx, span := c.cfg.Tracer.Start(ctx, LogoutOperation,
+		trace.WithAttributes(otelAttrs...),
+		clientSpanKind,
+	)
+	// Track stage for error reporting.
+	var stage string
+	defer func() {
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, stage)
+			c.errors.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+		}
+		span.End()
+	}()
+
+	stage = "BuildURL"
+	u := uri.Clone(c.requestURL(ctx))
+	var pathParts [1]string
+	pathParts[0] = "/auth/logout"
+	uri.AddPathParts(u, pathParts[:]...)
+
+	stage = "EncodeRequest"
+	r, err := ht.NewRequest(ctx, "POST", u)
+	if err != nil {
+		return res, errors.Wrap(err, "create request")
+	}
+
+	stage = "SendRequest"
+	resp, err := c.cfg.Client.Do(r)
+	if err != nil {
+		return res, errors.Wrap(err, "do request")
+	}
+	body := resp.Body
+	defer func() {
+		// Drain the body to EOF before closing, so the underlying
+		// connection can be reused by the Transport regardless of the
+		// response status code. See https://github.com/ogen-go/ogen/issues/1670.
+		_, _ = io.Copy(io.Discard, body)
+		_ = body.Close()
+	}()
+
+	stage = "DecodeResponse"
+	result, err := decodeLogoutResponse(resp)
+	if err != nil {
+		return res, errors.Wrap(err, "decode response")
+	}
+
+	return result, nil
+}
+
+// RefreshSession invokes refreshSession operation.
+//
+// Rotate refresh token and issue new session cookies.
+//
+// POST /auth/refresh
+func (c *Client) RefreshSession(ctx context.Context) (RefreshSessionRes, error) {
+	res, err := c.sendRefreshSession(ctx)
+	return res, err
+}
+
+func (c *Client) sendRefreshSession(ctx context.Context) (res RefreshSessionRes, err error) {
+	otelAttrs := []attribute.KeyValue{
+		otelogen.OperationID("refreshSession"),
+		semconv.HTTPRequestMethodKey.String("POST"),
+		semconv.URLTemplateKey.String("/auth/refresh"),
+	}
+	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
+
+	// Run stopwatch.
+	startTime := time.Now()
+	defer func() {
+		// Use floating point division here for higher precision (instead of Millisecond method).
+		elapsedDuration := time.Since(startTime)
+		c.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), metric.WithAttributes(otelAttrs...))
+	}()
+
+	// Increment request counter.
+	c.requests.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+
+	// Start a span for this request.
+	ctx, span := c.cfg.Tracer.Start(ctx, RefreshSessionOperation,
+		trace.WithAttributes(otelAttrs...),
+		clientSpanKind,
+	)
+	// Track stage for error reporting.
+	var stage string
+	defer func() {
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, stage)
+			c.errors.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+		}
+		span.End()
+	}()
+
+	stage = "BuildURL"
+	u := uri.Clone(c.requestURL(ctx))
+	var pathParts [1]string
+	pathParts[0] = "/auth/refresh"
+	uri.AddPathParts(u, pathParts[:]...)
+
+	stage = "EncodeRequest"
+	r, err := ht.NewRequest(ctx, "POST", u)
+	if err != nil {
+		return res, errors.Wrap(err, "create request")
+	}
+
+	stage = "SendRequest"
+	resp, err := c.cfg.Client.Do(r)
+	if err != nil {
+		return res, errors.Wrap(err, "do request")
+	}
+	body := resp.Body
+	defer func() {
+		// Drain the body to EOF before closing, so the underlying
+		// connection can be reused by the Transport regardless of the
+		// response status code. See https://github.com/ogen-go/ogen/issues/1670.
+		_, _ = io.Copy(io.Discard, body)
+		_ = body.Close()
+	}()
+
+	stage = "DecodeResponse"
+	result, err := decodeRefreshSessionResponse(resp)
 	if err != nil {
 		return res, errors.Wrap(err, "decode response")
 	}
@@ -1734,14 +1906,14 @@ func (c *Client) sendUpdateBookmark(ctx context.Context, request *BookmarkInput,
 		type bitset = [1]uint8
 		var satisfied bitset
 		{
-			stage = "Security:BearerAuth"
-			switch err := c.securityBearerAuth(ctx, UpdateBookmarkOperation, r); {
+			stage = "Security:CookieAuth"
+			switch err := c.securityCookieAuth(ctx, UpdateBookmarkOperation, r); {
 			case err == nil: // if NO error
 				satisfied[0] |= 1 << 0
 			case errors.Is(err, ogenerrors.ErrSkipClientSecurity):
 				// Skip this security.
 			default:
-				return res, errors.Wrap(err, "security \"BearerAuth\"")
+				return res, errors.Wrap(err, "security \"CookieAuth\"")
 			}
 		}
 

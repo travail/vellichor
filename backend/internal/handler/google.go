@@ -7,12 +7,14 @@ import (
 	"math/rand/v2"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/travail/vellichor/backend/internal/api"
+	"github.com/travail/vellichor/backend/internal/crypto"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
 	"github.com/travail/vellichor/backend/internal/googleauth"
 )
@@ -55,13 +57,19 @@ func (h *Handler) EnableGoogle(p googleauth.Provider, secret []byte) {
 }
 
 // AuthGoogle returns the Google authorization URL, carrying a freshly signed
-// state.
-func (h *Handler) AuthGoogle(ctx context.Context) (*api.AuthUrl, error) {
+// state whose nonce hash is stored for one-time consumption on callback.
+func (h *Handler) AuthGoogle(ctx context.Context) (api.AuthGoogleRes, error) {
 	if h.google == nil {
 		return h.UnimplementedHandler.AuthGoogle(ctx)
 	}
-	state, err := h.google.states.Issue()
+	state, nonce, err := h.google.states.Issue()
 	if err != nil {
+		return nil, err
+	}
+	if err := h.queries.CreateOAuthState(ctx, db.CreateOAuthStateParams{
+		NonceHash: crypto.HashToken(nonce),
+		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(googleauth.StateTTL), Valid: true},
+	}); err != nil {
 		return nil, err
 	}
 	u, err := url.Parse(h.google.provider.AuthCodeURL(state))
@@ -71,21 +79,28 @@ func (h *Handler) AuthGoogle(ctx context.Context) (*api.AuthUrl, error) {
 	return &api.AuthUrl{AuthUrl: *u}, nil
 }
 
-// AuthGoogleCallback verifies the state, exchanges the authorization code for
-// the user's Google profile, links or creates the matching user, and issues a
-// JWT.
+// AuthGoogleCallback verifies and consumes the state once, exchanges the
+// authorization code for the user's Google profile, links or creates the
+// matching user, and issues session cookies.
 func (h *Handler) AuthGoogleCallback(ctx context.Context, req *api.GoogleCallbackInput) (api.AuthGoogleCallbackRes, error) {
 	if h.google == nil {
 		return h.UnimplementedHandler.AuthGoogleCallback(ctx, req)
 	}
 
-	if err := h.google.states.Verify(req.State.Or("")); err != nil {
-		return &api.Error{Message: invalidStateMessage}, nil
+	nonce, err := h.google.states.Verify(req.State.Or(""))
+	if err != nil {
+		return &api.AuthGoogleCallbackBadRequest{Message: invalidStateMessage}, nil
+	}
+	if _, err := h.queries.ConsumeOAuthState(ctx, crypto.HashToken(nonce)); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return &api.AuthGoogleCallbackBadRequest{Message: invalidStateMessage}, nil
+		}
+		return nil, err
 	}
 
 	profile, err := h.google.provider.Exchange(ctx, req.Code)
 	if errors.Is(err, googleauth.ErrInvalidCode) {
-		return &api.Error{Message: invalidCodeMessage}, nil
+		return &api.AuthGoogleCallbackBadRequest{Message: invalidCodeMessage}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -103,18 +118,18 @@ func (h *Handler) AuthGoogleCallback(ctx context.Context, req *api.GoogleCallbac
 		case googleResolved:
 			resolved = true
 		case googleRejected:
-			return &api.Error{Message: googleRejectedMessage}, nil
+			return &api.AuthGoogleCallbackBadRequest{Message: googleRejectedMessage}, nil
 		}
 	}
 	if !resolved {
 		return nil, errors.New("handler: Google user resolution kept losing races")
 	}
 
-	signed, err := h.tokens.Issue(user.ID)
+	userResp, err := h.issueSession(ctx, user)
 	if err != nil {
 		return nil, err
 	}
-	return &api.AuthToken{Token: signed}, nil
+	return userResp, nil
 }
 
 type googleOutcome int

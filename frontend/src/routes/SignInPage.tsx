@@ -27,9 +27,9 @@ export function SignInPage() {
     setError(undefined)
     setPending(true)
     try {
-      const { token } = await signInWithPassword({ email, password })
-      // The redirect above takes over once the token is stored.
-      signIn(token)
+      const user = await signInWithPassword({ email, password })
+      // The redirect above takes over once the session is stored.
+      signIn(user)
     } catch (caught) {
       setError(asApiError(caught))
       setPending(false)

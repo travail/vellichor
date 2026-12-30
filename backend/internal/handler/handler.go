@@ -41,6 +41,7 @@ type Handler struct {
 	queries     db.Querier
 	emailCipher *crypto.EmailCipher
 	tokens      *auth.TokenService
+	sessionCfg  auth.SessionCookieConfig
 	google      *googleSignIn // nil until EnableGoogle is called
 	// meta fetches the metadata of a newly bookmarked page. nil disables the
 	// fetch, which is the default.
@@ -56,8 +57,14 @@ func WithPageMetaFetcher(f pagemeta.Fetcher) Option {
 	return func(h *Handler) { h.meta = f }
 }
 
-// New builds a Handler. tokens issues the JWT returned by CompleteSignUp and
-// SignIn.
+// WithSessionCookieConfig configures session cookie attributes and TTLs.
+func WithSessionCookieConfig(cfg auth.SessionCookieConfig) Option {
+	return func(h *Handler) { h.sessionCfg = cfg }
+}
+
+// New builds a Handler. tokens issues the access JWT stored in the HttpOnly
+// session cookie by CompleteSignUp, SignIn, AuthGoogleCallback, and
+// RefreshSession.
 func New(pool *pgxpool.Pool, emailCipher *crypto.EmailCipher, tokens *auth.TokenService, opts ...Option) *Handler {
 	h := &Handler{
 		pool:        pool,

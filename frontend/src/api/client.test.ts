@@ -1,6 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
-import { getToken, setToken } from '../auth/tokenStore'
-import { ApiError, apiFetch, apiRequest } from './client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { advanceSessionEpoch, ApiError, apiFetch, apiRequest, setOnUnauthenticated } from './client'
 
 function stubFetch(response: Response) {
   const fetchMock = vi.fn().mockResolvedValue(response)
@@ -22,15 +21,23 @@ async function failure(promise: Promise<unknown>): Promise<ApiError> {
 }
 
 describe('apiFetch', () => {
-  it('prefixes /api, attaches the token and sends json', async () => {
-    setToken('t1')
+  afterEach(() => {
+    setOnUnauthenticated(null)
+    vi.restoreAllMocks()
+  })
+
+  it('prefixes /api, uses same-origin credentials, and sends json', async () => {
     const fetchMock = stubFetch(Response.json({ ok: true }))
 
     await expect(apiFetch('/bookmarks', { method: 'POST', json: { url: 'u' } })).resolves.toEqual({ ok: true })
 
     expect(fetchMock.mock.calls[0][0]).toBe('/api/bookmarks')
-    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST', body: '{"url":"u"}' })
-    expect(sentHeaders(fetchMock).get('Authorization')).toBe('Bearer t1')
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({
+      method: 'POST',
+      body: '{"url":"u"}',
+      credentials: 'same-origin',
+    })
+    expect(sentHeaders(fetchMock).has('Authorization')).toBe(false)
     expect(sentHeaders(fetchMock).get('Content-Type')).toBe('application/json')
   })
 
@@ -96,38 +103,129 @@ describe('apiFetch', () => {
   })
 })
 
-describe('401 handling', () => {
-  it('drops the token that was refused', async () => {
-    setToken('t1')
-    stubFetch(Response.json({ message: 'unauthorized', code: 'unauthorized' }, { status: 401 }))
+describe('401 handling and single-flight refresh', () => {
+  afterEach(() => {
+    setOnUnauthenticated(null)
+    vi.restoreAllMocks()
+  })
+
+  it('refreshes once across concurrent 401s and retries each request', async () => {
+    let refreshed = false
+    let refreshCalls = 0
+    const fetchMock = vi.fn<typeof fetch>(async (url) => {
+      if (url === '/api/auth/refresh') {
+        refreshCalls += 1
+        await Promise.resolve()
+        refreshed = true
+        return Response.json({ id: '1', name: 'tester' })
+      }
+      if (!refreshed) return new Response(null, { status: 401 })
+      return Response.json({ path: url })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const [a, b] = await Promise.all([apiFetch('/bookmarks'), apiFetch('/tags')])
+
+    expect(refreshCalls).toBe(1)
+    expect(a).toEqual({ path: '/api/bookmarks' })
+    expect(b).toEqual({ path: '/api/tags' })
+  })
+
+  it('does not pass caller AbortSignal to the shared refresh request', async () => {
+    let refreshSignal: AbortSignal | null | undefined
+    let meCalls = 0
+    const fetchMock = vi.fn<typeof fetch>(async (url, init) => {
+      if (url === '/api/auth/refresh') {
+        refreshSignal = init?.signal
+        return Response.json({ id: '1', name: 'tester' })
+      }
+      meCalls += 1
+      return meCalls === 1
+        ? new Response(null, { status: 401 })
+        : Response.json({ id: '1', name: 'tester' })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const controller = new AbortController()
+    await apiFetch('/users/me', { signal: controller.signal })
+
+    expect(refreshSignal).toBeUndefined()
+  })
+
+  it('calls onUnauthenticated when refresh returns 401', async () => {
+    const onUnauth = vi.fn()
+    setOnUnauthenticated(onUnauth)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () => new Response(null, { status: 401 })),
+    )
 
     await failure(apiFetch('/users/me'))
 
-    expect(getToken()).toBeNull()
+    expect(onUnauth).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps a token stored after the request was sent', async () => {
-    setToken('old')
+  it('does not call onUnauthenticated when refresh fails with 500', async () => {
+    const onUnauth = vi.fn()
+    setOnUnauthenticated(onUnauth)
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockImplementation(async () => {
-        setToken('new')
+      vi.fn<typeof fetch>(async (url) =>
+        new Response(null, { status: url === '/api/auth/refresh' ? 500 : 401 }),
+      ),
+    )
+
+    const err = await failure(apiFetch('/users/me'))
+
+    expect(err.status).toBe(500)
+    expect(onUnauth).not.toHaveBeenCalled()
+  })
+
+  it('ignores stale refresh 401 after session epoch advances', async () => {
+    const onUnauth = vi.fn()
+    setOnUnauthenticated(onUnauth)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (url) => {
+        if (url === '/api/auth/refresh') {
+          advanceSessionEpoch()
+          return new Response(null, { status: 401 })
+        }
         return new Response(null, { status: 401 })
       }),
     )
 
     await failure(apiFetch('/users/me'))
 
-    expect(getToken()).toBe('new')
+    expect(onUnauth).not.toHaveBeenCalled()
   })
 
-  it('neither sends nor drops the token on /signin', async () => {
-    setToken('t1')
+  it('converts a network error during refresh into ApiError(0)', async () => {
+    const onUnauth = vi.fn()
+    setOnUnauthenticated(onUnauth)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (url) => {
+        if (url === '/api/auth/refresh') throw new TypeError('offline')
+        return new Response(null, { status: 401 })
+      }),
+    )
+
+    const err = await failure(apiFetch('/users/me'))
+
+    expect(err.status).toBe(0)
+    expect(err.message).toBe('Cannot reach the server')
+    expect(onUnauth).not.toHaveBeenCalled()
+  })
+
+  it('does not attempt refresh on /signin', async () => {
+    const onUnauth = vi.fn()
+    setOnUnauthenticated(onUnauth)
     const fetchMock = stubFetch(Response.json({ message: 'invalid email or password' }, { status: 401 }))
 
     await failure(apiFetch('/signin', { method: 'POST', json: {} }))
 
-    expect(sentHeaders(fetchMock).has('Authorization')).toBe(false)
-    expect(getToken()).toBe('t1')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(onUnauth).not.toHaveBeenCalled()
   })
 })

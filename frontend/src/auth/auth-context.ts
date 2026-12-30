@@ -9,9 +9,10 @@ export type AuthState =
 
 export interface AuthContextValue {
   auth: AuthState
-  /** Stores the token returned by sign-in, sign-up or the Google callback. */
-  signIn: (token: string) => void
-  signOut: () => void
+  /** Stores the signed-in user returned by sign-in, sign-up or the Google callback. */
+  signIn: (user: User) => void
+  /** Calls POST /api/auth/logout and clears local session state. */
+  signOut: () => Promise<void>
   /** Loads the signed-in user again after an error. */
   retry: () => void
 }

@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react'
-import { ApiError } from '../api/client'
+import { useEffect, useRef, useState } from 'react'
+import { ApiError, getSessionEpoch } from '../api/client'
 import { exportBookmarks } from '../api/export'
 import { useAuth } from '../auth/auth-context'
-import { getToken, subscribeToken } from '../auth/tokenStore'
 import { ErrorNotice } from './ErrorNotice'
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -13,7 +12,7 @@ function fileName(date: Date): string {
   return `vellichor-bookmarks-${day}.html`
 }
 
-// The API wants a token, so a plain link cannot download the file.
+// The API requires the session cookie, so trigger download via fetch + blob.
 function save(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
@@ -26,30 +25,34 @@ function save(blob: Blob, name: string) {
 
 /**
  * Downloads the bookmarks of the signed-in user. Keep it mounted when signed
- * out: a refused token signs the user out, and the reason is shown here.
+ * out: a refused session signs the user out, and the reason is shown here.
  */
 export function ExportButton() {
   const { auth } = useAuth()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<ApiError>()
+  const prevUserIdRef = useRef<string | undefined>(auth.status === 'signed-in' ? auth.user.id : undefined)
 
-  // An error belongs to the session it happened in. The client drops a refused
-  // token before the request fails, so that 401 is not cleared by this.
-  useEffect(() => subscribeToken(() => setError(undefined)), [])
+  // Clear stale errors when switching to a newly signed-in session, while
+  // preserving a 401 session-expired error when transitioning to anonymous.
+  useEffect(() => {
+    const currentUserId = auth.status === 'signed-in' ? auth.user.id : undefined
+    if (currentUserId && currentUserId !== prevUserIdRef.current) {
+      setError(undefined)
+    }
+    prevUserIdRef.current = currentUserId
+  }, [auth])
 
   async function handleClick() {
     setError(undefined)
     setPending(true)
-    const sentWith = getToken()
+    const sentEpoch = getSessionEpoch()
     try {
       save(await exportBookmarks(), fileName(new Date()))
     } catch (caught) {
       const failure = caught instanceof ApiError ? caught : new ApiError(0, 'Export failed', { cause: caught })
-      // The session may have changed while waiting. A refused token also
-      // changes it, by signing out, and that is the one to explain.
-      const now = getToken()
-      const refused = failure.status === 401 && now === null
-      if (now !== sentWith && !refused) return
+      // Ignore failures from an earlier session generation unless it is a 401.
+      if (getSessionEpoch() !== sentEpoch && failure.status !== 401) return
       setError(
         failure.status === 401 ? new ApiError(401, 'Your session has expired. Sign in again to export.') : failure,
       )
@@ -60,7 +63,7 @@ export function ExportButton() {
 
   return (
     <div className="relative">
-      {auth.status !== 'anonymous' && (
+      {auth.status === 'signed-in' && (
         <button
           type="button"
           disabled={pending}

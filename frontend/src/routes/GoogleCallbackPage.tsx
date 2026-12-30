@@ -42,9 +42,9 @@ export function GoogleCallbackPage() {
     sent.current = true
     clearPendingGoogleSignIn()
     completeGoogleSignIn({ code: callback.code, state: callback.state })
-      .then(({ token }) => {
+      .then((user) => {
         // The user asked to sign in, so finish that even if they have moved on.
-        signIn(token)
+        signIn(user)
         if (isMounted()) return navigate(callback.from, { replace: true })
       })
       .catch((caught: unknown) => {

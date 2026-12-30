@@ -4,8 +4,9 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../auth/AuthProvider'
 import { readPendingGoogleSignIn } from '../auth/googleSignIn'
-import { getToken, setToken } from '../auth/tokenStore'
 import { routes } from '../router'
+
+const testUser = { id: '1', name: 'tester' }
 
 function renderAt(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
@@ -19,10 +20,15 @@ function renderAt(path: string) {
   return router
 }
 
-/** Answers by path; /users/me always succeeds. */
-function stubApi(responses: Record<string, () => Response>) {
+/** Answers by path; /users/me defaults to 401 (anonymous) unless signedIn is true. */
+function stubApi(responses: Record<string, () => Response>, signedIn = false) {
   const fetchMock = vi.fn<typeof fetch>((path) => {
-    if (path === '/api/users/me') return Promise.resolve(Response.json({ id: '1', name: 'tester' }))
+    if (path === '/api/users/me') {
+      return Promise.resolve(signedIn ? Response.json(testUser) : new Response(null, { status: 401 }))
+    }
+    if (path === '/api/auth/refresh') {
+      return Promise.resolve(new Response(null, { status: 401 }))
+    }
     const respond = responses[path as string]
     return Promise.resolve(respond ? respond() : new Response(null, { status: 404 }))
   })
@@ -54,6 +60,7 @@ describe('sign up with an email address', () => {
     const fetchMock = stubApi({ '/api/signup': () => new Response(null, { status: 204 }) })
     renderAt('/signup')
 
+    await screen.findByRole('heading', { name: 'Sign up' })
     submitEmail()
 
     expect(await screen.findByRole('status')).toHaveTextContent('new@example.com')
@@ -65,11 +72,13 @@ describe('sign up with an email address', () => {
   it.each([
     ['a used address', 409, { message: 'email already in use' }, 'email already in use'],
     ['an address the server rejects', 400, { message: 'invalid email', code: 'invalid_request' }, 'invalid email'],
+    ['a rate limit response', 429, { message: 'too many requests' }, 'too many requests'],
     ['a server failure', 500, { message: 'internal server error', code: 'internal_error' }, 'internal server error'],
   ])('shows why %s failed', async (_name, status, body, shown) => {
     stubApi({ '/api/signup': () => Response.json(body, { status }) })
     renderAt('/signup')
 
+    await screen.findByRole('heading', { name: 'Sign up' })
     submitEmail()
 
     expect(await screen.findByRole('alert')).toHaveTextContent(shown)
@@ -77,26 +86,17 @@ describe('sign up with an email address', () => {
   })
 
   it('is not shown to a signed-in user', async () => {
-    stubApi({})
-    setToken('t1')
+    stubApi({}, true)
     const router = renderAt('/signup')
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
   })
 
-  it('stays on the sign-up page when a stored token is expired', async () => {
-    setToken('expired')
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>((path) => {
-        if (path === '/api/users/me') return Promise.resolve(new Response(null, { status: 401 }))
-        return Promise.resolve(new Response(null, { status: 404 }))
-      }),
-    )
+  it('stays on the sign-up page when unauthenticated', async () => {
+    stubApi({}, false)
     const router = renderAt('/signup')
 
     expect(await screen.findByRole('heading', { name: 'Sign up' })).toBeInTheDocument()
-    await waitFor(() => expect(getToken()).toBeNull())
     expect(router.state.location.pathname).toBe('/signup')
   })
 })
@@ -110,6 +110,7 @@ describe('sign up with Google', () => {
     stubApi({ '/api/auth/google': () => Response.json({ authUrl: googleUrl }) })
     renderAt('/signup')
 
+    await screen.findByRole('heading', { name: 'Sign up' })
     click('Sign up with Google')
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith(googleUrl))
@@ -120,7 +121,7 @@ describe('sign up with Google', () => {
     vi.stubGlobal('location', { assign: vi.fn() })
     stubApi({ '/api/auth/google': () => Response.json({ authUrl: googleUrl }) })
     renderAt('/signup')
-    const button = screen.getByRole('button', { name: 'Sign up with Google' })
+    const button = await screen.findByRole('button', { name: 'Sign up with Google' })
     fireEvent.click(button)
     await waitFor(() => expect(readPendingGoogleSignIn()).not.toBeNull())
     expect(button).toBeDisabled()
@@ -136,6 +137,7 @@ describe('sign up with Google', () => {
     stubApi({ '/api/auth/google': () => new Response(null, { status: 501 }) })
     renderAt('/signup')
 
+    await screen.findByRole('heading', { name: 'Sign up' })
     click('Sign up with Google')
 
     expect(await screen.findByRole('status')).toHaveTextContent('not set up')
@@ -147,6 +149,7 @@ describe('sign up with Google', () => {
     stubApi({ '/api/auth/google': () => new Response(null, { status: 500 }) })
     renderAt('/signup')
 
+    await screen.findByRole('heading', { name: 'Sign up' })
     click('Sign up with Google')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Request failed with status 500')
@@ -174,14 +177,13 @@ describe('opening the verification link', () => {
 
   it('creates the account, signs in and goes to the bookmarks', async () => {
     const { fetchMock, router } = await openForm({
-      '/api/signup/complete': () => Response.json({ token: 't1' }),
+      '/api/signup/complete': () => Response.json(testUser),
     })
     expect(screen.getByLabelText('Email')).toHaveValue('new@example.com')
 
     fill()
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
-    expect(getToken()).toBe('t1')
     expect(bodiesSentTo(fetchMock, '/api/signup/complete')).toEqual([
       { token: 'tok', name: 'new-user', password: 'password1234' },
     ])
@@ -193,7 +195,7 @@ describe('opening the verification link', () => {
     ['72 bytes', 'a'.repeat(72)],
   ])('sends a password of %s', async (_name, password) => {
     const { fetchMock } = await openForm({
-      '/api/signup/complete': () => Response.json({ token: 't1' }),
+      '/api/signup/complete': () => Response.json(testUser),
     })
 
     fill('new-user', password)
@@ -219,7 +221,6 @@ describe('opening the verification link', () => {
   it.each([
     ['no password', '', '', 'Enter a password.'],
     ['a password of 11 characters', 'a'.repeat(11), 'a'.repeat(11), 'Use at least 12 characters.'],
-    // 22 UTF-16 units: characters are counted as code points.
     ['a password of 11 emoji', '🔑'.repeat(11), '🔑'.repeat(11), 'Use at least 12 characters.'],
     ['a password over 72 bytes', 'あ'.repeat(25), 'あ'.repeat(25), 'Use at most 72 bytes'],
     ['two different passwords', 'password1234', 'password1245', 'The passwords do not match.'],
@@ -244,7 +245,6 @@ describe('opening the verification link', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
     expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled()
     expect(screen.getByRole('link', { name: 'Start over' })).toHaveAttribute('href', '/signup')
-    expect(getToken()).toBeNull()
   })
 
   it('sends the user back to the first step when the link is not valid', async () => {
@@ -273,20 +273,11 @@ describe('opening the verification link', () => {
     expect(await screen.findByLabelText('Name')).toBeInTheDocument()
   })
 
-  it('stays on the verification page when a stored token is expired', async () => {
-    setToken('expired')
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>((path) => {
-        if (path === '/api/users/me') return Promise.resolve(new Response(null, { status: 401 }))
-        if (path === '/api/signup/verify/tok') return Promise.resolve(Response.json({ email: 'new@example.com' }))
-        return Promise.resolve(new Response(null, { status: 404 }))
-      }),
-    )
+  it('stays on the verification page when unauthenticated', async () => {
+    stubApi(verify, false)
     const router = renderAt('/signup/verify/tok')
 
     expect(await screen.findByLabelText('Name')).toBeInTheDocument()
-    await waitFor(() => expect(getToken()).toBeNull())
     expect(router.state.location.pathname).toBe('/signup/verify/tok')
   })
 })

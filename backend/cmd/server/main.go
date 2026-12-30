@@ -33,6 +33,7 @@ import (
 	"github.com/travail/vellichor/backend/internal/handler"
 	"github.com/travail/vellichor/backend/internal/httpmw"
 	"github.com/travail/vellichor/backend/internal/pagemeta"
+	"github.com/travail/vellichor/backend/internal/ratelimit"
 )
 
 // shutdownTimeout is how long in-flight requests get to finish once a
@@ -47,8 +48,11 @@ const (
 	idleTimeout       = 60 * time.Second
 )
 
-// jwtTTL is how long issued JWTs remain valid.
-const jwtTTL = 24 * time.Hour
+// accessTokenTTL is how long issued access JWTs remain valid.
+const accessTokenTTL = 15 * time.Minute
+
+// refreshTokenTTL is how long issued refresh tokens remain valid.
+const refreshTokenTTL = 30 * 24 * time.Hour
 
 // verificationTokenCleanupInterval is how often expired verification_tokens
 // rows are purged. It matches the tokens' own TTL (see
@@ -58,6 +62,12 @@ const verificationTokenCleanupInterval = time.Hour
 
 // readinessTimeout bounds each /readyz database ping.
 const readinessTimeout = 2 * time.Second
+
+// authRecordCleanupInterval is how often expired refresh tokens, oauth states,
+// and idle rate limiter buckets are purged.
+const authRecordCleanupInterval = 15 * time.Minute
+
+const rateLimitMaxIdle = 10 * time.Minute
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
@@ -89,15 +99,26 @@ func run(logger *slog.Logger) error {
 		return fmt.Errorf("build email cipher: %w", err)
 	}
 
-	tokens := auth.NewTokenService(cfg.JWTSecret, jwtTTL)
+	tokens := auth.NewTokenService(cfg.JWTSecret, accessTokenTTL)
 	securityHandler := auth.NewSecurityHandler(tokens)
-	h := handler.New(pool, emailCipher, tokens, handler.WithPageMetaFetcher(pagemeta.NewHTTPFetcher()))
+	sessionCfg := auth.SessionCookieConfig{
+		Secure:     cfg.CookieSecure,
+		AccessTTL:  accessTokenTTL,
+		RefreshTTL: refreshTokenTTL,
+	}
+	h := handler.New(
+		pool,
+		emailCipher,
+		tokens,
+		handler.WithPageMetaFetcher(pagemeta.NewHTTPFetcher()),
+		handler.WithSessionCookieConfig(sessionCfg),
+	)
 	if cfg.Google.Enabled() {
 		h.EnableGoogle(googleauth.NewProvider(googleauth.Config{
 			ClientID:     cfg.Google.ClientID,
 			ClientSecret: cfg.Google.ClientSecret,
 			RedirectURL:  cfg.Google.RedirectURL,
-		}, nil), cfg.JWTSecret)
+		}, nil), cfg.OAuthStateSecret)
 	}
 
 	server, err := api.NewServer(
@@ -121,19 +142,37 @@ func run(logger *slog.Logger) error {
 
 	cleanupCtx, cancelCleanup := context.WithCancel(ctx)
 	var wg sync.WaitGroup
-	wg.Add(1)
+	queries := db.New(pool)
+	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		cleanup.RunVerificationTokens(cleanupCtx, db.New(pool), verificationTokenCleanupInterval)
+		cleanup.RunVerificationTokens(cleanupCtx, queries, verificationTokenCleanupInterval)
 	}()
+	go func() {
+		defer wg.Done()
+		cleanup.RunAuthRecords(cleanupCtx, queries, authRecordCleanupInterval)
+	}()
+
+	rules := defaultRateLimitRules()
+	for _, r := range rules {
+		wg.Add(1)
+		go func(l *ratelimit.Limiter) {
+			defer wg.Done()
+			l.RunCleanup(cleanupCtx, authRecordCleanupInterval, rateLimitMaxIdle)
+		}(r.Limiter)
+	}
 	// Defers run LIFO, so cancelCleanup and wg.Wait finish before pool.Close.
 	defer wg.Wait()
 	defer cancelCleanup()
 
-	root := newRootHandler(server, staticFS, pool.Ping)
-	wrapped := httpmw.RequestID(httpmw.AccessLog(logger)(root))
-
-	return serve(ctx, cfg.ServerAddr, wrapped)
+	opts := rootOptions{
+		rateLimitRules: rules,
+		allowedOrigins: cfg.AllowedOrigins,
+		trustProxy:     cfg.TrustProxy,
+		readyCheck:     pool.Ping,
+	}
+	root := newRootHandler(server, staticFS, opts)
+	return serve(ctx, cfg.ServerAddr, httpmw.RequestID(httpmw.AccessLog(logger)(root)))
 }
 
 // validateStaticDir checks that dir exists and contains an index.html file so
@@ -157,22 +196,44 @@ func validateStaticDir(dir string) error {
 	return nil
 }
 
-// newRootHandler mounts health probes, the API under /api/ (stripping the
-// prefix) and, when staticFS is non-nil, serves the built SPA for all other
-// paths. When readyCheck is nil, /readyz responds with 503 Service Unavailable.
-func newRootHandler(apiHandler http.Handler, staticFS fs.FS, readyCheck func(context.Context) error) http.Handler {
+type rootOptions struct {
+	rateLimitRules []ratelimit.Rule
+	allowedOrigins []string
+	trustProxy     bool
+	readyCheck     func(context.Context) error
+}
+
+func defaultRateLimitRules() []ratelimit.Rule {
+	return []ratelimit.Rule{
+		{Method: http.MethodPost, Path: "/api/signup", Limiter: ratelimit.New(5, time.Minute)},
+		{Method: http.MethodPost, Path: "/api/signin", Limiter: ratelimit.New(10, time.Minute)},
+		{Method: http.MethodGet, Path: "/api/signup/verify/", Prefix: true, Limiter: ratelimit.New(20, time.Minute)},
+		{Method: http.MethodPost, Path: "/api/signup/complete", Limiter: ratelimit.New(10, time.Minute)},
+		{Method: http.MethodGet, Path: "/api/auth/google", Limiter: ratelimit.New(20, time.Minute)},
+		{Method: http.MethodPost, Path: "/api/auth/google/callback", Limiter: ratelimit.New(10, time.Minute)},
+		{Method: http.MethodPost, Path: "/api/auth/refresh", Limiter: ratelimit.New(30, time.Minute)},
+		{Method: http.MethodPost, Path: "/api/auth/logout", Limiter: ratelimit.New(30, time.Minute)},
+	}
+}
+
+// newRootHandler mounts health probes, the API under /api/ (wrapping it with
+// rate limiting, CSRF protection, and cookie jar middleware before stripping
+// the prefix) and, when staticFS is non-nil, serves the built SPA for all
+// other paths. When opts.readyCheck is nil, /readyz responds with 503 Service
+// Unavailable.
+func newRootHandler(apiHandler http.Handler, staticFS fs.FS, opts rootOptions) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeStatusJSON(w, http.StatusOK, "ok")
 	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		if readyCheck == nil {
+		if opts.readyCheck == nil {
 			writeStatusJSON(w, http.StatusServiceUnavailable, "unavailable")
 			return
 		}
 		checkCtx, cancel := context.WithTimeout(r.Context(), readinessTimeout)
 		defer cancel()
-		if err := readyCheck(checkCtx); err != nil {
+		if err := opts.readyCheck(checkCtx); err != nil {
 			slog.ErrorContext(r.Context(), "readiness check failed",
 				"request_id", httpmw.RequestIDFromContext(r.Context()),
 				"error", err,
@@ -184,7 +245,16 @@ func newRootHandler(apiHandler http.Handler, staticFS fs.FS, readyCheck func(con
 	})
 	// Return 404 for bare /api instead of ServeMux's automatic 301 to /api/.
 	mux.HandleFunc("/api", http.NotFound)
-	mux.Handle("/api/", http.StripPrefix("/api", apiHandler))
+	wrapped := ratelimit.Middleware(
+		opts.rateLimitRules,
+		opts.trustProxy,
+		auth.CSRFMiddleware(
+			opts.allowedOrigins,
+			opts.trustProxy,
+			auth.CookieJarMiddleware(http.StripPrefix("/api", apiHandler)),
+		),
+	)
+	mux.Handle("/api/", wrapped)
 	if staticFS != nil {
 		mux.Handle("/", newSPAHandler(staticFS))
 	}

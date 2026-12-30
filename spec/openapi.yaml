@@ -12,14 +12,14 @@ servers:
     description: Production
 
 security:
-  - bearerAuth: []
+  - cookieAuth: []
 
 components:
   securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: vellichor_access
 
   schemas:
     Page:
@@ -267,14 +267,6 @@ components:
           type: string
           format: uri
 
-    AuthToken:
-      type: object
-      required:
-        - token
-      properties:
-        token:
-          type: string
-
     GoogleCallbackInput:
       type: object
       required:
@@ -316,15 +308,15 @@ paths:
               $ref: "#/components/schemas/SignUpInput"
       responses:
         "204":
-          description: Verification email sent
+          description: Verification email request accepted
         "400":
           description: Bad request
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-        "409":
-          description: Email already in use
+        "429":
+          description: Too many requests
           content:
             application/json:
               schema:
@@ -354,6 +346,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "429":
+          description: Too many requests
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /signup/complete:
     post:
@@ -368,11 +366,11 @@ paths:
               $ref: "#/components/schemas/CompleteSignUpInput"
       responses:
         "200":
-          description: Account created, JWT token issued
+          description: Account created, session cookies set
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AuthToken"
+                $ref: "#/components/schemas/User"
         "400":
           description: Invalid or expired token, invalid name, or invalid password
           content:
@@ -381,6 +379,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "409":
           description: Name or email already in use
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Too many requests
           content:
             application/json:
               schema:
@@ -399,13 +403,59 @@ paths:
               $ref: "#/components/schemas/SignInInput"
       responses:
         "200":
-          description: JWT token issued
+          description: Signed in, session cookies set
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AuthToken"
+                $ref: "#/components/schemas/User"
         "401":
           description: Invalid email or password
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Too many requests
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /auth/refresh:
+    post:
+      summary: Rotate refresh token and issue new session cookies
+      operationId: refreshSession
+      security: []
+      responses:
+        "200":
+          description: Session refreshed, new session cookies set
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          description: Invalid, expired, or reused refresh token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Too many requests
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /auth/logout:
+    post:
+      summary: Revoke current session and clear session cookies
+      operationId: logout
+      security: []
+      responses:
+        "204":
+          description: Logged out
+        "429":
+          description: Too many requests
           content:
             application/json:
               schema:
@@ -423,10 +473,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuthUrl"
+        "429":
+          description: Too many requests
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /auth/google/callback:
     post:
-      summary: Exchange Google authorization code for a JWT
+      summary: Exchange Google authorization code for session cookies
       operationId: authGoogleCallback
       security: []
       requestBody:
@@ -437,13 +493,19 @@ paths:
               $ref: "#/components/schemas/GoogleCallbackInput"
       responses:
         "200":
-          description: JWT token
+          description: Signed in, session cookies set
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AuthToken"
+                $ref: "#/components/schemas/User"
         "400":
-          description: Invalid authorization code
+          description: Invalid authorization code or state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Too many requests
           content:
             application/json:
               schema:

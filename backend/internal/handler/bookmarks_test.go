@@ -90,13 +90,13 @@ func (f *bookmarksFixture) count(t *testing.T, sql string, args ...any) int {
 
 func bookmarksAuthedContext(t *testing.T, h *Handler, userID uuid.UUID) context.Context {
 	t.Helper()
-	ctx, err := auth.NewSecurityHandler(h.tokens).HandleBearerAuth(
+	ctx, err := auth.NewSecurityHandler(h.tokens).HandleCookieAuth(
 		context.Background(),
 		api.CreateBookmarkOperation,
-		api.BearerAuth{Token: tagsBearerToken(t, h, userID)},
+		api.CookieAuth{APIKey: tagsBearerToken(t, h, userID)},
 	)
 	if err != nil {
-		t.Fatalf("HandleBearerAuth: %v", err)
+		t.Fatalf("HandleCookieAuth: %v", err)
 	}
 	return ctx
 }
@@ -350,7 +350,7 @@ func TestCreateBookmarkHTTP(t *testing.T) {
 		}
 		req.Header.Set("Content-Type", "application/json")
 		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
+			req.AddCookie(&http.Cookie{Name: auth.AccessCookieName, Value: token})
 		}
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
@@ -454,13 +454,13 @@ func TestCreateBookmarkConcurrent(t *testing.T) {
 	}
 	// call is like createAs but safe off the test goroutine (no t.Fatalf).
 	call := func(userID uuid.UUID, req *api.BookmarkInput) api.CreateBookmarkRes {
-		ctx, err := auth.NewSecurityHandler(h.tokens).HandleBearerAuth(
+		ctx, err := auth.NewSecurityHandler(h.tokens).HandleCookieAuth(
 			context.Background(),
 			api.CreateBookmarkOperation,
-			api.BearerAuth{Token: mustToken(h, userID)},
+			api.CookieAuth{APIKey: mustToken(h, userID)},
 		)
 		if err != nil {
-			t.Errorf("HandleBearerAuth: %v", err)
+			t.Errorf("HandleCookieAuth: %v", err)
 			return nil
 		}
 		res, err := h.CreateBookmark(ctx, req)

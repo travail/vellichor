@@ -108,7 +108,7 @@ func TestBookmarkNoteHTTP(t *testing.T) {
 		}
 		req.Header.Set("Content-Type", "application/json")
 		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
+			req.AddCookie(&http.Cookie{Name: auth.AccessCookieName, Value: token})
 		}
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {

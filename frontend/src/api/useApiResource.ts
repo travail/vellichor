@@ -13,7 +13,7 @@ const initialState = { data: undefined, error: undefined, loading: true }
 /**
  * Loads data with fetcher. A change of deps discards the old data; reload()
  * keeps it on screen while fetching again. A 401 needs no handling here: the
- * client drops the token and RequireSession redirects.
+ * client attempts a refresh and notifies AuthProvider when unauthenticated.
  */
 export function useApiResource<T>(
   fetcher: (signal: AbortSignal) => Promise<T>,
