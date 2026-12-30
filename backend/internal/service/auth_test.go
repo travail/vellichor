@@ -29,6 +29,8 @@ type fakeAuthRepo struct {
 	getUserByEmailFn       func(ctx context.Context, email string) (db.User, error)
 	getUserByNameFn        func(ctx context.Context, name string) (db.User, error)
 	getUserByIDFn          func(ctx context.Context, id uuid.UUID) (db.User, error)
+	getUserByGoogleSubFn   func(ctx context.Context, googleSub pgtype.Text) (db.User, error)
+	linkGoogleSubFn        func(ctx context.Context, arg db.LinkGoogleSubParams) (db.User, error)
 	createUserFn           func(ctx context.Context, arg db.CreateUserParams) (db.User, error)
 	createRefreshFn        func(ctx context.Context, arg db.CreateRefreshTokenParams) (db.RefreshToken, error)
 	getRefreshForUpdateFn  func(ctx context.Context, hash string) (db.RefreshToken, error)
@@ -78,6 +80,20 @@ func (f *fakeAuthRepo) GetUserByID(ctx context.Context, id uuid.UUID) (db.User, 
 		return f.getUserByIDFn(ctx, id)
 	}
 	return db.User{}, pgx.ErrNoRows
+}
+
+func (f *fakeAuthRepo) GetUserByGoogleSub(ctx context.Context, googleSub pgtype.Text) (db.User, error) {
+	if f.getUserByGoogleSubFn != nil {
+		return f.getUserByGoogleSubFn(ctx, googleSub)
+	}
+	return db.User{}, pgx.ErrNoRows
+}
+
+func (f *fakeAuthRepo) LinkGoogleSub(ctx context.Context, arg db.LinkGoogleSubParams) (db.User, error) {
+	if f.linkGoogleSubFn != nil {
+		return f.linkGoogleSubFn(ctx, arg)
+	}
+	return db.User{ID: arg.ID, GoogleSub: arg.GoogleSub}, nil
 }
 
 func (f *fakeAuthRepo) CreateUser(ctx context.Context, arg db.CreateUserParams) (db.User, error) {
@@ -313,4 +329,63 @@ func TestDummyPasswordHashCost(t *testing.T) {
 	if cost != bcrypt.DefaultCost {
 		t.Fatalf("cost = %d, want bcrypt.DefaultCost (%d), the cost SignUp uses", cost, bcrypt.DefaultCost)
 	}
+}
+
+func TestGoogleEmailNormalizationAndBlank(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("links case-insensitively to an existing password user", func(t *testing.T) {
+		existingID := uuid.New()
+		const existingEmail = "alice.test@example.com"
+		var lookedUpEmail string
+		var linkedSub string
+		repo := &fakeAuthRepo{
+			getUserByEmailFn: func(ctx context.Context, email string) (db.User, error) {
+				lookedUpEmail = email
+				if email == existingEmail {
+					return db.User{ID: existingID, Email: existingEmail}, nil
+				}
+				return db.User{}, pgx.ErrNoRows
+			},
+			linkGoogleSubFn: func(ctx context.Context, arg db.LinkGoogleSubParams) (db.User, error) {
+				linkedSub = arg.GoogleSub.String
+				return db.User{ID: arg.ID, Email: existingEmail, GoogleSub: arg.GoogleSub}, nil
+			},
+		}
+		svc := NewAuthService(repo, newTestEmailCipher(t), auth.NewTokenService([]byte("test-secret-0123456789abcdef0123"), time.Minute), time.Hour)
+
+		user, outcome, err := svc.resolveGoogleUser(ctx, googleauth.Profile{
+			Sub:           "sub-123",
+			Email:         "  ALICE.TEST@EXAMPLE.COM ",
+			EmailVerified: true,
+			Name:          "Alice",
+		})
+		if err != nil {
+			t.Fatalf("resolveGoogleUser: %v", err)
+		}
+		if lookedUpEmail != existingEmail {
+			t.Errorf("lookedUpEmail = %q, want %q", lookedUpEmail, existingEmail)
+		}
+		if linkedSub != "sub-123" || outcome != googleResolved || user.ID != existingID {
+			t.Errorf("outcome = %v, user.ID = %s, linkedSub = %q, want googleResolved, %s, %q", outcome, user.ID, linkedSub, existingID, "sub-123")
+		}
+	})
+
+	t.Run("rejects whitespace-only email after trimming", func(t *testing.T) {
+		repo := &fakeAuthRepo{}
+		svc := NewAuthService(repo, newTestEmailCipher(t), auth.NewTokenService([]byte("test-secret-0123456789abcdef0123"), time.Minute), time.Hour)
+
+		_, outcome, err := svc.resolveGoogleUser(ctx, googleauth.Profile{
+			Sub:           "sub-blank",
+			Email:         "   ",
+			EmailVerified: true,
+			Name:          "Blank",
+		})
+		if err != nil {
+			t.Fatalf("resolveGoogleUser: %v", err)
+		}
+		if outcome != googleRejected {
+			t.Errorf("outcome = %v, want googleRejected", outcome)
+		}
+	})
 }
