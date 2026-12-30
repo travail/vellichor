@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { ApiError } from './client'
+import { advanceSessionEpoch, ApiError } from './client'
+import { invalidateResourceCache, setCachedResource } from './resourceCache'
 import { useApiResource } from './useApiResource'
 
 describe('useApiResource', () => {
@@ -26,5 +27,53 @@ describe('useApiResource', () => {
     rerender({ id: 2 })
 
     expect(result.current).toMatchObject({ data: undefined, loading: true })
+  })
+
+  it('returns fresh cached data immediately without refetching', async () => {
+    setCachedResource('items:1', 'cached-value')
+    const fetcher = vi.fn().mockResolvedValue('fresh-value')
+
+    const { result } = renderHook(() => useApiResource(fetcher, [1], { cacheKey: 'items:1', staleTimeMs: 30_000 }))
+
+    expect(result.current).toMatchObject({ data: 'cached-value', error: undefined, loading: false })
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('shows invalidated cached data while revalidating in the background', async () => {
+    setCachedResource('items:2', 'old-value')
+    invalidateResourceCache('items:')
+    const fetcher = vi.fn().mockResolvedValue('new-value')
+
+    const { result } = renderHook(() => useApiResource(fetcher, [2], { cacheKey: 'items:2', staleTimeMs: 60_000 }))
+
+    expect(result.current).toMatchObject({ data: 'old-value', loading: false })
+    await waitFor(() => expect(result.current.data).toBe('new-value'))
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not fetch when enabled is false', () => {
+    const fetcher = vi.fn().mockResolvedValue('value')
+
+    const { result } = renderHook(() =>
+      useApiResource(fetcher, [], { cacheKey: 'items:disabled', enabled: false }),
+    )
+
+    expect(result.current).toMatchObject({ data: undefined, error: undefined, loading: false })
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('discards an in-flight response when the session epoch advances', async () => {
+    let resolveFetch: (value: string) => void = () => {}
+    const fetcher = vi.fn(() => new Promise<string>((resolve) => (resolveFetch = resolve)))
+
+    const { result } = renderHook(() => useApiResource(fetcher, [], { cacheKey: 'items:epoch' }))
+
+    advanceSessionEpoch()
+    await act(async () => {
+      resolveFetch('previous-user-data')
+      await Promise.resolve()
+    })
+
+    expect(result.current.data).toBeUndefined()
   })
 })

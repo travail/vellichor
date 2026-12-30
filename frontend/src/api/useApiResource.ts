@@ -1,54 +1,126 @@
-import { useCallback, useEffect, useState, type DependencyList } from 'react'
+import { useCallback, useEffect, useRef, useState, type DependencyList } from 'react'
 import { asApiError } from './asApiError'
-import type { ApiError } from './client'
+import { getSessionEpoch, type ApiError } from './client'
+import { getCachedResource, isCacheFresh, setCachedResource } from './resourceCache'
+
+const DEFAULT_STALE_TIME_MS = 30_000
+
+export interface UseApiResourceOptions {
+  /** Cache key for in-memory stale-while-revalidate caching. Omit to disable caching. */
+  cacheKey?: string
+  /** Duration in milliseconds before cached data is revalidated in the background. */
+  staleTimeMs?: number
+  /** When false, the fetcher is not called and loading is false. Defaults to true. */
+  enabled?: boolean
+}
 
 interface ApiResourceState<T> {
+  cacheKey?: string
   data: T | undefined
   error: ApiError | undefined
   loading: boolean
 }
 
-const initialState = { data: undefined, error: undefined, loading: true }
+const initialState: ApiResourceState<never> = { data: undefined, error: undefined, loading: true }
 
 /**
- * Loads data with fetcher. A change of deps discards the old data; reload()
- * keeps it on screen while fetching again. A 401 needs no handling here: the
- * client attempts a refresh and notifies AuthProvider when unauthenticated.
+ * Loads data with fetcher. When cacheKey is given, cached data is shown
+ * immediately while stale or invalidated entries revalidate in the background.
+ * Without cacheKey, a change of deps discards the old data. reload() keeps
+ * existing data on screen while fetching again. A 401 needs no handling here:
+ * the client attempts a refresh and notifies AuthProvider when unauthenticated.
  */
 export function useApiResource<T>(
   fetcher: (signal: AbortSignal) => Promise<T>,
   deps: DependencyList,
-): ApiResourceState<T> & { reload: () => void } {
+  options?: UseApiResourceOptions,
+): { data: T | undefined; error: ApiError | undefined; loading: boolean; reload: () => void } {
+  const cacheKey = options?.cacheKey
+  const staleTimeMs = options?.staleTimeMs ?? DEFAULT_STALE_TIME_MS
+  const enabled = options?.enabled ?? true
+
   const [state, setState] = useState<ApiResourceState<T>>(initialState)
   const [attempt, setAttempt] = useState(0)
+  const lastAttemptRef = useRef(0)
+
+  const cached = cacheKey !== undefined ? getCachedResource<T>(cacheKey) : undefined
 
   // Resetting in the cleanup avoids a synchronous setState in an effect body.
   useEffect(
-    () => () => setState(initialState),
+    () => () => {
+      if (cacheKey === undefined) setState(initialState)
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    deps,
+    [...deps, cacheKey],
   )
 
   useEffect(() => {
+    if (!enabled) return
+
+    const forced = attempt !== lastAttemptRef.current
+    lastAttemptRef.current = attempt
+
+    if (!forced && cacheKey !== undefined) {
+      const entry = getCachedResource<T>(cacheKey)
+      if (entry !== undefined && isCacheFresh(entry, staleTimeMs)) {
+        return
+      }
+    }
+
     const controller = new AbortController()
+    const startedEpoch = getSessionEpoch()
+
     fetcher(controller.signal)
       .then((data) => {
-        if (controller.signal.aborted) return
-        setState({ data, error: undefined, loading: false })
+        if (controller.signal.aborted || getSessionEpoch() !== startedEpoch) return
+        if (cacheKey !== undefined) {
+          setCachedResource(cacheKey, data)
+        }
+        setState({ cacheKey, data, error: undefined, loading: false })
       })
       .catch((error: unknown) => {
-        if (controller.signal.aborted) return
-        setState((previous) => ({ data: previous.data, error: asApiError(error), loading: false }))
+        if (controller.signal.aborted || getSessionEpoch() !== startedEpoch) return
+        const apiError = asApiError(error)
+        setState((previous) => {
+          const fallback =
+            cacheKey !== undefined
+              ? (previous.cacheKey === cacheKey ? previous.data : getCachedResource<T>(cacheKey)?.data)
+              : previous.data
+          return { cacheKey, data: fallback, error: apiError, loading: false }
+        })
       })
     return () => controller.abort()
     // The caller recreates fetcher whenever deps change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, attempt])
+  }, [...deps, cacheKey, staleTimeMs, enabled, attempt])
 
   const reload = useCallback(() => {
-    setState((previous) => ({ ...previous, error: undefined, loading: true }))
+    setState((previous) => {
+      if (cacheKey !== undefined) {
+        const data = previous.cacheKey === cacheKey ? previous.data : getCachedResource<T>(cacheKey)?.data
+        return { cacheKey, data, error: undefined, loading: true }
+      }
+      return { ...previous, error: undefined, loading: true }
+    })
     setAttempt((n) => n + 1)
-  }, [])
+  }, [cacheKey])
 
-  return { ...state, reload }
+  if (!enabled) {
+    if (cacheKey !== undefined && cached !== undefined) {
+      return { data: cached.data, error: undefined, loading: false, reload }
+    }
+    return { data: undefined, error: undefined, loading: false, reload }
+  }
+
+  if (cacheKey !== undefined) {
+    if (state.cacheKey === cacheKey) {
+      return { data: state.data, error: state.error, loading: state.loading, reload }
+    }
+    if (cached !== undefined) {
+      return { data: cached.data, error: undefined, loading: false, reload }
+    }
+    return { data: undefined, error: undefined, loading: true, reload }
+  }
+
+  return { data: state.data, error: state.error, loading: state.loading, reload }
 }

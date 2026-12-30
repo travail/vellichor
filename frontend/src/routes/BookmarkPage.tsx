@@ -3,15 +3,20 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { asApiError } from '../api/asApiError'
 import { deleteBookmark, getBookmark, updateBookmark, type Bookmark } from '../api/bookmarks'
 import { ApiError } from '../api/client'
+import {
+  bookmarkDetailCacheKey,
+  deleteCachedResource,
+  invalidateBookmarksCache,
+  setCachedResource,
+} from '../api/resourceCache'
 import { useApiResource } from '../api/useApiResource'
 import { useIsMounted } from '../auth/useIsMounted'
 import { BookmarkFields } from '../components/BookmarkFields'
-import { PublicHint } from '../components/PublicHint'
-import { readBookmarkFields, validateBookmarkFields } from '../components/bookmarkForm'
+import { mergeDraftTag, readBookmarkFields, validateBookmarkFields } from '../components/bookmarkForm'
 import { ErrorNotice } from '../components/ErrorNotice'
-
-const buttonClass = 'rounded border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50 disabled:opacity-50'
-const dangerClass = 'rounded bg-red-700 px-4 py-2 text-sm text-white hover:bg-red-600 disabled:opacity-50'
+import { PublicHint } from '../components/PublicHint'
+import { useToast } from '../components/toast-context'
+import { dangerButtonClass, primaryButtonClass, secondaryButtonClass } from '../components/ui'
 
 // The list passes its query string in the location state, so that leaving this
 // page returns to the page of the list the user came from.
@@ -23,6 +28,10 @@ function useListPath(): string {
 function EditForm({ bookmark }: { bookmark: Bookmark }) {
   const navigate = useNavigate()
   const listPath = useListPath()
+  const { showToast } = useToast()
+  const [tags, setTags] = useState<string[]>(() => bookmark.tags.map((tag) => tag.name))
+  const [tagDraft, setTagDraft] = useState('')
+  const [tagComposing, setTagComposing] = useState(false)
   const [isPublic, setPublic] = useState(bookmark.isPublic)
   const [error, setError] = useState<ApiError>()
   const [pending, setPending] = useState<'save' | 'delete'>()
@@ -31,11 +40,13 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
   const [confirming, setConfirming] = useState<boolean>()
   const isMounted = useIsMounted()
 
-  async function send(action: 'save' | 'delete', request: () => Promise<unknown>) {
+  async function send<T>(action: 'save' | 'delete', request: () => Promise<T>, onSuccess: (result: T) => void) {
     setError(undefined)
     setPending(action)
     try {
-      await request()
+      const result = await request()
+      // Always update/invalidate cache and show feedback even if the user left the page mid-request.
+      onSuccess(result)
       // A deleted bookmark must not be reachable with the back button.
       if (isMounted()) navigate(listPath, { replace: action === 'delete' })
     } catch (caught) {
@@ -48,31 +59,45 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const nextTags = tagComposing ? tags : mergeDraftTag(tags, tagDraft)
     const data = new FormData(event.currentTarget)
-    const fields = readBookmarkFields(data)
-    // A tag may contain a comma, which the text field cannot express, so the
-    // tags are sent as they were unless the field has been edited.
-    const original = bookmark.tags.map((tag) => tag.name)
-    if (data.get('tags') === original.join(', ')) fields.tags = original
+    const fields = readBookmarkFields(data, nextTags)
     const message = validateBookmarkFields(fields)
     if (message) {
       setError(new ApiError(400, message))
       return
     }
-    void send('save', () => updateBookmark(bookmark.id, { url: bookmark.page.url, ...fields }))
+    if (nextTags !== tags) {
+      setTags(nextTags)
+      setTagDraft('')
+    }
+    void send(
+      'save',
+      () => updateBookmark(bookmark.id, { url: bookmark.page.url, ...fields }),
+      (updated) => {
+        invalidateBookmarksCache()
+        setCachedResource(bookmarkDetailCacheKey(bookmark.id), updated)
+        showToast('Bookmark updated.')
+      },
+    )
   }
 
   return (
     <div className="space-y-4">
       {error && <ErrorNotice error={error} />}
       <form noValidate onSubmit={handleSubmit} className="space-y-4">
-        <BookmarkFields bookmark={bookmark} onPublicChange={setPublic} publicHint={isPublic && <PublicHint />} />
+        <BookmarkFields
+          bookmark={bookmark}
+          tags={tags}
+          onTagsChange={setTags}
+          tagDraft={tagDraft}
+          onTagDraftChange={setTagDraft}
+          onTagComposingChange={setTagComposing}
+          onPublicChange={setPublic}
+          publicHint={isPublic && <PublicHint />}
+        />
         <div className="flex items-center gap-4">
-          <button
-            type="submit"
-            disabled={pending !== undefined}
-            className="rounded bg-gray-900 px-4 py-2 text-sm text-white hover:bg-gray-700 disabled:opacity-50"
-          >
+          <button type="submit" disabled={pending !== undefined} className={primaryButtonClass}>
             {pending === 'save' ? 'Saving…' : 'Save'}
           </button>
           {/* A request already sent cannot be taken back, so do not offer to cancel it. */}
@@ -101,8 +126,18 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
               <button
                 type="button"
                 disabled={pending !== undefined}
-                onClick={() => void send('delete', () => deleteBookmark(bookmark.id))}
-                className={dangerClass}
+                onClick={() =>
+                  void send(
+                    'delete',
+                    () => deleteBookmark(bookmark.id),
+                    () => {
+                      invalidateBookmarksCache()
+                      deleteCachedResource(bookmarkDetailCacheKey(bookmark.id))
+                      showToast('Bookmark deleted.')
+                    },
+                  )
+                }
+                className={dangerButtonClass}
               >
                 {pending === 'delete' ? 'Deleting…' : 'Delete bookmark'}
               </button>
@@ -111,7 +146,7 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
                 autoFocus
                 disabled={pending !== undefined}
                 onClick={() => setConfirming(false)}
-                className={`${buttonClass} bg-white`}
+                className={`${secondaryButtonClass} bg-white`}
               >
                 Keep
               </button>
@@ -123,7 +158,7 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
             autoFocus={confirming === false}
             disabled={pending !== undefined}
             onClick={() => setConfirming(true)}
-            className={buttonClass}
+            className={secondaryButtonClass}
           >
             Delete
           </button>
@@ -136,7 +171,11 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
 export function BookmarkPage() {
   const { id = '' } = useParams()
   const listPath = useListPath()
-  const { data, error, loading, reload } = useApiResource((signal) => getBookmark(id, signal), [id])
+  const { data, error, loading, reload } = useApiResource(
+    (signal) => getBookmark(id, signal),
+    [id],
+    { cacheKey: bookmarkDetailCacheKey(id) },
+  )
   // An id that is not a UUID is answered with 400, and names no bookmark either.
   const loadError = error?.status === 400 ? new ApiError(404, 'bookmark not found') : error
 
@@ -156,7 +195,12 @@ export function BookmarkPage() {
           {/* The title and the URL come from the page and cannot be edited. */}
           <div>
             <h2 className="font-medium break-words">{data.page.title || data.page.url}</h2>
-            <a href={data.page.url} target="_blank" rel="noreferrer" className="text-sm break-all text-gray-500 hover:underline">
+            <a
+              href={data.page.url}
+              target="_blank"
+              rel="noreferrer"
+              className="text-sm break-all text-gray-500 hover:underline"
+            >
               {data.page.url}
             </a>
           </div>

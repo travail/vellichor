@@ -2,7 +2,9 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import type { Bookmark } from '../api/bookmarks'
+import { bookmarkDetailCacheKey, getCachedResource, setCachedResource } from '../api/resourceCache'
 import { AuthContext, type AuthState } from '../auth/auth-context'
+import { ToastProvider } from '../components/ToastProvider'
 import { BookmarkPage } from './BookmarkPage'
 
 const time = '2026-01-02T03:04:05Z'
@@ -39,7 +41,9 @@ function renderPage(...responses: (Response | Error)[]) {
   )
   render(
     <AuthContext.Provider value={{ auth, signIn: vi.fn(), signOut: vi.fn(), retry: vi.fn() }}>
-      <RouterProvider router={router} />
+      <ToastProvider>
+        <RouterProvider router={router} />
+      </ToastProvider>
     </AuthContext.Provider>,
   )
   return { fetch, router }
@@ -61,7 +65,8 @@ describe('BookmarkPage', () => {
 
     expect(fetch.mock.calls[0][0]).toBe('/api/bookmarks/b1')
     expect(screen.getByRole('heading', { name: 'An example' })).toBeInTheDocument()
-    expect(screen.getByLabelText(/^Tags/)).toHaveValue('go, a,b')
+    expect(screen.getByText('go')).toBeInTheDocument()
+    expect(screen.getByText('a,b')).toBeInTheDocument()
     expect(screen.getByLabelText('Rating')).toHaveValue('4')
     expect(screen.getByLabelText(/^Memo/)).toHaveValue('Read later')
     expect(screen.getByLabelText('Public')).not.toBeChecked()
@@ -71,12 +76,19 @@ describe('BookmarkPage', () => {
     const { fetch, router } = renderPage(found(), found())
     await loaded()
 
-    fill(/^Tags/, 'web, tools')
+    click('Remove tag go')
+    click('Remove tag a,b')
+    const tagInput = screen.getByLabelText('Tags')
+    fireEvent.change(tagInput, { target: { value: 'web' } })
+    fireEvent.keyDown(tagInput, { key: 'Enter' })
+    fireEvent.change(tagInput, { target: { value: 'tools' } })
+    fireEvent.keyDown(tagInput, { key: 'Enter' })
     fill('Rating', '')
     fill(/^Memo/, '')
     click('Save')
 
     expect(await screen.findByRole('heading', { name: 'list' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Bookmark updated.')
     expect(router.state.location.search).toBe('?page=2')
     const [path, init] = fetch.mock.calls[1]
     expect(path).toBe('/api/bookmarks/b1')
@@ -90,15 +102,16 @@ describe('BookmarkPage', () => {
     })
   })
 
-  it('keeps the tags as they were when the field is not edited', async () => {
+  it('commits an uncommitted draft tag on save while preserving comma-containing tags', async () => {
     const { fetch } = renderPage(found(), found())
     await loaded()
 
+    fill('Tags', 'x,y')
     fireEvent.click(screen.getByLabelText('Public'))
     click('Save')
 
     await screen.findByRole('heading', { name: 'list' })
-    expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({ tags: ['go', 'a,b'], isPublic: true })
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({ tags: ['go', 'a,b', 'x,y'], isPublic: true })
   })
 
   it('shows the public page only while Public is checked', async () => {
@@ -184,7 +197,8 @@ describe('BookmarkPage', () => {
     expect(await screen.findByRole('heading', { name: 'list' })).toBeInTheDocument()
   })
 
-  it('does not pull a user who has left the page back to the list', async () => {
+  it('does not pull a user who has left the page back to the list, but still updates caches', async () => {
+    setCachedResource('bookmarks:list:test', { items: [], total: 0 })
     const { fetch, router } = renderPage(found())
     await loaded()
     let respond: (response: Response) => void = () => {}
@@ -203,6 +217,8 @@ describe('BookmarkPage', () => {
     })
 
     expect(router.state.location.pathname).toBe('/other')
+    expect(getCachedResource('bookmarks:list:test')?.invalidated).toBe(true)
+    expect(getCachedResource(bookmarkDetailCacheKey('b1'))?.data).toEqual(bookmark)
   })
 
   it.each([
