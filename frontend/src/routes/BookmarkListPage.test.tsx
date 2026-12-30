@@ -265,7 +265,7 @@ describe('BookmarkListPage', () => {
     expect(router.state.location.state).toEqual({ listSearch: '?q=go&page=2' })
   })
 
-  it('says that the tags failed to load, and retries them', async () => {
+  it('says that the tags failed to load, keeps Retry clickable after blur, and retries them', async () => {
     const tags = vi
       .fn<() => Promise<Response>>()
       .mockResolvedValueOnce(Response.json({ message: 'boom' }, { status: 500 }))
@@ -273,15 +273,29 @@ describe('BookmarkListPage', () => {
     stubFetch(() => Promise.resolve(Response.json({ items: [item(1)], total: 1 })), tags)
 
     renderAt('/')
-    fireEvent.focus(screen.getByRole('combobox', { name: 'Tag' }))
+    const tagInput = screen.getByRole('combobox', { name: 'Tag' })
+    fireEvent.focus(tagInput)
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Cannot load the tags. boom')
     expect(await screen.findByRole('link', { name: 'Title 1' })).toBeInTheDocument()
 
+    // Simulate real browser blur when moving focus to the Retry button.
+    fireEvent.blur(tagInput)
+    expect(screen.getByRole('alert')).toHaveTextContent('Cannot load the tags. boom')
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
 
     expect(await screen.findByRole('option', { name: 'go' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('clears the selected tag when clicking the Clear tag button', async () => {
+    stubSameList({ items: [item(1)], total: 1 }, ['go'])
+    const router = renderAt('/?tag=go')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear tag' }))
+
+    expect(router.state.location.search).toBe('')
+    expect(screen.getByRole('combobox', { name: 'Tag' })).toHaveValue('')
   })
 
   it('follows the URL when it changes from outside', async () => {

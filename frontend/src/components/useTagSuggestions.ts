@@ -19,7 +19,7 @@ export function useTagSuggestions(query: string, enabled: boolean) {
     return () => clearTimeout(timer)
   }, [trimmed, enabled])
 
-  const activeQuery = enabled ? debouncedQuery : ''
+  const activeQuery = enabled ? (trimmed === '' ? '' : debouncedQuery) : ''
   const cacheKey = `${TAGS_LIST_CACHE_PREFIX}${activeQuery}`
   const { data, error, loading, reload } = useApiResource(
     (signal) => listTags(activeQuery || undefined, signal),

@@ -76,4 +76,62 @@ describe('useApiResource', () => {
 
     expect(result.current.data).toBeUndefined()
   })
+
+  it('discards cached data when switching from a cacheKey to undefined', async () => {
+    setCachedResource('items:cached', 'old-list')
+    const fetcher = vi.fn().mockRejectedValue(new ApiError(400, 'invalid'))
+
+    const { result, rerender } = renderHook(
+      ({ cacheKey }: { cacheKey?: string }) => useApiResource(fetcher, [cacheKey], { cacheKey }),
+      { initialProps: { cacheKey: 'items:cached' as string | undefined } },
+    )
+    expect(result.current.data).toBe('old-list')
+
+    rerender({ cacheKey: undefined })
+
+    expect(result.current.data).toBeUndefined()
+    await waitFor(() => expect(result.current.error?.message).toBe('invalid'))
+    expect(result.current.data).toBeUndefined()
+  })
+
+  it('keeps reloading a fresh cached entry if the effect remounts before completion', async () => {
+    setCachedResource('items:strict', 'cached')
+    let callCount = 0
+    const fetcher = vi.fn((signal: AbortSignal) => {
+      callCount += 1
+      if (callCount === 1) {
+        return new Promise<string>((_, reject) => {
+          signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+        })
+      }
+      return Promise.resolve('reloaded')
+    })
+
+    const { result, rerender } = renderHook(
+      ({ dep }) => useApiResource(fetcher, [dep], { cacheKey: 'items:strict', staleTimeMs: 60_000 }),
+      { initialProps: { dep: 1 } },
+    )
+    expect(result.current.data).toBe('cached')
+
+    act(() => result.current.reload())
+    rerender({ dep: 2 })
+
+    await waitFor(() => expect(result.current.data).toBe('reloaded'))
+    expect(callCount).toBe(2)
+  })
+
+  it('preserves the current cacheKey error when enabled becomes false', async () => {
+    const fetcher = vi.fn().mockRejectedValue(new ApiError(500, 'boom'))
+
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useApiResource(fetcher, [], { cacheKey: 'items:err', enabled }),
+      { initialProps: { enabled: true } },
+    )
+    await waitFor(() => expect(result.current.error?.message).toBe('boom'))
+
+    rerender({ enabled: false })
+
+    expect(result.current.error?.message).toBe('boom')
+    expect(result.current.loading).toBe(false)
+  })
 })

@@ -12,6 +12,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setOnUnauthenticated(() => {
+      advanceSessionEpoch()
       clearResourceCache()
       setAuth({ status: 'anonymous' })
     })

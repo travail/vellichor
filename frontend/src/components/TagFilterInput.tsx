@@ -8,12 +8,14 @@ import { inputClass } from './ui'
 export function TagFilterInput({
   value,
   suggestions,
+  open,
   onChange,
   onQueryChange,
   onOpenChange,
 }: {
   value: string
   suggestions: string[]
+  open: boolean
   onChange: (tag: string) => void
   onQueryChange: (query: string) => void
   onOpenChange: (open: boolean) => void
@@ -23,7 +25,6 @@ export function TagFilterInput({
   const [draft, setDraft] = useState(value)
   const [appliedValue, setAppliedValue] = useState(value)
   const [sentValue, setSentValue] = useState(value)
-  const [open, setOpen] = useState(false)
   const [composing, setComposing] = useState(false)
   const [activeIndex, setActiveIndex] = useState(-1)
 
@@ -44,7 +45,6 @@ export function TagFilterInput({
       : undefined
 
   function setMenuOpen(next: boolean) {
-    setOpen(next)
     onOpenChange(next)
     if (!next) setActiveIndex(-1)
   }
@@ -126,10 +126,8 @@ export function TagFilterInput({
           <button
             type="button"
             aria-label="Clear tag"
-            onMouseDown={(event) => {
-              event.preventDefault()
-              commit('')
-            }}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => commit('')}
             className="absolute top-1/2 right-2 -translate-y-1/2 rounded px-1 text-xs text-gray-500 hover:bg-gray-100 hover:text-gray-800"
           >
             ×

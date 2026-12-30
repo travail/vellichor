@@ -204,7 +204,15 @@ export function TagInput({
           {inlineError}
         </p>
       )}
-      {error && <ErrorNotice error={error} onRetry={reload} />}
+      {error && (
+        <ErrorNotice
+          error={error}
+          onRetry={() => {
+            setOpen(true)
+            reload()
+          }}
+        />
+      )}
     </div>
   )
 }

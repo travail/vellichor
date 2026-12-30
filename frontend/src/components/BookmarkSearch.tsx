@@ -82,6 +82,7 @@ export function BookmarkSearch({
         <TagFilterInput
           value={filters.tag}
           suggestions={tagSuggestions}
+          open={tagMenuOpen}
           onChange={(tag) => apply({ tag })}
           onQueryChange={setTagQuery}
           onOpenChange={setTagMenuOpen}
@@ -120,7 +121,13 @@ export function BookmarkSearch({
       </form>
       {/* Say what failed: the list below may have loaded, or show its own error. */}
       {error && (
-        <ErrorNotice error={new ApiError(error.status, `Cannot load the tags. ${error.message}`)} onRetry={reload} />
+        <ErrorNotice
+          error={new ApiError(error.status, `Cannot load the tags. ${error.message}`)}
+          onRetry={() => {
+            setTagMenuOpen(true)
+            reload()
+          }}
+        />
       )}
     </div>
   )

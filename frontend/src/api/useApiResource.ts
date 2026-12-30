@@ -58,7 +58,6 @@ export function useApiResource<T>(
     if (!enabled) return
 
     const forced = attempt !== lastAttemptRef.current
-    lastAttemptRef.current = attempt
 
     if (!forced && cacheKey !== undefined) {
       const entry = getCachedResource<T>(cacheKey)
@@ -72,20 +71,24 @@ export function useApiResource<T>(
 
     fetcher(controller.signal)
       .then((data) => {
-        if (controller.signal.aborted || getSessionEpoch() !== startedEpoch) return
+        if (controller.signal.aborted) return
+        if (cacheKey !== undefined && getSessionEpoch() !== startedEpoch) return
+        lastAttemptRef.current = attempt
         if (cacheKey !== undefined) {
           setCachedResource(cacheKey, data)
         }
         setState({ cacheKey, data, error: undefined, loading: false })
       })
       .catch((error: unknown) => {
-        if (controller.signal.aborted || getSessionEpoch() !== startedEpoch) return
+        if (controller.signal.aborted) return
+        if (cacheKey !== undefined && getSessionEpoch() !== startedEpoch) return
+        lastAttemptRef.current = attempt
         const apiError = asApiError(error)
         setState((previous) => {
           const fallback =
             cacheKey !== undefined
               ? (previous.cacheKey === cacheKey ? previous.data : getCachedResource<T>(cacheKey)?.data)
-              : previous.data
+              : (previous.cacheKey === undefined ? previous.data : undefined)
           return { cacheKey, data: fallback, error: apiError, loading: false }
         })
       })
@@ -106,8 +109,10 @@ export function useApiResource<T>(
   }, [cacheKey])
 
   if (!enabled) {
-    if (cacheKey !== undefined && cached !== undefined) {
-      return { data: cached.data, error: undefined, loading: false, reload }
+    if (cacheKey !== undefined) {
+      const data = state.cacheKey === cacheKey ? state.data : cached?.data
+      const error = state.cacheKey === cacheKey ? state.error : undefined
+      return { data, error, loading: false, reload }
     }
     return { data: undefined, error: undefined, loading: false, reload }
   }
@@ -119,6 +124,10 @@ export function useApiResource<T>(
     if (cached !== undefined) {
       return { data: cached.data, error: undefined, loading: false, reload }
     }
+    return { data: undefined, error: undefined, loading: true, reload }
+  }
+
+  if (state.cacheKey !== undefined) {
     return { data: undefined, error: undefined, loading: true, reload }
   }
 
