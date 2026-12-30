@@ -22,7 +22,7 @@ func keyB64(n int) string {
 func validEnv() map[string]string {
 	return map[string]string{
 		EnvDatabaseURL:    "postgres://u:p@localhost:5432/db",
-		EnvJWTSecret:      "jwt-secret",
+		EnvJWTSecret:      keyB64(MinSecretKeySize),
 		EnvEmailCipherKey: keyB64(crypto.KeySize),
 		EnvServerAddr:     ":9000",
 		EnvStaticDir:      "/app/dist",
@@ -37,8 +37,8 @@ func TestFromEnv_ReadsAllVariables(t *testing.T) {
 	if cfg.DatabaseURL != "postgres://u:p@localhost:5432/db" {
 		t.Errorf("DatabaseURL = %q", cfg.DatabaseURL)
 	}
-	if string(cfg.JWTSecret) != "jwt-secret" {
-		t.Errorf("JWTSecret = %q, want the raw string bytes", cfg.JWTSecret)
+	if !bytes.Equal(cfg.JWTSecret, bytes.Repeat([]byte{'k'}, MinSecretKeySize)) {
+		t.Errorf("JWTSecret = %q, want the decoded key", cfg.JWTSecret)
 	}
 	if !bytes.Equal(cfg.EmailCipherKey, bytes.Repeat([]byte{'k'}, crypto.KeySize)) {
 		t.Errorf("EmailCipherKey = %q, want the decoded key", cfg.EmailCipherKey)
@@ -49,18 +49,45 @@ func TestFromEnv_ReadsAllVariables(t *testing.T) {
 	if cfg.StaticDir != "/app/dist" {
 		t.Errorf("StaticDir = %q, want %q", cfg.StaticDir, "/app/dist")
 	}
+	if !cfg.CookieSecure {
+		t.Error("CookieSecure = false, want default true")
+	}
+	if cfg.TrustProxy {
+		t.Error("TrustProxy = true, want default false")
+	}
 }
 
-func TestFromEnv_JWTSecretIsNotBase64Decoded(t *testing.T) {
+func TestFromEnv_JWTSecretIsBase64Decoded(t *testing.T) {
 	m := validEnv()
-	m[EnvJWTSecret] = "aGVsbG8=" // valid base64 for "hello"
+	m[EnvJWTSecret] = keyB64(48)
 
 	cfg, err := FromEnv(env(m))
 	if err != nil {
 		t.Fatalf("FromEnv() error = %v", err)
 	}
-	if string(cfg.JWTSecret) != "aGVsbG8=" {
-		t.Errorf("JWTSecret = %q, want the string kept as-is", cfg.JWTSecret)
+	if len(cfg.JWTSecret) != 48 {
+		t.Errorf("len(JWTSecret) = %d, want 48", len(cfg.JWTSecret))
+	}
+}
+
+func TestFromEnv_OptionalSecuritySettings(t *testing.T) {
+	m := validEnv()
+	m[EnvCookieSecure] = "false"
+	m[EnvTrustProxy] = "true"
+	m[EnvAllowedOrigins] = " https://a.example , https://b.example "
+
+	cfg, err := FromEnv(env(m))
+	if err != nil {
+		t.Fatalf("FromEnv() error = %v", err)
+	}
+	if cfg.CookieSecure {
+		t.Error("CookieSecure = true, want false")
+	}
+	if !cfg.TrustProxy {
+		t.Error("TrustProxy = false, want true")
+	}
+	if len(cfg.AllowedOrigins) != 2 || cfg.AllowedOrigins[0] != "https://a.example" || cfg.AllowedOrigins[1] != "https://b.example" {
+		t.Errorf("AllowedOrigins = %v", cfg.AllowedOrigins)
 	}
 }
 
@@ -99,10 +126,14 @@ func TestFromEnv_Faults(t *testing.T) {
 		{"missing DATABASE_URL", func(m map[string]string) { delete(m, EnvDatabaseURL) }, "DATABASE_URL is required"},
 		{"empty DATABASE_URL", func(m map[string]string) { m[EnvDatabaseURL] = "" }, "DATABASE_URL is required"},
 		{"missing JWT_SECRET", func(m map[string]string) { delete(m, EnvJWTSecret) }, "JWT_SECRET is required"},
+		{"JWT_SECRET not base64", func(m map[string]string) { m[EnvJWTSecret] = "not base64!" }, "JWT_SECRET: not valid base64"},
+		{"JWT_SECRET 31 bytes", func(m map[string]string) { m[EnvJWTSecret] = keyB64(31) }, "JWT_SECRET: must decode to at least 32 bytes, got 31"},
 		{"missing EMAIL_CIPHER_KEY", func(m map[string]string) { delete(m, EnvEmailCipherKey) }, "EMAIL_CIPHER_KEY is required"},
 		{"EMAIL_CIPHER_KEY not base64", func(m map[string]string) { m[EnvEmailCipherKey] = "not base64!" }, "EMAIL_CIPHER_KEY: not valid base64"},
 		{"EMAIL_CIPHER_KEY 31 bytes", func(m map[string]string) { m[EnvEmailCipherKey] = keyB64(31) }, "EMAIL_CIPHER_KEY: must decode to 32 bytes, got 31"},
 		{"EMAIL_CIPHER_KEY 33 bytes", func(m map[string]string) { m[EnvEmailCipherKey] = keyB64(33) }, "EMAIL_CIPHER_KEY: must decode to 32 bytes, got 33"},
+		{"invalid COOKIE_SECURE", func(m map[string]string) { m[EnvCookieSecure] = "maybe" }, "COOKIE_SECURE: must be a boolean"},
+		{"invalid TRUST_PROXY", func(m map[string]string) { m[EnvTrustProxy] = "nope" }, "TRUST_PROXY: must be a boolean"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -138,16 +169,19 @@ func TestFromEnv_ReportsEveryFaultAtOnce(t *testing.T) {
 func TestFromEnv_ErrorsDoNotLeakKey(t *testing.T) {
 	tests := []struct {
 		name   string
+		envVar string
 		value  string
 		marker string // a part of value that must not appear in the error
 	}{
-		{"not base64", "not base64! super-secret-key", "super-secret-key"},
-		{"wrong length", keyB64(31), keyB64(31)[:8]},
+		{"EMAIL_CIPHER_KEY not base64", EnvEmailCipherKey, "not base64! super-secret-key", "super-secret-key"},
+		{"EMAIL_CIPHER_KEY wrong length", EnvEmailCipherKey, keyB64(31), keyB64(31)[:8]},
+		{"JWT_SECRET not base64", EnvJWTSecret, "not base64! super-secret-jwt", "super-secret-jwt"},
+		{"JWT_SECRET too short", EnvJWTSecret, keyB64(16), keyB64(16)[:8]},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := validEnv()
-			m[EnvEmailCipherKey] = tt.value
+			m[tt.envVar] = tt.value
 
 			_, err := FromEnv(env(m))
 			if err == nil {

@@ -343,7 +343,7 @@ func TestUpdateDeleteBookmarkHTTP(t *testing.T) {
 		}
 		req.Header.Set("Content-Type", "application/json")
 		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
+			req.AddCookie(&http.Cookie{Name: auth.AccessCookieName, Value: token})
 		}
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
@@ -434,13 +434,13 @@ func TestUpdateBookmarkConcurrent(t *testing.T) {
 	// failure instead of reporting it, so that each subtest can check it with
 	// its own t.
 	update := func(userID, id uuid.UUID, req *api.BookmarkInput) error {
-		ctx, err := auth.NewSecurityHandler(h.tokens).HandleBearerAuth(
+		ctx, err := auth.NewSecurityHandler(h.tokens).HandleCookieAuth(
 			context.Background(),
 			api.UpdateBookmarkOperation,
-			api.BearerAuth{Token: mustToken(h, userID)},
+			api.CookieAuth{APIKey: mustToken(h, userID)},
 		)
 		if err != nil {
-			return fmt.Errorf("HandleBearerAuth: %w", err)
+			return fmt.Errorf("HandleCookieAuth: %w", err)
 		}
 		res, err := h.UpdateBookmark(ctx, req, api.UpdateBookmarkParams{ID: id})
 		if err != nil {

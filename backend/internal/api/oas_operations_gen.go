@@ -17,6 +17,8 @@ const (
 	ListBookmarksOperation      OperationName = "ListBookmarks"
 	ListTagsOperation           OperationName = "ListTags"
 	ListUserBookmarksOperation  OperationName = "ListUserBookmarks"
+	LogoutOperation             OperationName = "Logout"
+	RefreshSessionOperation     OperationName = "RefreshSession"
 	SignInOperation             OperationName = "SignIn"
 	SignUpOperation             OperationName = "SignUp"
 	UpdateBookmarkOperation     OperationName = "UpdateBookmark"

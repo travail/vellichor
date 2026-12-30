@@ -5,8 +5,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../auth/AuthProvider'
 import { readPendingGoogleSignIn, savePendingGoogleSignIn } from '../auth/googleSignIn'
 import { returnPath } from '../auth/returnPath'
-import { getToken, setToken } from '../auth/tokenStore'
 import { routes } from '../router'
+
+const testUser = { id: '1', name: 'tester' }
 
 function renderAt(entry: string | { pathname: string; state: unknown }) {
   const router = createMemoryRouter(routes, { initialEntries: [entry] })
@@ -20,10 +21,18 @@ function renderAt(entry: string | { pathname: string; state: unknown }) {
   return router
 }
 
-/** Answers by path; /users/me always succeeds. */
-function stubApi(responses: Record<string, () => Response>) {
+/** Answers by path; /users/me defaults to 401 (anonymous) unless overridden. */
+function stubApi(responses: Record<string, () => Response>, signedIn = false) {
   const fetchMock = vi.fn<typeof fetch>((path) => {
-    if (path === '/api/users/me') return Promise.resolve(Response.json({ id: '1', name: 'tester' }))
+    if (path === '/api/users/me') {
+      return Promise.resolve(signedIn ? Response.json(testUser) : new Response(null, { status: 401 }))
+    }
+    if (path === '/api/auth/refresh') {
+      return Promise.resolve(new Response(null, { status: 401 }))
+    }
+    if (path === '/api/auth/logout') {
+      return Promise.resolve(new Response(null, { status: 204 }))
+    }
     const respond = responses[path as string]
     return Promise.resolve(respond ? respond() : new Response(null, { status: 404 }))
   })
@@ -42,8 +51,8 @@ function callsTo(fetchMock: ReturnType<typeof stubApi>, path: string) {
 }
 
 describe('sign in with email', () => {
-  it('stores the token and returns to the page that asked for it', async () => {
-    const fetchMock = stubApi({ '/api/signin': () => Response.json({ token: 't1' }) })
+  it('signs in and returns to the page that asked for it', async () => {
+    const fetchMock = stubApi({ '/api/signin': () => Response.json(testUser) })
     const router = renderAt('/bookmarks/new?url=x')
 
     await screen.findByRole('heading', { name: 'Sign in' })
@@ -51,7 +60,6 @@ describe('sign in with email', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/bookmarks/new'))
     expect(router.state.location.search).toBe('?url=x')
-    expect(getToken()).toBe('t1')
     expect(await screen.findByText('tester')).toBeInTheDocument()
     expect(JSON.parse(callsTo(fetchMock, '/api/signin')[0][1]?.body as string)).toEqual({
       email: 'tester@example.com',
@@ -63,42 +71,32 @@ describe('sign in with email', () => {
     stubApi({ '/api/signin': () => Response.json({ message: 'invalid email or password' }, { status: 401 }) })
     renderAt('/signin')
 
+    await screen.findByRole('heading', { name: 'Sign in' })
     fillAndSubmit()
 
     expect(await screen.findByRole('alert')).toHaveTextContent('invalid email or password')
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled()
-    expect(getToken()).toBeNull()
   })
 
   it('does not show the sign-in form to a signed-in user', async () => {
-    stubApi({})
-    setToken('t1')
+    stubApi({}, true)
     const router = renderAt('/signin')
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
   })
 
-  it('stays on the sign-in page when a stored token is expired', async () => {
-    setToken('expired')
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>((path) => {
-        if (path === '/api/users/me') return Promise.resolve(new Response(null, { status: 401 }))
-        return Promise.resolve(new Response(null, { status: 404 }))
-      }),
-    )
+  it('stays on the sign-in page when unauthenticated', async () => {
+    stubApi({}, false)
     const router = renderAt('/signin')
 
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
-    await waitFor(() => expect(getToken()).toBeNull())
     expect(router.state.location.pathname).toBe('/signin')
   })
 })
 
 describe('sign out', () => {
-  it.each(['/bookmarks/new', '/users/tester'])('from %s goes to sign in and forgets the page', async (path) => {
-    stubApi({})
-    setToken('t1')
+  it.each(['/bookmarks/new', '/users/tester'])('from %s calls logout, goes to sign in and forgets the page', async (path) => {
+    const fetchMock = stubApi({}, true)
     const router = renderAt(path)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
@@ -106,7 +104,7 @@ describe('sign out', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/signin'))
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
     expect(router.state.location.state).toBeNull()
-    expect(getToken()).toBeNull()
+    expect(callsTo(fetchMock, '/api/auth/logout')).toHaveLength(1)
   })
 })
 
@@ -119,7 +117,7 @@ describe('sign in with Google', () => {
     stubApi({ '/api/auth/google': () => Response.json({ authUrl: googleUrl }) })
     renderAt({ pathname: '/signin', state: { from: '/bookmarks/new' } })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Google' }))
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith(googleUrl))
     expect(readPendingGoogleSignIn()).toEqual({ state: 's1', from: '/bookmarks/new' })
@@ -129,7 +127,7 @@ describe('sign in with Google', () => {
     vi.stubGlobal('location', { assign: vi.fn() })
     stubApi({ '/api/auth/google': () => Response.json({ authUrl: googleUrl }) })
     renderAt('/signin')
-    const button = screen.getByRole('button', { name: 'Sign in with Google' })
+    const button = await screen.findByRole('button', { name: 'Sign in with Google' })
     fireEvent.click(button)
     await waitFor(() => expect(readPendingGoogleSignIn()).not.toBeNull())
     expect(button).toBeDisabled()
@@ -143,7 +141,7 @@ describe('sign in with Google', () => {
     stubApi({ '/api/auth/google': () => new Response(null, { status: 501 }) })
     renderAt('/signin')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Google' }))
 
     expect(await screen.findByRole('status')).toHaveTextContent('not set up')
     expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeDisabled()
@@ -151,12 +149,11 @@ describe('sign in with Google', () => {
   })
 
   it('completes the sign-in once and returns to the saved page', async () => {
-    const fetchMock = stubApi({ '/api/auth/google/callback': () => Response.json({ token: 'g1' }) })
+    const fetchMock = stubApi({ '/api/auth/google/callback': () => Response.json(testUser) })
     savePendingGoogleSignIn({ state: 's1', from: '/bookmarks/new' })
     const router = renderAt('/auth/google/callback?code=c1&state=s1')
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/bookmarks/new'))
-    expect(getToken()).toBe('g1')
     expect(readPendingGoogleSignIn()).toBeNull()
     const calls = callsTo(fetchMock, '/api/auth/google/callback')
     expect(calls).toHaveLength(1)
@@ -169,14 +166,13 @@ describe('sign in with Google', () => {
     ['no state', 's1', '?code=c1'],
     ['no code', 's1', '?state=s1'],
     ['a refusal from Google', 's1', '?error=access_denied&state=s1'],
-  ])('refuses %s without calling the backend', async (_name, saved, query) => {
-    const fetchMock = stubApi({ '/api/auth/google/callback': () => Response.json({ token: 'g1' }) })
+  ])('refuses %s without calling the callback endpoint', async (_name, saved, query) => {
+    const fetchMock = stubApi({ '/api/auth/google/callback': () => Response.json(testUser) })
     if (saved) savePendingGoogleSignIn({ state: saved, from: '/' })
     renderAt(`/auth/google/callback${query}`)
 
     expect(await screen.findByRole('alert')).toBeInTheDocument()
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(getToken()).toBeNull()
+    expect(callsTo(fetchMock, '/api/auth/google/callback')).toHaveLength(0)
   })
 
   it('says so when the callback finds no Google settings', async () => {
@@ -200,7 +196,6 @@ describe('sign in with Google', () => {
 })
 
 describe('an answer that arrives after the user left the page', () => {
-  /** A response that is sent when the test says so. */
   function deferred() {
     let resolve!: (response: Response) => void
     const promise = new Promise<Response>((r) => (resolve = r))
@@ -211,9 +206,12 @@ describe('an answer that arrives after the user left the page', () => {
     const response = deferred()
     vi.stubGlobal(
       'fetch',
-      vi.fn<typeof fetch>((called) =>
-        called === path ? response.promise : Promise.resolve(Response.json({ id: '1', name: 'tester' })),
-      ),
+      vi.fn<typeof fetch>((called) => {
+        if (called === path) return response.promise
+        if (called === '/api/users/me') return Promise.resolve(new Response(null, { status: 401 }))
+        if (called === '/api/auth/refresh') return Promise.resolve(new Response(null, { status: 401 }))
+        return Promise.resolve(Response.json({ items: [], total: 0 }))
+      }),
     )
     return response
   }
@@ -224,9 +222,9 @@ describe('an answer that arrives after the user left the page', () => {
     const router = renderAt('/auth/google/callback?code=c1&state=s1')
 
     await act(() => router.navigate('/users/tester'))
-    await act(async () => response.resolve(Response.json({ token: 'g1' })))
+    await act(async () => response.resolve(Response.json(testUser)))
 
-    await waitFor(() => expect(getToken()).toBe('g1'))
+    expect(await screen.findByText('tester')).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/users/tester')
   })
 
@@ -236,7 +234,7 @@ describe('an answer that arrives after the user left the page', () => {
     const response = stubPending('/api/auth/google')
     const router = renderAt('/signin')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Google' }))
     await act(() => router.navigate('/signup'))
     await act(async () => response.resolve(Response.json({ authUrl: 'https://accounts.google.com/?state=s1' })))
 

@@ -10,7 +10,7 @@ import (
 	"github.com/travail/vellichor/backend/internal/api"
 )
 
-func TestSecurityHandlerHandleBearerAuth(t *testing.T) {
+func TestSecurityHandlerHandleCookieAuth(t *testing.T) {
 	t.Run("valid token authenticates the user", func(t *testing.T) {
 		tokens := NewTokenService(randomSecret(t), time.Hour)
 		sec := NewSecurityHandler(tokens)
@@ -20,9 +20,9 @@ func TestSecurityHandlerHandleBearerAuth(t *testing.T) {
 			t.Fatalf("Issue: %v", err)
 		}
 
-		gotCtx, err := sec.HandleBearerAuth(context.Background(), "getMe", api.BearerAuth{Token: token})
+		gotCtx, err := sec.HandleCookieAuth(context.Background(), "getMe", api.CookieAuth{APIKey: token})
 		if err != nil {
-			t.Fatalf("HandleBearerAuth: %v", err)
+			t.Fatalf("HandleCookieAuth: %v", err)
 		}
 
 		gotUserID, ok := UserIDFromContext(gotCtx)
@@ -37,8 +37,8 @@ func TestSecurityHandlerHandleBearerAuth(t *testing.T) {
 	t.Run("invalid token is rejected", func(t *testing.T) {
 		sec := NewSecurityHandler(NewTokenService(randomSecret(t), time.Hour))
 
-		if _, err := sec.HandleBearerAuth(context.Background(), "getMe", api.BearerAuth{Token: "not-a-jwt"}); err == nil {
-			t.Fatal("HandleBearerAuth with invalid token succeeded, want error")
+		if _, err := sec.HandleCookieAuth(context.Background(), "getMe", api.CookieAuth{APIKey: "not-a-jwt"}); err == nil {
+			t.Fatal("HandleCookieAuth with invalid token succeeded, want error")
 		}
 	})
 }

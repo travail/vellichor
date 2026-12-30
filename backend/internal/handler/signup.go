@@ -30,7 +30,8 @@ func (h *Handler) SignUp(ctx context.Context, req *api.SignUpInput) (api.SignUpR
 	}
 
 	if _, err := h.queries.GetUserByEmail(ctx, email); err == nil {
-		return &api.SignUpConflict{Message: "email already in use"}, nil
+		// Return 204 for existing emails as well to prevent email enumeration.
+		return &api.SignUpNoContent{}, nil
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
@@ -61,7 +62,7 @@ func (h *Handler) VerifyEmail(ctx context.Context, params api.VerifyEmailParams)
 		return nil, err
 	}
 	if !ok {
-		return &api.Error{Message: "invalid or expired token"}, nil
+		return &api.VerifyEmailBadRequest{Message: "invalid or expired token"}, nil
 	}
 
 	email, err := h.emailCipher.Decrypt(params.Token)
@@ -72,7 +73,7 @@ func (h *Handler) VerifyEmail(ctx context.Context, params api.VerifyEmailParams)
 }
 
 // CompleteSignUp verifies the signup token, creates the user record, and
-// issues a provisional JWT.
+// issues session cookies.
 func (h *Handler) CompleteSignUp(ctx context.Context, req *api.CompleteSignUpInput) (api.CompleteSignUpRes, error) {
 	vt, ok, err := h.lookupVerificationToken(ctx, req.Token)
 	if err != nil {
@@ -136,11 +137,11 @@ func (h *Handler) CompleteSignUp(ctx context.Context, req *api.CompleteSignUpInp
 		log.Printf("handler: failed to delete verification token %s: %v", vt.ID, err)
 	}
 
-	signed, err := h.tokens.Issue(user.ID)
+	userResp, err := h.issueSession(ctx, user)
 	if err != nil {
 		return nil, err
 	}
-	return &api.AuthToken{Token: signed}, nil
+	return userResp, nil
 }
 
 // lookupVerificationToken hashes token and looks up the matching

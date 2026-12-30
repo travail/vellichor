@@ -133,13 +133,13 @@ func tagsBearerToken(t *testing.T, h *Handler, userID uuid.UUID) string {
 // for a request authenticated as userID.
 func tagsAuthedContext(t *testing.T, h *Handler, userID uuid.UUID) context.Context {
 	t.Helper()
-	ctx, err := auth.NewSecurityHandler(h.tokens).HandleBearerAuth(
+	ctx, err := auth.NewSecurityHandler(h.tokens).HandleCookieAuth(
 		context.Background(),
 		api.ListTagsOperation,
-		api.BearerAuth{Token: tagsBearerToken(t, h, userID)},
+		api.CookieAuth{APIKey: tagsBearerToken(t, h, userID)},
 	)
 	if err != nil {
-		t.Fatalf("HandleBearerAuth: %v", err)
+		t.Fatalf("HandleCookieAuth: %v", err)
 	}
 	return ctx
 }
@@ -265,7 +265,7 @@ func TestListTagsHTTP(t *testing.T) {
 			t.Fatalf("NewRequest: %v", err)
 		}
 		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
+			req.AddCookie(&http.Cookie{Name: auth.AccessCookieName, Value: token})
 		}
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {

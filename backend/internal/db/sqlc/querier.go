@@ -12,6 +12,8 @@ import (
 )
 
 type Querier interface {
+	ConsumeOAuthState(ctx context.Context, nonceHash string) (string, error)
+	ConsumeRefreshToken(ctx context.Context, id uuid.UUID) (int64, error)
 	// The filter conditions must stay identical to ListBookmarksWithPageByUserID so
 	// that total matches the listed rows. q is a LIKE pattern (callers escape
 	// \, % and _); every filter is skipped when its parameter is NULL.
@@ -19,12 +21,16 @@ type Querier interface {
 	CountPublicBookmarksByUserID(ctx context.Context, userID uuid.UUID) (int64, error)
 	CreateBookmark(ctx context.Context, arg CreateBookmarkParams) (Bookmark, error)
 	CreateBookmarkTag(ctx context.Context, arg CreateBookmarkTagParams) error
+	CreateOAuthState(ctx context.Context, arg CreateOAuthStateParams) error
+	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (RefreshToken, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateVerificationToken(ctx context.Context, arg CreateVerificationTokenParams) (VerificationToken, error)
 	DeleteBookmark(ctx context.Context, id uuid.UUID) error
 	DeleteBookmarkByIDAndUserID(ctx context.Context, arg DeleteBookmarkByIDAndUserIDParams) error
 	DeleteBookmarkTag(ctx context.Context, arg DeleteBookmarkTagParams) error
 	DeleteBookmarkTagsByBookmarkID(ctx context.Context, bookmarkID uuid.UUID) error
+	DeleteExpiredOAuthStates(ctx context.Context) error
+	DeleteExpiredOrRevokedRefreshTokens(ctx context.Context) error
 	DeleteExpiredVerificationTokens(ctx context.Context) error
 	DeleteVerificationToken(ctx context.Context, id uuid.UUID) error
 	GetBookmarkByID(ctx context.Context, id uuid.UUID) (Bookmark, error)
@@ -39,6 +45,7 @@ type Querier interface {
 	GetOrCreateTag(ctx context.Context, arg GetOrCreateTagParams) (Tag, error)
 	GetPageByID(ctx context.Context, id uuid.UUID) (Page, error)
 	GetPageByURL(ctx context.Context, url string) (Page, error)
+	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (RefreshToken, error)
 	GetTagsByBookmarkID(ctx context.Context, bookmarkID uuid.UUID) ([]Tag, error)
 	GetTagsByBookmarkIDs(ctx context.Context, bookmarkIds []uuid.UUID) ([]GetTagsByBookmarkIDsRow, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
@@ -62,6 +69,7 @@ type Querier interface {
 	ListPublicBookmarksWithPageByUserID(ctx context.Context, arg ListPublicBookmarksWithPageByUserIDParams) ([]ListPublicBookmarksWithPageByUserIDRow, error)
 	ListTags(ctx context.Context, dollar_1 string) ([]Tag, error)
 	ListTagsByUserID(ctx context.Context, arg ListTagsByUserIDParams) ([]Tag, error)
+	RevokeRefreshTokenFamily(ctx context.Context, familyID uuid.UUID) error
 	UpdateBookmark(ctx context.Context, arg UpdateBookmarkParams) (Bookmark, error)
 	// Unlike UpdateBookmark, it is scoped to the owner and leaves the legacy
 	// bookmarks.tags column alone (tags live in bookmark_tags).

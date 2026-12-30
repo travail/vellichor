@@ -63,37 +63,57 @@ func wantSignInFailure(t *testing.T, res api.SignInRes, err error) {
 	if err != nil {
 		t.Fatalf("SignIn returned error: %v", err)
 	}
-	failure, ok := res.(*api.Error)
+	failure, ok := res.(*api.SignInUnauthorized)
 	if !ok {
-		t.Fatalf("response = %T, want *api.Error", res)
+		t.Fatalf("response = %T, want *api.SignInUnauthorized", res)
 	}
 	if failure.Message != signInFailureMessage {
 		t.Fatalf("message = %q, want %q", failure.Message, signInFailureMessage)
 	}
 }
 
+func cookieValueByName(jar *auth.CookieJar, name string) (string, bool) {
+	for _, c := range jar.Cookies() {
+		if c.Name == name {
+			return c.Value, true
+		}
+	}
+	return "", false
+}
+
 func TestSignIn(t *testing.T) {
 	h := newTestHandler(t)
 	ctx := context.Background()
 
-	t.Run("correct credentials issue a token for the user", func(t *testing.T) {
+	t.Run("correct credentials issue session cookies and return the user", func(t *testing.T) {
 		email := uniqueEmail()
 		user := seedPasswordUser(t, h, email, "correct-password")
 
-		res, err := h.SignIn(ctx, &api.SignInInput{Email: email, Password: "correct-password"})
+		callCtx, jar := auth.WithCookieJarContext(ctx)
+		res, err := h.SignIn(callCtx, &api.SignInInput{Email: email, Password: "correct-password"})
 		if err != nil {
 			t.Fatalf("SignIn: %v", err)
 		}
-		token, ok := res.(*api.AuthToken)
+		gotUser, ok := res.(*api.User)
 		if !ok {
-			t.Fatalf("response = %T, want *api.AuthToken", res)
+			t.Fatalf("response = %T, want *api.User", res)
 		}
-		got, err := h.tokens.Parse(token.Token)
+		if gotUser.ID != user.ID {
+			t.Fatalf("user.ID = %s, want %s", gotUser.ID, user.ID)
+		}
+		acc, ok := cookieValueByName(jar, auth.AccessCookieName)
+		if !ok {
+			t.Fatalf("missing %s cookie", auth.AccessCookieName)
+		}
+		got, err := h.tokens.Parse(acc)
 		if err != nil {
-			t.Fatalf("Parse: %v", err)
+			t.Fatalf("Parse access cookie: %v", err)
 		}
 		if got != user.ID {
 			t.Fatalf("token subject = %s, want %s", got, user.ID)
+		}
+		if ref, ok := cookieValueByName(jar, auth.RefreshCookieName); !ok || ref == "" {
+			t.Fatalf("missing %s cookie", auth.RefreshCookieName)
 		}
 	})
 
@@ -101,12 +121,13 @@ func TestSignIn(t *testing.T) {
 		email := uniqueEmail()
 		seedPasswordUser(t, h, email, "pw")
 
-		res, err := h.SignIn(ctx, &api.SignInInput{Email: email, Password: "pw"})
+		callCtx, _ := auth.WithCookieJarContext(ctx)
+		res, err := h.SignIn(callCtx, &api.SignInInput{Email: email, Password: "pw"})
 		if err != nil {
 			t.Fatalf("SignIn: %v", err)
 		}
-		if _, ok := res.(*api.AuthToken); !ok {
-			t.Fatalf("response = %T, want *api.AuthToken", res)
+		if _, ok := res.(*api.User); !ok {
+			t.Fatalf("response = %T, want *api.User", res)
 		}
 	})
 
@@ -146,15 +167,20 @@ func TestSignIn(t *testing.T) {
 		upper := "ALICE." + base
 		user := seedPasswordUser(t, h, lower, "correct-password")
 
-		res, err := h.SignIn(ctx, &api.SignInInput{Email: "  " + upper + " ", Password: "correct-password"})
+		callCtx, jar := auth.WithCookieJarContext(ctx)
+		res, err := h.SignIn(callCtx, &api.SignInInput{Email: "  " + upper + " ", Password: "correct-password"})
 		if err != nil {
 			t.Fatalf("SignIn: %v", err)
 		}
-		token, ok := res.(*api.AuthToken)
+		gotUser, ok := res.(*api.User)
 		if !ok {
-			t.Fatalf("SignIn result = %#v, want *api.AuthToken", res)
+			t.Fatalf("SignIn result = %#v, want *api.User", res)
 		}
-		gotID, err := h.tokens.Parse(token.Token)
+		if gotUser.ID != user.ID {
+			t.Fatalf("user.ID = %s, want %s", gotUser.ID, user.ID)
+		}
+		acc, _ := cookieValueByName(jar, auth.AccessCookieName)
+		gotID, err := h.tokens.Parse(acc)
 		if err != nil || gotID != user.ID {
 			t.Fatalf("token user = %v (err %v), want %s", gotID, err, user.ID)
 		}

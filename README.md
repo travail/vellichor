@@ -30,8 +30,10 @@ It runs these steps in order:
    exits, the other is stopped as well); the database container keeps running until you run `make db-down`.
 
 If you keep your own `.env`, set `JWT_SECRET` and `EMAIL_CIPHER_KEY` in it first. They are empty in `.env.example`,
-and the server exits with `JWT_SECRET must be set` if they are left blank. `EMAIL_CIPHER_KEY` must be base64 that
-decodes to exactly 32 bytes, which is what `openssl rand -base64 32` produces.
+and the server exits with an error if they are left blank. `EMAIL_CIPHER_KEY` must be base64 that
+decodes to exactly 32 bytes, and `JWT_SECRET` must be base64 that decodes to at least 32 bytes, which is what
+`openssl rand -base64 32` produces. For local HTTP development, set `COOKIE_SECURE=false` in `.env` (it defaults to
+`true` when unset).
 
 The backend tools (ogen, goose, sqlc) are declared in `backend/go.mod` and run through `go tool`,
 so no separate install step is needed. Do not run `make setup` just to get started: it runs `go get tool`,
@@ -51,6 +53,7 @@ To enable it in local development:
 GOOGLE_CLIENT_ID=<your-client-id>
 GOOGLE_CLIENT_SECRET=<your-client-secret>
 GOOGLE_REDIRECT_URL=http://localhost:5173/auth/google/callback
+OAUTH_STATE_SECRET=<base64-encoded-32-byte-secret>
 ```
 
 Open the app in your browser using the exact same host and port as `GOOGLE_REDIRECT_URL` (`http://localhost:5173` by default, not `http://127.0.0.1:5173`): `GoogleCallbackPage` validates the `state` saved in `sessionStorage`, which is scoped by origin. If you run Vite on another port (e.g., `pnpm vite --port 5174`), or test the production container on `:8080`, update both `GOOGLE_REDIRECT_URL` and the authorized redirect URI in Google Cloud console to match.
@@ -75,8 +78,9 @@ To build a feature's page:
 
 - Pages are in `src/routes/` and registered in `src/router.tsx`.
 - Put API calls in `src/api/<feature>.ts`, built on `apiFetch` (or `apiRequest` for non-JSON bodies) from
-  `src/api/client.ts`. They attach the token and throw `ApiError`. Load data with `useApiResource`.
-- `useAuth()` gives the signed-in user, `signIn(token)` and `signOut()`.
+  `src/api/client.ts`. They send same-origin session cookies, refresh automatically on 401 once, and throw `ApiError`.
+  Load data with `useApiResource`.
+- `useAuth()` gives the signed-in user, `signIn(user)` and `signOut()`.
 - Show errors with `ErrorNotice`. Never display `ApiError.detail`.
 - Tests sit next to the code; `src/components/ErrorNotice.test.tsx` is an example.
 
@@ -114,18 +118,18 @@ ends in `_test`. When `TEST_DATABASE_URL` is unset they are skipped, except when
 
 With the server running, call it from another terminal.
 
-Sign in. This returns `{"token":"..."}` for a valid account and `401` otherwise:
+Sign in. This sets the `vellichor_access` and `vellichor_refresh` HttpOnly cookies and returns the user JSON for a valid account, or `401` otherwise:
 
 ```sh
-curl -i -X POST localhost:8080/api/signin \
+curl -i -c cookies.txt -X POST localhost:8080/api/signin \
   -H 'Content-Type: application/json' \
   -d '{"email":"tester@example.com","password":"password123"}'
 ```
 
-Call an authenticated endpoint with the token:
+Call an authenticated endpoint with the cookie jar:
 
 ```sh
-curl -i localhost:8080/api/users/me -H "Authorization: Bearer <token>"
+curl -i -b cookies.txt localhost:8080/api/users/me
 ```
 
 Sign-up does not deliver the verification email yet, so there is no way to get a verification token through the API.

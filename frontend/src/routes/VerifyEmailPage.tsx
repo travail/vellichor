@@ -57,9 +57,9 @@ function CompleteForm({ token, email }: { token: string; email: string }) {
     setError(undefined)
     setPending(true)
     try {
-      const { token: authToken } = await completeSignUp({ token, name, password })
-      // The page moves on by itself once the token is stored.
-      signIn(authToken)
+      const user = await completeSignUp({ token, name, password })
+      // The page moves on by itself once the session is stored.
+      signIn(user)
     } catch (caught) {
       setError(asApiError(caught))
       setPending(false)

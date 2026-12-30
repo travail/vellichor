@@ -5,6 +5,10 @@ type AuthGoogleCallbackRes interface {
 	authGoogleCallbackRes()
 }
 
+type AuthGoogleRes interface {
+	authGoogleRes()
+}
+
 type CompleteSignUpRes interface {
 	completeSignUpRes()
 }
@@ -39,6 +43,14 @@ type ListTagsRes interface {
 
 type ListUserBookmarksRes interface {
 	listUserBookmarksRes()
+}
+
+type LogoutRes interface {
+	logoutRes()
+}
+
+type RefreshSessionRes interface {
+	refreshSessionRes()
 }
 
 type SignInRes interface {

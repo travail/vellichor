@@ -102,7 +102,7 @@ func TestExportBookmarksHTTP(t *testing.T) {
 			t.Fatalf("NewRequest: %v", err)
 		}
 		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
+			req.AddCookie(&http.Cookie{Name: auth.AccessCookieName, Value: token})
 		}
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
