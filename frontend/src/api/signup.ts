@@ -1,7 +1,7 @@
-// The sign-up operations. None of them needs a token.
+// The sign-up operations. None of them requires a session.
 import { apiFetch, type Schemas } from './client'
 
-/** Answers 204, or 409 when the email address already has an account. */
+/** Always answers 204 for valid emails (existing emails included) to prevent enumeration. */
 export function startSignUp(input: Schemas['SignUpInput']): Promise<void> {
   return apiFetch<void>('/signup', { method: 'POST', json: input })
 }
@@ -11,6 +11,6 @@ export function verifySignUpToken(token: string, signal?: AbortSignal): Promise<
   return apiFetch<Schemas['VerifyEmailResult']>(`/signup/verify/${encodeURIComponent(token)}`, { signal })
 }
 
-export function completeSignUp(input: Schemas['CompleteSignUpInput']): Promise<Schemas['AuthToken']> {
-  return apiFetch<Schemas['AuthToken']>('/signup/complete', { method: 'POST', json: input })
+export function completeSignUp(input: Schemas['CompleteSignUpInput']): Promise<Schemas['User']> {
+  return apiFetch<Schemas['User']>('/signup/complete', { method: 'POST', json: input })
 }

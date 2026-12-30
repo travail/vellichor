@@ -67,7 +67,16 @@ func newTestHandler(t *testing.T) *Handler {
 		t.Fatalf("NewEmailCipher: %v", err)
 	}
 
-	return New(pool, cipher, auth.NewTokenService(randomBytes(t, 32), 24*time.Hour))
+	return New(
+		pool,
+		cipher,
+		auth.NewTokenService(randomBytes(t, 32), 15*time.Minute),
+		WithSessionCookieConfig(auth.SessionCookieConfig{
+			Secure:     false,
+			AccessTTL:  15 * time.Minute,
+			RefreshTTL: 30 * 24 * time.Hour,
+		}),
+	)
 }
 
 func randomBytes(t *testing.T, n int) []byte {
@@ -150,7 +159,7 @@ func TestSignUp(t *testing.T) {
 		}
 	})
 
-	t.Run("email already registered is rejected", func(t *testing.T) {
+	t.Run("email already registered returns 204 without creating a verification token", func(t *testing.T) {
 		email := uniqueEmail()
 		cleanupUserByEmail(t, h, email)
 		if _, err := h.queries.CreateUser(ctx, db.CreateUserParams{
@@ -162,12 +171,25 @@ func TestSignUp(t *testing.T) {
 			t.Fatalf("seed CreateUser: %v", err)
 		}
 
+		var before int
+		if err := h.pool.QueryRow(ctx, "SELECT COUNT(*) FROM verification_tokens").Scan(&before); err != nil {
+			t.Fatalf("count before: %v", err)
+		}
+
 		res, err := h.SignUp(ctx, &api.SignUpInput{Email: email})
 		if err != nil {
 			t.Fatalf("SignUp: %v", err)
 		}
-		if _, ok := res.(*api.SignUpConflict); !ok {
-			t.Fatalf("SignUp result = %#v, want *api.SignUpConflict", res)
+		if _, ok := res.(*api.SignUpNoContent); !ok {
+			t.Fatalf("SignUp result = %#v, want *api.SignUpNoContent", res)
+		}
+
+		var after int
+		if err := h.pool.QueryRow(ctx, "SELECT COUNT(*) FROM verification_tokens").Scan(&after); err != nil {
+			t.Fatalf("count after: %v", err)
+		}
+		if after != before {
+			t.Errorf("verification_tokens count = %d, want %d (must not create token for existing email)", after, before)
 		}
 	})
 }
@@ -198,8 +220,8 @@ func TestVerifyEmail(t *testing.T) {
 		if err != nil {
 			t.Fatalf("VerifyEmail: %v", err)
 		}
-		if _, ok := res.(*api.Error); !ok {
-			t.Fatalf("VerifyEmail result = %#v, want *api.Error", res)
+		if _, ok := res.(*api.VerifyEmailBadRequest); !ok {
+			t.Fatalf("VerifyEmail result = %#v, want *api.VerifyEmailBadRequest", res)
 		}
 	})
 
@@ -211,8 +233,8 @@ func TestVerifyEmail(t *testing.T) {
 		if err != nil {
 			t.Fatalf("VerifyEmail: %v", err)
 		}
-		if _, ok := res.(*api.Error); !ok {
-			t.Fatalf("VerifyEmail result = %#v, want *api.Error", res)
+		if _, ok := res.(*api.VerifyEmailBadRequest); !ok {
+			t.Fatalf("VerifyEmail result = %#v, want *api.VerifyEmailBadRequest", res)
 		}
 	})
 }
@@ -227,7 +249,8 @@ func TestCompleteSignUp(t *testing.T) {
 		token := seedVerificationToken(t, h, email, time.Now().Add(time.Hour))
 		cleanupUserByEmail(t, h, email)
 
-		res, err := h.CompleteSignUp(ctx, &api.CompleteSignUpInput{
+		callCtx, jar := auth.WithCookieJarContext(ctx)
+		res, err := h.CompleteSignUp(callCtx, &api.CompleteSignUpInput{
 			Token:    token,
 			Name:     name,
 			Password: "correct horse battery staple",
@@ -235,22 +258,26 @@ func TestCompleteSignUp(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CompleteSignUp: %v", err)
 		}
-		authToken, ok := res.(*api.AuthToken)
+		gotUser, ok := res.(*api.User)
 		if !ok {
-			t.Fatalf("CompleteSignUp result = %#v, want *api.AuthToken", res)
+			t.Fatalf("CompleteSignUp result = %#v, want *api.User", res)
 		}
 
 		user, err := h.queries.GetUserByEmail(ctx, email)
 		if err != nil {
 			t.Fatalf("GetUserByEmail: %v", err)
 		}
-		if user.Name != name {
-			t.Errorf("created user name = %q, want %q", user.Name, name)
+		if user.Name != name || gotUser.ID != user.ID {
+			t.Errorf("created user = (%s, %q), want (%s, %q)", gotUser.ID, user.Name, user.ID, name)
 		}
 
-		gotUserID, err := h.tokens.Parse(authToken.Token)
+		acc, ok := cookieValueByName(jar, auth.AccessCookieName)
+		if !ok {
+			t.Fatalf("missing %s cookie", auth.AccessCookieName)
+		}
+		gotUserID, err := h.tokens.Parse(acc)
 		if err != nil {
-			t.Fatalf("parse issued JWT: %v", err)
+			t.Fatalf("parse issued access JWT: %v", err)
 		}
 		if gotUserID != user.ID {
 			t.Errorf("JWT subject = %q, want %q", gotUserID, user.ID)
@@ -425,7 +452,8 @@ func TestCompleteSignUp(t *testing.T) {
 			token := seedVerificationToken(t, h, email, time.Now().Add(time.Hour))
 			cleanupUserByEmail(t, h, email)
 
-			res, err := h.CompleteSignUp(ctx, &api.CompleteSignUpInput{
+			callCtx, _ := auth.WithCookieJarContext(ctx)
+			res, err := h.CompleteSignUp(callCtx, &api.CompleteSignUpInput{
 				Token:    token,
 				Name:     uniqueName(),
 				Password: password,
@@ -433,8 +461,8 @@ func TestCompleteSignUp(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: CompleteSignUp: %v", name, err)
 			}
-			if _, ok := res.(*api.AuthToken); !ok {
-				t.Errorf("%s: CompleteSignUp result = %#v, want *api.AuthToken", name, res)
+			if _, ok := res.(*api.User); !ok {
+				t.Errorf("%s: CompleteSignUp result = %#v, want *api.User", name, res)
 			}
 		}
 	})
@@ -520,7 +548,8 @@ func TestSignUpEmailValidationAndNormalization(t *testing.T) {
 			t.Fatalf("VerifyEmail = %#v, want email %q", verifyRes, lower)
 		}
 
-		completeRes, err := h.CompleteSignUp(ctx, &api.CompleteSignUpInput{
+		callCtx, _ := auth.WithCookieJarContext(ctx)
+		completeRes, err := h.CompleteSignUp(callCtx, &api.CompleteSignUpInput{
 			Token:    token,
 			Name:     uniqueName(),
 			Password: "correct horse battery staple",
@@ -528,16 +557,16 @@ func TestSignUpEmailValidationAndNormalization(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CompleteSignUp: %v", err)
 		}
-		if _, ok := completeRes.(*api.AuthToken); !ok {
-			t.Fatalf("CompleteSignUp = %#v, want *api.AuthToken", completeRes)
+		if _, ok := completeRes.(*api.User); !ok {
+			t.Fatalf("CompleteSignUp = %#v, want *api.User", completeRes)
 		}
 
 		dupRes, err := h.SignUp(ctx, &api.SignUpInput{Email: upper})
 		if err != nil {
 			t.Fatalf("SignUp duplicate: %v", err)
 		}
-		if _, ok := dupRes.(*api.SignUpConflict); !ok {
-			t.Errorf("SignUp duplicate = %#v, want *api.SignUpConflict", dupRes)
+		if _, ok := dupRes.(*api.SignUpNoContent); !ok {
+			t.Errorf("SignUp duplicate = %#v, want *api.SignUpNoContent", dupRes)
 		}
 	})
 }

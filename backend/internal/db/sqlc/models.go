@@ -26,6 +26,12 @@ type BookmarkTag struct {
 	TagID      uuid.UUID `json:"tag_id"`
 }
 
+type OauthState struct {
+	NonceHash string             `json:"nonce_hash"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type Page struct {
 	ID          uuid.UUID          `json:"id"`
 	Url         string             `json:"url"`
@@ -34,6 +40,17 @@ type Page struct {
 	FaviconUrl  pgtype.Text        `json:"favicon_url"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type RefreshToken struct {
+	ID         uuid.UUID          `json:"id"`
+	FamilyID   uuid.UUID          `json:"family_id"`
+	UserID     uuid.UUID          `json:"user_id"`
+	TokenHash  string             `json:"token_hash"`
+	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	ConsumedAt pgtype.Timestamptz `json:"consumed_at"`
+	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
 type Tag struct {

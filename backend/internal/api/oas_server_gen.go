@@ -13,10 +13,10 @@ type Handler interface {
 	// Get Google authorization URL.
 	//
 	// GET /auth/google
-	AuthGoogle(ctx context.Context) (*AuthUrl, error)
+	AuthGoogle(ctx context.Context) (AuthGoogleRes, error)
 	// AuthGoogleCallback implements authGoogleCallback operation.
 	//
-	// Exchange Google authorization code for a JWT.
+	// Exchange Google authorization code for session cookies.
 	//
 	// POST /auth/google/callback
 	AuthGoogleCallback(ctx context.Context, req *GoogleCallbackInput) (AuthGoogleCallbackRes, error)
@@ -75,6 +75,18 @@ type Handler interface {
 	//
 	// GET /bookmarks/@{username}
 	ListUserBookmarks(ctx context.Context, params ListUserBookmarksParams) (ListUserBookmarksRes, error)
+	// Logout implements logout operation.
+	//
+	// Revoke current session and clear session cookies.
+	//
+	// POST /auth/logout
+	Logout(ctx context.Context) (LogoutRes, error)
+	// RefreshSession implements refreshSession operation.
+	//
+	// Rotate refresh token and issue new session cookies.
+	//
+	// POST /auth/refresh
+	RefreshSession(ctx context.Context) (RefreshSessionRes, error)
 	// SignIn implements signIn operation.
 	//
 	// Sign in with email and password.

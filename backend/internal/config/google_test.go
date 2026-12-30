@@ -20,6 +20,7 @@ func TestFromEnv_GoogleFullyConfigured(t *testing.T) {
 	m[EnvGoogleClientID] = "client-id"
 	m[EnvGoogleClientSecret] = "client-secret"
 	m[EnvGoogleRedirectURL] = "http://localhost:5173/auth/google/callback"
+	m[EnvOAuthStateSecret] = keyB64(MinSecretKeySize)
 
 	cfg, err := FromEnv(env(m))
 	if err != nil {
@@ -31,6 +32,24 @@ func TestFromEnv_GoogleFullyConfigured(t *testing.T) {
 	}
 	if !cfg.Google.Enabled() {
 		t.Errorf("Google.Enabled() = false, want true")
+	}
+	if len(cfg.OAuthStateSecret) != MinSecretKeySize {
+		t.Errorf("len(OAuthStateSecret) = %d, want %d", len(cfg.OAuthStateSecret), MinSecretKeySize)
+	}
+}
+
+func TestFromEnv_GoogleRequiresOAuthStateSecret(t *testing.T) {
+	m := validEnv()
+	m[EnvGoogleClientID] = "client-id"
+	m[EnvGoogleClientSecret] = "client-secret"
+	m[EnvGoogleRedirectURL] = "http://localhost:5173/auth/google/callback"
+
+	_, err := FromEnv(env(m))
+	if err == nil {
+		t.Fatal("FromEnv() error = nil, want error when OAUTH_STATE_SECRET is missing")
+	}
+	if !strings.Contains(err.Error(), EnvOAuthStateSecret) {
+		t.Errorf("error %q does not name %s", err, EnvOAuthStateSecret)
 	}
 }
 

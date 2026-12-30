@@ -49,39 +49,39 @@ func NewStateSigner(secret []byte) *StateSigner {
 	return &StateSigner{key: mac.Sum(nil), ttl: StateTTL, now: time.Now}
 }
 
-// Issue returns a fresh state.
-func (s *StateSigner) Issue() (string, error) {
+// Issue returns a fresh state and its base64url-encoded nonce.
+func (s *StateSigner) Issue() (state string, nonce string, err error) {
 	payload := make([]byte, nonceSize+8)
 	if _, err := rand.Read(payload[:nonceSize]); err != nil {
-		return "", fmt.Errorf("googleauth: read nonce: %w", err)
+		return "", "", fmt.Errorf("googleauth: read nonce: %w", err)
 	}
 	binary.BigEndian.PutUint64(payload[nonceSize:], uint64(s.now().Add(s.ttl).Unix()))
 
 	enc := base64.RawURLEncoding
-	return enc.EncodeToString(payload) + "." + enc.EncodeToString(s.sign(payload)), nil
+	return enc.EncodeToString(payload) + "." + enc.EncodeToString(s.sign(payload)), enc.EncodeToString(payload[:nonceSize]), nil
 }
 
 // Verify reports whether state was issued by a signer with the same secret and
-// has not expired.
-func (s *StateSigner) Verify(state string) error {
+// has not expired, returning its base64url-encoded nonce on success.
+func (s *StateSigner) Verify(state string) (string, error) {
 	payloadPart, sigPart, ok := strings.Cut(state, ".")
 	if !ok {
-		return ErrInvalidState
+		return "", ErrInvalidState
 	}
 	enc := base64.RawURLEncoding
 	payload, err := enc.DecodeString(payloadPart)
 	if err != nil || len(payload) != nonceSize+8 {
-		return ErrInvalidState
+		return "", ErrInvalidState
 	}
 	sig, err := enc.DecodeString(sigPart)
 	if err != nil || !hmac.Equal(sig, s.sign(payload)) {
-		return ErrInvalidState
+		return "", ErrInvalidState
 	}
 	expiry := int64(binary.BigEndian.Uint64(payload[nonceSize:]))
 	if !s.now().Before(time.Unix(expiry, 0)) {
-		return ErrInvalidState
+		return "", ErrInvalidState
 	}
-	return nil
+	return enc.EncodeToString(payload[:nonceSize]), nil
 }
 
 func (s *StateSigner) sign(payload []byte) []byte {

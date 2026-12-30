@@ -25,12 +25,19 @@ func TestStateSigner_IssuedStateVerifies(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	s := newTestSigner("secret", &now)
 
-	state, err := s.Issue()
+	state, nonce, err := s.Issue()
 	if err != nil {
 		t.Fatalf("Issue() error = %v", err)
 	}
-	if err := s.Verify(state); err != nil {
+	if nonce == "" {
+		t.Fatal("Issue() returned empty nonce")
+	}
+	gotNonce, err := s.Verify(state)
+	if err != nil {
 		t.Errorf("Verify() error = %v, want nil", err)
+	}
+	if gotNonce != nonce {
+		t.Errorf("Verify() nonce = %q, want %q", gotNonce, nonce)
 	}
 }
 
@@ -38,8 +45,8 @@ func TestStateSigner_StatesAreUnique(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	s := newTestSigner("secret", &now)
 
-	a, _ := s.Issue()
-	b, _ := s.Issue()
+	a, _, _ := s.Issue()
+	b, _, _ := s.Issue()
 	if a == b {
 		t.Errorf("two issued states are equal: %q", a)
 	}
@@ -48,14 +55,14 @@ func TestStateSigner_StatesAreUnique(t *testing.T) {
 func TestStateSigner_Expiry(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	s := newTestSigner("secret", &now)
-	state, _ := s.Issue()
+	state, _, _ := s.Issue()
 
 	now = now.Add(StateTTL - time.Second)
-	if err := s.Verify(state); err != nil {
+	if _, err := s.Verify(state); err != nil {
 		t.Errorf("Verify() just before expiry error = %v, want nil", err)
 	}
 	now = now.Add(time.Second)
-	if err := s.Verify(state); err != ErrInvalidState {
+	if _, err := s.Verify(state); err != ErrInvalidState {
 		t.Errorf("Verify() at expiry error = %v, want ErrInvalidState", err)
 	}
 }
@@ -63,11 +70,11 @@ func TestStateSigner_Expiry(t *testing.T) {
 func TestStateSigner_Rejects(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	s := newTestSigner("secret", &now)
-	good, _ := s.Issue()
+	good, _, _ := s.Issue()
 	payload, sig, _ := strings.Cut(good, ".")
 
 	other := newTestSigner("another-secret", &now)
-	foreign, _ := other.Issue()
+	foreign, _, _ := other.Issue()
 
 	tests := map[string]string{
 		"empty":             "",
@@ -84,7 +91,7 @@ func TestStateSigner_Rejects(t *testing.T) {
 	}
 	for name, state := range tests {
 		t.Run(name, func(t *testing.T) {
-			if err := s.Verify(state); err != ErrInvalidState {
+			if _, err := s.Verify(state); err != ErrInvalidState {
 				t.Errorf("Verify(%q) error = %v, want ErrInvalidState", state, err)
 			}
 		})

@@ -35,12 +35,12 @@ func (h *Handler) SignIn(ctx context.Context, req *api.SignInInput) (api.SignInR
 		// Spend the same bcrypt time as a real comparison; the result is
 		// irrelevant, so any error is ignored.
 		_ = bcrypt.CompareHashAndPassword([]byte(dummyPasswordHash), []byte(req.Password))
-		return &api.Error{Message: signInFailureMessage}, nil
+		return &api.SignInUnauthorized{Message: signInFailureMessage}, nil
 	}
 
 	err = bcrypt.CompareHashAndPassword([]byte(user.PasswordHash.String), []byte(req.Password))
 	if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
-		return &api.Error{Message: signInFailureMessage}, nil
+		return &api.SignInUnauthorized{Message: signInFailureMessage}, nil
 	}
 	if err != nil {
 		// A malformed stored hash is a server-side data problem, not a
@@ -48,11 +48,11 @@ func (h *Handler) SignIn(ctx context.Context, req *api.SignInInput) (api.SignInR
 		return nil, err
 	}
 
-	signed, err := h.tokens.Issue(user.ID)
+	userResp, err := h.issueSession(ctx, user)
 	if err != nil {
 		return nil, err
 	}
-	return &api.AuthToken{Token: signed}, nil
+	return userResp, nil
 }
 
 // findUserByEmail looks up a user by email address. It is the single place

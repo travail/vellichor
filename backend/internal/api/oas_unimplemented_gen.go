@@ -18,13 +18,13 @@ var _ Handler = UnimplementedHandler{}
 // Get Google authorization URL.
 //
 // GET /auth/google
-func (UnimplementedHandler) AuthGoogle(ctx context.Context) (r *AuthUrl, _ error) {
+func (UnimplementedHandler) AuthGoogle(ctx context.Context) (r AuthGoogleRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
 // AuthGoogleCallback implements authGoogleCallback operation.
 //
-// Exchange Google authorization code for a JWT.
+// Exchange Google authorization code for session cookies.
 //
 // POST /auth/google/callback
 func (UnimplementedHandler) AuthGoogleCallback(ctx context.Context, req *GoogleCallbackInput) (r AuthGoogleCallbackRes, _ error) {
@@ -110,6 +110,24 @@ func (UnimplementedHandler) ListTags(ctx context.Context, params ListTagsParams)
 //
 // GET /bookmarks/@{username}
 func (UnimplementedHandler) ListUserBookmarks(ctx context.Context, params ListUserBookmarksParams) (r ListUserBookmarksRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// Logout implements logout operation.
+//
+// Revoke current session and clear session cookies.
+//
+// POST /auth/logout
+func (UnimplementedHandler) Logout(ctx context.Context) (r LogoutRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// RefreshSession implements refreshSession operation.
+//
+// Rotate refresh token and issue new session cookies.
+//
+// POST /auth/refresh
+func (UnimplementedHandler) RefreshSession(ctx context.Context) (r RefreshSessionRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
 

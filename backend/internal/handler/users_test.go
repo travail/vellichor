@@ -43,10 +43,10 @@ func meAuthedContext(t *testing.T, h *Handler, userID uuid.UUID) context.Context
 	if err != nil {
 		t.Fatalf("Issue: %v", err)
 	}
-	ctx, err := auth.NewSecurityHandler(h.tokens).HandleBearerAuth(
-		context.Background(), api.GetMeOperation, api.BearerAuth{Token: token})
+	ctx, err := auth.NewSecurityHandler(h.tokens).HandleCookieAuth(
+		context.Background(), api.GetMeOperation, api.CookieAuth{APIKey: token})
 	if err != nil {
-		t.Fatalf("HandleBearerAuth: %v", err)
+		t.Fatalf("HandleCookieAuth: %v", err)
 	}
 	return ctx
 }
@@ -107,14 +107,14 @@ func TestGetMeThroughServer(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	get := func(t *testing.T, authorization string) *http.Response {
+	get := func(t *testing.T, token string) *http.Response {
 		t.Helper()
 		req, err := http.NewRequest(http.MethodGet, ts.URL+"/users/me", nil)
 		if err != nil {
 			t.Fatalf("NewRequest: %v", err)
 		}
-		if authorization != "" {
-			req.Header.Set("Authorization", authorization)
+		if token != "" {
+			req.AddCookie(&http.Cookie{Name: auth.AccessCookieName, Value: token})
 		}
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
@@ -131,7 +131,7 @@ func TestGetMeThroughServer(t *testing.T) {
 			t.Fatalf("Issue: %v", err)
 		}
 
-		resp := get(t, "Bearer "+token)
+		resp := get(t, token)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("status = %d, want 200", resp.StatusCode)
 		}
@@ -152,14 +152,14 @@ func TestGetMeThroughServer(t *testing.T) {
 		}
 	})
 
-	t.Run("missing Authorization header is 401", func(t *testing.T) {
+	t.Run("missing access cookie is 401", func(t *testing.T) {
 		if got := get(t, "").StatusCode; got != http.StatusUnauthorized {
 			t.Errorf("status = %d, want 401", got)
 		}
 	})
 
 	t.Run("invalid token is 401", func(t *testing.T) {
-		if got := get(t, "Bearer not-a-jwt").StatusCode; got != http.StatusUnauthorized {
+		if got := get(t, "not-a-jwt").StatusCode; got != http.StatusUnauthorized {
 			t.Errorf("status = %d, want 401", got)
 		}
 	})
@@ -169,7 +169,7 @@ func TestGetMeThroughServer(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Issue: %v", err)
 		}
-		if got := get(t, "Bearer "+token).StatusCode; got != http.StatusUnauthorized {
+		if got := get(t, token).StatusCode; got != http.StatusUnauthorized {
 			t.Errorf("status = %d, want 401", got)
 		}
 	})

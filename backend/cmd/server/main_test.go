@@ -162,7 +162,7 @@ func TestNewRootHandler(t *testing.T) {
 	}
 
 	t.Run("API mounted under /api/ without staticFS", func(t *testing.T) {
-		h := newRootHandler(apiHandler, nil)
+		h := newRootHandler(apiHandler, nil, rootOptions{})
 
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/bookmarks", nil))
@@ -184,7 +184,7 @@ func TestNewRootHandler(t *testing.T) {
 	})
 
 	t.Run("SPA static files, fallback, and cache headers", func(t *testing.T) {
-		h := newRootHandler(apiHandler, staticFS)
+		h := newRootHandler(apiHandler, staticFS, rootOptions{})
 
 		tests := []struct {
 			name      string

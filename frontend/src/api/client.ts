@@ -1,6 +1,5 @@
 // The shared part of the API client. Put the functions of one feature in their
 // own file next to this one (for example api/bookmarks.ts).
-import { clearToken, getToken } from '../auth/tokenStore'
 import type { components } from '../types/api'
 
 export type Schemas = components['schemas']
@@ -25,9 +24,35 @@ export type RequestOptions = RequestInit & {
   json?: unknown
 }
 
-// POST /signin answers 401 for a wrong password. Sending the stored token with
-// it would make that look like an expired session and sign the user out.
-const PATHS_WITHOUT_TOKEN = new Set(['/signin'])
+const PATHS_WITHOUT_REFRESH = new Set(['/signin', '/auth/refresh', '/auth/logout', '/signup', '/signup/complete'])
+
+function shouldAttemptRefresh(path: string): boolean {
+  if (PATHS_WITHOUT_REFRESH.has(path)) return false
+  if (path.startsWith('/signup/verify/')) return false
+  return true
+}
+
+type UnauthenticatedListener = () => void
+
+let onUnauthenticated: UnauthenticatedListener | null = null
+let sessionEpoch = 0
+let refreshInFlight: Promise<boolean> | null = null
+
+/** Registers a listener invoked when a token refresh returns 401. */
+export function setOnUnauthenticated(listener: UnauthenticatedListener | null): void {
+  onUnauthenticated = listener
+}
+
+/** Advances the session generation so stale in-flight refresh failures are ignored. */
+export function advanceSessionEpoch(): number {
+  sessionEpoch += 1
+  return sessionEpoch
+}
+
+/** Returns the current session generation counter. */
+export function getSessionEpoch(): number {
+  return sessionEpoch
+}
 
 // The handlers answer {message}; errors raised by the generated server itself
 // (authentication, request validation) answer {error_message}.
@@ -44,6 +69,41 @@ async function toApiError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, message, detail)
 }
 
+async function performRefresh(): Promise<boolean> {
+  const startedEpoch = sessionEpoch
+  // Intentionally do not pass any caller AbortSignal to the shared refresh call.
+  const response = await fetch('/api/auth/refresh', {
+    method: 'POST',
+    credentials: 'same-origin',
+  })
+  if (response.ok) return true
+  if (response.status === 401) {
+    if (sessionEpoch === startedEpoch) {
+      onUnauthenticated?.()
+    }
+    return false
+  }
+  throw await toApiError(response)
+}
+
+function refreshSessionSingleFlight(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = performRefresh().finally(() => {
+      refreshInFlight = null
+    })
+  }
+  return refreshInFlight
+}
+
+async function doFetch(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`/api${path}`, { ...init, credentials: 'same-origin' })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new ApiError(0, 'Cannot reach the server', String(error))
+  }
+}
+
 /**
  * Calls the API and returns the response, for bodies that are not JSON. The
  * path is the one in spec/openapi.yaml, without the /api prefix.
@@ -55,23 +115,24 @@ export async function apiRequest(path: string, options: RequestOptions = {}): Pr
     headers.set('Content-Type', 'application/json')
     init.body = JSON.stringify(json)
   }
-  const token = PATHS_WITHOUT_TOKEN.has(path) ? null : getToken()
-  if (token) headers.set('Authorization', `Bearer ${token}`)
+  const requestInit: RequestInit = { ...init, headers }
 
-  let response: Response
-  try {
-    response = await fetch(`/api${path}`, { ...init, headers })
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error
-    throw new ApiError(0, 'Cannot reach the server', String(error))
+  const response = await doFetch(path, requestInit)
+  if (response.ok) return response
+
+  if (response.status === 401 && shouldAttemptRefresh(path)) {
+    const refreshed = await refreshSessionSingleFlight()
+    if (refreshed) {
+      const retried = await doFetch(path, requestInit)
+      if (retried.ok) return retried
+      if (retried.status === 401) {
+        onUnauthenticated?.()
+      }
+      throw await toApiError(retried)
+    }
   }
 
-  if (!response.ok) {
-    // A late 401 for an older token must not drop a newer one.
-    if (response.status === 401 && token && getToken() === token) clearToken()
-    throw await toApiError(response)
-  }
-  return response
+  throw await toApiError(response)
 }
 
 /** Calls the API and returns the parsed JSON body, or undefined for 204. */

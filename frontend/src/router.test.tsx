@@ -2,8 +2,18 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider, type NonIndexRouteObject, type RouteObject } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from './auth/AuthProvider'
-import { getToken, setToken } from './auth/tokenStore'
 import { routes } from './router'
+
+function stubSession(response: () => Response) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (url) => {
+      if (url === '/api/users/me') return response()
+      if (url === '/api/auth/refresh') return new Response(null, { status: 401 })
+      return Response.json({ items: [], total: 0 })
+    }),
+  )
+}
 
 function renderAt(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
@@ -21,6 +31,7 @@ function heading(name: string) {
 
 describe('routes', () => {
   it('sends an anonymous visitor to sign in, remembering the page', async () => {
+    stubSession(() => new Response(null, { status: 401 }))
     const router = renderAt('/bookmarks/new?url=x#y')
 
     expect(await heading('Sign in')).toBeInTheDocument()
@@ -29,8 +40,7 @@ describe('routes', () => {
   })
 
   it('shows a protected page to a signed-in user', async () => {
-    setToken('t1')
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ id: '1', name: 'tester' })))
+    stubSession(() => Response.json({ id: '1', name: 'tester' }))
 
     renderAt('/')
 
@@ -38,28 +48,23 @@ describe('routes', () => {
     expect(screen.getByText('tester')).toBeInTheDocument()
   })
 
-  it('signs out when the stored token is refused', async () => {
-    setToken('expired')
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 401 })))
+  it('signs out when the session is refused', async () => {
+    stubSession(() => new Response(null, { status: 401 }))
 
     renderAt('/')
 
     expect(await heading('Sign in')).toBeInTheDocument()
-    expect(getToken()).toBeNull()
   })
 
   it('shows an error instead of signing out when the server fails', async () => {
-    setToken('t1')
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })))
+    stubSession(() => new Response(null, { status: 500 }))
 
     renderAt('/')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('500')
-    expect(getToken()).toBe('t1')
   })
 
   it('recovers to signed-in when retrying after a server error', async () => {
-    setToken('t1')
     let meCalls = 0
     vi.stubGlobal(
       'fetch',
@@ -79,7 +84,6 @@ describe('routes', () => {
     renderAt('/')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('500')
-    expect(getToken()).toBe('t1')
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
 
@@ -89,6 +93,7 @@ describe('routes', () => {
   })
 
   it.each(['/tester', '/@', '/users/tester'])('finds no page at %s', (path) => {
+    stubSession(() => new Response(null, { status: 401 }))
     renderAt(path)
 
     expect(screen.getByText('Page not found.')).toBeInTheDocument()
@@ -100,12 +105,14 @@ describe('routes', () => {
     ['/auth/google/callback?code=c', 'Signing in with Google'],
     ['/@tester', 'Public bookmarks of @tester'],
   ])('serves %s without signing in', async (path, title) => {
+    stubSession(() => new Response(null, { status: 401 }))
     renderAt(path)
 
     expect(await heading(title)).toBeInTheDocument()
   })
 
   it('renders ErrorPage inside RootLayout with a link back to bookmarks when a child route throws', async () => {
+    stubSession(() => new Response(null, { status: 401 }))
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
       function Boom(): never {

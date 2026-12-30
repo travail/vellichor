@@ -10,24 +10,13 @@ import (
 	"github.com/google/uuid"
 )
 
-// Ref: #/components/schemas/AuthToken
-type AuthToken struct {
-	Token string `json:"token"`
-}
+type AuthGoogleCallbackBadRequest Error
 
-// GetToken returns the value of Token.
-func (s *AuthToken) GetToken() string {
-	return s.Token
-}
+func (*AuthGoogleCallbackBadRequest) authGoogleCallbackRes() {}
 
-// SetToken sets the value of Token.
-func (s *AuthToken) SetToken(val string) {
-	s.Token = val
-}
+type AuthGoogleCallbackTooManyRequests Error
 
-func (*AuthToken) authGoogleCallbackRes() {}
-func (*AuthToken) completeSignUpRes()     {}
-func (*AuthToken) signInRes()             {}
+func (*AuthGoogleCallbackTooManyRequests) authGoogleCallbackRes() {}
 
 // Ref: #/components/schemas/AuthUrl
 type AuthUrl struct {
@@ -44,30 +33,7 @@ func (s *AuthUrl) SetAuthUrl(val url.URL) {
 	s.AuthUrl = val
 }
 
-type BearerAuth struct {
-	Token string
-	Roles []string
-}
-
-// GetToken returns the value of Token.
-func (s *BearerAuth) GetToken() string {
-	return s.Token
-}
-
-// GetRoles returns the value of Roles.
-func (s *BearerAuth) GetRoles() []string {
-	return s.Roles
-}
-
-// SetToken sets the value of Token.
-func (s *BearerAuth) SetToken(val string) {
-	s.Token = val
-}
-
-// SetRoles sets the value of Roles.
-func (s *BearerAuth) SetRoles(val []string) {
-	s.Roles = val
-}
+func (*AuthUrl) authGoogleRes() {}
 
 // Ref: #/components/schemas/Bookmark
 type Bookmark struct {
@@ -309,6 +275,35 @@ func (s *CompleteSignUpInput) SetPassword(val string) {
 	s.Password = val
 }
 
+type CompleteSignUpTooManyRequests Error
+
+func (*CompleteSignUpTooManyRequests) completeSignUpRes() {}
+
+type CookieAuth struct {
+	APIKey string
+	Roles  []string
+}
+
+// GetAPIKey returns the value of APIKey.
+func (s *CookieAuth) GetAPIKey() string {
+	return s.APIKey
+}
+
+// GetRoles returns the value of Roles.
+func (s *CookieAuth) GetRoles() []string {
+	return s.Roles
+}
+
+// SetAPIKey sets the value of APIKey.
+func (s *CookieAuth) SetAPIKey(val string) {
+	s.APIKey = val
+}
+
+// SetRoles sets the value of Roles.
+func (s *CookieAuth) SetRoles(val []string) {
+	s.Roles = val
+}
+
 type CreateBookmarkBadRequest Error
 
 func (*CreateBookmarkBadRequest) createBookmarkRes() {}
@@ -349,11 +344,10 @@ func (s *Error) SetMessage(val string) {
 	s.Message = val
 }
 
-func (*Error) authGoogleCallbackRes() {}
-func (*Error) exportBookmarksRes()    {}
-func (*Error) getMeRes()              {}
-func (*Error) signInRes()             {}
-func (*Error) verifyEmailRes()        {}
+func (*Error) authGoogleRes()      {}
+func (*Error) exportBookmarksRes() {}
+func (*Error) getMeRes()           {}
+func (*Error) logoutRes()          {}
 
 type ExportBookmarksOK struct {
 	Data io.Reader
@@ -454,6 +448,11 @@ func (*ListUserBookmarksBadRequest) listUserBookmarksRes() {}
 type ListUserBookmarksNotFound Error
 
 func (*ListUserBookmarksNotFound) listUserBookmarksRes() {}
+
+// LogoutNoContent is response for Logout operation.
+type LogoutNoContent struct{}
+
+func (*LogoutNoContent) logoutRes() {}
 
 // NewOptBool returns new OptBool with value set to v.
 func NewOptBool(v bool) OptBool {
@@ -856,6 +855,14 @@ func (s *Page) SetFaviconUrl(val OptNilURI) {
 	s.FaviconUrl = val
 }
 
+type RefreshSessionTooManyRequests Error
+
+func (*RefreshSessionTooManyRequests) refreshSessionRes() {}
+
+type RefreshSessionUnauthorized Error
+
+func (*RefreshSessionUnauthorized) refreshSessionRes() {}
+
 // Ref: #/components/schemas/SignInInput
 type SignInInput struct {
 	Email    string `json:"email"`
@@ -882,13 +889,17 @@ func (s *SignInInput) SetPassword(val string) {
 	s.Password = val
 }
 
+type SignInTooManyRequests Error
+
+func (*SignInTooManyRequests) signInRes() {}
+
+type SignInUnauthorized Error
+
+func (*SignInUnauthorized) signInRes() {}
+
 type SignUpBadRequest Error
 
 func (*SignUpBadRequest) signUpRes() {}
-
-type SignUpConflict Error
-
-func (*SignUpConflict) signUpRes() {}
 
 // Ref: #/components/schemas/SignUpInput
 type SignUpInput struct {
@@ -909,6 +920,10 @@ func (s *SignUpInput) SetEmail(val string) {
 type SignUpNoContent struct{}
 
 func (*SignUpNoContent) signUpRes() {}
+
+type SignUpTooManyRequests Error
+
+func (*SignUpTooManyRequests) signUpRes() {}
 
 // Ref: #/components/schemas/Tag
 type Tag struct {
@@ -1046,7 +1061,15 @@ func (s *User) SetUpdatedAt(val time.Time) {
 	s.UpdatedAt = val
 }
 
-func (*User) getMeRes() {}
+func (*User) authGoogleCallbackRes() {}
+func (*User) completeSignUpRes()     {}
+func (*User) getMeRes()              {}
+func (*User) refreshSessionRes()     {}
+func (*User) signInRes()             {}
+
+type VerifyEmailBadRequest Error
+
+func (*VerifyEmailBadRequest) verifyEmailRes() {}
 
 // Ref: #/components/schemas/VerifyEmailResult
 type VerifyEmailResult struct {
@@ -1064,3 +1087,7 @@ func (s *VerifyEmailResult) SetEmail(val string) {
 }
 
 func (*VerifyEmailResult) verifyEmailRes() {}
+
+type VerifyEmailTooManyRequests Error
+
+func (*VerifyEmailTooManyRequests) verifyEmailRes() {}

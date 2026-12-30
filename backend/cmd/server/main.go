@@ -30,6 +30,7 @@ import (
 	"github.com/travail/vellichor/backend/internal/googleauth"
 	"github.com/travail/vellichor/backend/internal/handler"
 	"github.com/travail/vellichor/backend/internal/pagemeta"
+	"github.com/travail/vellichor/backend/internal/ratelimit"
 )
 
 // shutdownTimeout is how long in-flight requests get to finish once a
@@ -44,14 +45,23 @@ const (
 	idleTimeout       = 60 * time.Second
 )
 
-// jwtTTL is how long issued JWTs remain valid.
-const jwtTTL = 24 * time.Hour
+// accessTokenTTL is how long issued access JWTs remain valid.
+const accessTokenTTL = 15 * time.Minute
+
+// refreshTokenTTL is how long issued refresh tokens remain valid.
+const refreshTokenTTL = 30 * 24 * time.Hour
 
 // verificationTokenCleanupInterval is how often expired verification_tokens
 // rows are purged. It matches the tokens' own TTL (see
 // internal/handler.verificationTokenTTL), since expired rows can't
 // accumulate faster than that.
 const verificationTokenCleanupInterval = time.Hour
+
+// authRecordCleanupInterval is how often expired refresh tokens, oauth states,
+// and idle rate limiter buckets are purged.
+const authRecordCleanupInterval = 15 * time.Minute
+
+const rateLimitMaxIdle = 10 * time.Minute
 
 func main() {
 	if err := run(); err != nil {
@@ -79,15 +89,26 @@ func run() error {
 		return fmt.Errorf("build email cipher: %w", err)
 	}
 
-	tokens := auth.NewTokenService(cfg.JWTSecret, jwtTTL)
+	tokens := auth.NewTokenService(cfg.JWTSecret, accessTokenTTL)
 	securityHandler := auth.NewSecurityHandler(tokens)
-	h := handler.New(pool, emailCipher, tokens, handler.WithPageMetaFetcher(pagemeta.NewHTTPFetcher()))
+	sessionCfg := auth.SessionCookieConfig{
+		Secure:     cfg.CookieSecure,
+		AccessTTL:  accessTokenTTL,
+		RefreshTTL: refreshTokenTTL,
+	}
+	h := handler.New(
+		pool,
+		emailCipher,
+		tokens,
+		handler.WithPageMetaFetcher(pagemeta.NewHTTPFetcher()),
+		handler.WithSessionCookieConfig(sessionCfg),
+	)
 	if cfg.Google.Enabled() {
 		h.EnableGoogle(googleauth.NewProvider(googleauth.Config{
 			ClientID:     cfg.Google.ClientID,
 			ClientSecret: cfg.Google.ClientSecret,
 			RedirectURL:  cfg.Google.RedirectURL,
-		}, nil), cfg.JWTSecret)
+		}, nil), cfg.OAuthStateSecret)
 	}
 
 	server, err := api.NewServer(h, securityHandler)
@@ -103,9 +124,21 @@ func run() error {
 		staticFS = os.DirFS(cfg.StaticDir)
 	}
 
-	go cleanup.RunVerificationTokens(ctx, db.New(pool), verificationTokenCleanupInterval)
+	queries := db.New(pool)
+	go cleanup.RunVerificationTokens(ctx, queries, verificationTokenCleanupInterval)
+	go cleanup.RunAuthRecords(ctx, queries, authRecordCleanupInterval)
 
-	return serve(ctx, cfg.ServerAddr, newRootHandler(server, staticFS))
+	rules := defaultRateLimitRules()
+	for _, r := range rules {
+		go r.Limiter.RunCleanup(ctx, authRecordCleanupInterval, rateLimitMaxIdle)
+	}
+
+	opts := rootOptions{
+		rateLimitRules: rules,
+		allowedOrigins: cfg.AllowedOrigins,
+		trustProxy:     cfg.TrustProxy,
+	}
+	return serve(ctx, cfg.ServerAddr, newRootHandler(server, staticFS, opts))
 }
 
 // validateStaticDir checks that dir exists and contains an index.html file so
@@ -129,13 +162,42 @@ func validateStaticDir(dir string) error {
 	return nil
 }
 
-// newRootHandler mounts the API under /api/ (stripping the prefix) and, when
-// staticFS is non-nil, serves the built SPA for all other paths.
-func newRootHandler(apiHandler http.Handler, staticFS fs.FS) http.Handler {
+type rootOptions struct {
+	rateLimitRules []ratelimit.Rule
+	allowedOrigins []string
+	trustProxy     bool
+}
+
+func defaultRateLimitRules() []ratelimit.Rule {
+	return []ratelimit.Rule{
+		{Method: http.MethodPost, Path: "/api/signup", Limiter: ratelimit.New(5, time.Minute)},
+		{Method: http.MethodPost, Path: "/api/signin", Limiter: ratelimit.New(10, time.Minute)},
+		{Method: http.MethodGet, Path: "/api/signup/verify/", Prefix: true, Limiter: ratelimit.New(20, time.Minute)},
+		{Method: http.MethodPost, Path: "/api/signup/complete", Limiter: ratelimit.New(10, time.Minute)},
+		{Method: http.MethodGet, Path: "/api/auth/google", Limiter: ratelimit.New(20, time.Minute)},
+		{Method: http.MethodPost, Path: "/api/auth/google/callback", Limiter: ratelimit.New(10, time.Minute)},
+		{Method: http.MethodPost, Path: "/api/auth/refresh", Limiter: ratelimit.New(30, time.Minute)},
+		{Method: http.MethodPost, Path: "/api/auth/logout", Limiter: ratelimit.New(30, time.Minute)},
+	}
+}
+
+// newRootHandler mounts the API under /api/ (wrapping it with rate limiting,
+// CSRF protection, and cookie jar middleware before stripping the prefix) and,
+// when staticFS is non-nil, serves the built SPA for all other paths.
+func newRootHandler(apiHandler http.Handler, staticFS fs.FS, opts rootOptions) http.Handler {
 	mux := http.NewServeMux()
 	// Return 404 for bare /api instead of ServeMux's automatic 301 to /api/.
 	mux.HandleFunc("/api", http.NotFound)
-	mux.Handle("/api/", http.StripPrefix("/api", apiHandler))
+	wrapped := ratelimit.Middleware(
+		opts.rateLimitRules,
+		opts.trustProxy,
+		auth.CSRFMiddleware(
+			opts.allowedOrigins,
+			opts.trustProxy,
+			auth.CookieJarMiddleware(http.StripPrefix("/api", apiHandler)),
+		),
+	)
+	mux.Handle("/api/", wrapped)
 	if staticFS != nil {
 		mux.Handle("/", newSPAHandler(staticFS))
 	}

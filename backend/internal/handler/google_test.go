@@ -15,6 +15,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/travail/vellichor/backend/internal/api"
+	"github.com/travail/vellichor/backend/internal/auth"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
 	"github.com/travail/vellichor/backend/internal/googleauth"
 )
@@ -51,33 +52,46 @@ func validState(t *testing.T, h *Handler) string {
 	if err != nil {
 		t.Fatalf("AuthGoogle: %v", err)
 	}
-	state := res.AuthUrl.Query().Get("state")
+	authURL, ok := res.(*api.AuthUrl)
+	if !ok {
+		t.Fatalf("AuthGoogle result = %T, want *api.AuthUrl", res)
+	}
+	state := authURL.AuthUrl.Query().Get("state")
 	if state == "" {
-		t.Fatalf("authUrl %q carries no state", res.AuthUrl.String())
+		t.Fatalf("authUrl %q carries no state", authURL.AuthUrl.String())
 	}
 	return state
 }
 
-func callback(t *testing.T, h *Handler) (api.AuthGoogleCallbackRes, error) {
+func callback(t *testing.T, h *Handler) (api.AuthGoogleCallbackRes, *auth.CookieJar, error) {
 	t.Helper()
-	return h.AuthGoogleCallback(context.Background(), &api.GoogleCallbackInput{
+	ctx, jar := auth.WithCookieJarContext(context.Background())
+	res, err := h.AuthGoogleCallback(ctx, &api.GoogleCallbackInput{
 		Code:  "code",
 		State: api.NewOptString(validState(t, h)),
 	})
+	return res, jar, err
 }
 
-func wantToken(t *testing.T, h *Handler, res api.AuthGoogleCallbackRes, err error) uuid.UUID {
+func wantUser(t *testing.T, h *Handler, res api.AuthGoogleCallbackRes, jar *auth.CookieJar, err error) uuid.UUID {
 	t.Helper()
 	if err != nil {
 		t.Fatalf("AuthGoogleCallback: %v", err)
 	}
-	token, ok := res.(*api.AuthToken)
+	u, ok := res.(*api.User)
 	if !ok {
-		t.Fatalf("response = %T (%+v), want *api.AuthToken", res, res)
+		t.Fatalf("response = %T (%+v), want *api.User", res, res)
 	}
-	id, err := h.tokens.Parse(token.Token)
+	acc, ok := cookieValueByName(jar, auth.AccessCookieName)
+	if !ok {
+		t.Fatalf("missing %s cookie", auth.AccessCookieName)
+	}
+	id, err := h.tokens.Parse(acc)
 	if err != nil {
-		t.Fatalf("Parse: %v", err)
+		t.Fatalf("Parse access cookie: %v", err)
+	}
+	if id != u.ID {
+		t.Fatalf("access cookie subject = %s, want %s", id, u.ID)
 	}
 	return id
 }
@@ -87,9 +101,9 @@ func wantBadRequest(t *testing.T, res api.AuthGoogleCallbackRes, err error, mess
 	if err != nil {
 		t.Fatalf("AuthGoogleCallback returned error: %v", err)
 	}
-	failure, ok := res.(*api.Error)
+	failure, ok := res.(*api.AuthGoogleCallbackBadRequest)
 	if !ok {
-		t.Fatalf("response = %T, want *api.Error", res)
+		t.Fatalf("response = %T, want *api.AuthGoogleCallbackBadRequest", res)
 	}
 	if failure.Message != message {
 		t.Fatalf("message = %q, want %q", failure.Message, message)
@@ -119,15 +133,19 @@ func newProfile(t *testing.T, h *Handler) googleauth.Profile {
 }
 
 func TestAuthGoogle_ReturnsAuthURLWithState(t *testing.T) {
-	h := &Handler{}
+	h := newTestHandler(t)
 	enableGoogle(t, h, profileProvider(googleauth.Profile{}))
 
 	res, err := h.AuthGoogle(context.Background())
 	if err != nil {
 		t.Fatalf("AuthGoogle: %v", err)
 	}
-	if res.AuthUrl.Host != "accounts.example" || res.AuthUrl.Query().Get("state") == "" {
-		t.Errorf("authUrl = %q, want the provider's URL carrying a state", res.AuthUrl.String())
+	authURL, ok := res.(*api.AuthUrl)
+	if !ok {
+		t.Fatalf("AuthGoogle result = %T, want *api.AuthUrl", res)
+	}
+	if authURL.AuthUrl.Host != "accounts.example" || authURL.AuthUrl.Query().Get("state") == "" {
+		t.Errorf("authUrl = %q, want the provider's URL carrying a state", authURL.AuthUrl.String())
 	}
 }
 
@@ -168,24 +186,39 @@ func TestAuthGoogleCallback_State(t *testing.T) {
 }
 
 func TestAuthGoogleCallback_StateFromAnotherSecretIsRejected(t *testing.T) {
-	issuer := &Handler{}
+	issuer := newTestHandler(t)
 	enableGoogle(t, issuer, profileProvider(googleauth.Profile{}))
 	state := validState(t, issuer)
 
-	h := &Handler{}
+	h := newTestHandler(t)
 	enableGoogle(t, h, profileProvider(googleauth.Profile{}))
 	res, err := h.AuthGoogleCallback(context.Background(), &api.GoogleCallbackInput{Code: "c", State: api.NewOptString(state)})
 	wantBadRequest(t, res, err, invalidStateMessage)
 }
 
+func TestAuthGoogleCallback_StateReplayIsRejected(t *testing.T) {
+	h := newTestHandler(t)
+	p := newProfile(t, h)
+	enableGoogle(t, h, profileProvider(p))
+
+	state := validState(t, h)
+	ctx1, jar1 := auth.WithCookieJarContext(context.Background())
+	res1, err := h.AuthGoogleCallback(ctx1, &api.GoogleCallbackInput{Code: "c", State: api.NewOptString(state)})
+	wantUser(t, h, res1, jar1, err)
+
+	ctx2, _ := auth.WithCookieJarContext(context.Background())
+	res2, err := h.AuthGoogleCallback(ctx2, &api.GoogleCallbackInput{Code: "c", State: api.NewOptString(state)})
+	wantBadRequest(t, res2, err, invalidStateMessage)
+}
+
 func TestAuthGoogleCallback_ExchangeErrors(t *testing.T) {
-	h := &Handler{}
+	h := newTestHandler(t)
 
 	t.Run("invalid code is a 400", func(t *testing.T) {
 		enableGoogle(t, h, stubProvider{exchange: func(context.Context, string) (googleauth.Profile, error) {
 			return googleauth.Profile{}, googleauth.ErrInvalidCode
 		}})
-		res, err := callback(t, h)
+		res, _, err := callback(t, h)
 		wantBadRequest(t, res, err, invalidCodeMessage)
 	})
 
@@ -194,7 +227,7 @@ func TestAuthGoogleCallback_ExchangeErrors(t *testing.T) {
 		enableGoogle(t, h, stubProvider{exchange: func(context.Context, string) (googleauth.Profile, error) {
 			return googleauth.Profile{}, boom
 		}})
-		res, err := callback(t, h)
+		res, _, err := callback(t, h)
 		if !errors.Is(err, boom) {
 			t.Fatalf("error = %v (response %T), want %v", err, res, boom)
 		}
@@ -209,8 +242,8 @@ func TestAuthGoogleCallback(t *testing.T) {
 		p := newProfile(t, h)
 		enableGoogle(t, h, profileProvider(p))
 
-		res, err := callback(t, h)
-		id := wantToken(t, h, res, err)
+		res, jar, err := callback(t, h)
+		id := wantUser(t, h, res, jar, err)
 
 		user, err := h.queries.GetUserByID(ctx, id)
 		if err != nil {
@@ -227,15 +260,15 @@ func TestAuthGoogleCallback(t *testing.T) {
 	t.Run("the same sub signs in as the same user even if the email changed", func(t *testing.T) {
 		p := newProfile(t, h)
 		enableGoogle(t, h, profileProvider(p))
-		res, err := callback(t, h)
-		first := wantToken(t, h, res, err)
+		res, jar, err := callback(t, h)
+		first := wantUser(t, h, res, jar, err)
 
 		changed := p
 		changed.Email = uniqueEmail()
 		cleanupUserByEmail(t, h, changed.Email)
 		enableGoogle(t, h, profileProvider(changed))
-		res, err = callback(t, h)
-		second := wantToken(t, h, res, err)
+		res, jar, err = callback(t, h)
+		second := wantUser(t, h, res, jar, err)
 
 		if first != second {
 			t.Errorf("second sign-in user = %s, want %s", second, first)
@@ -247,8 +280,8 @@ func TestAuthGoogleCallback(t *testing.T) {
 		existing := seedPasswordUser(t, h, p.Email, "correct-password")
 		enableGoogle(t, h, profileProvider(p))
 
-		res, err := callback(t, h)
-		if got := wantToken(t, h, res, err); got != existing.ID {
+		res, jar, err := callback(t, h)
+		if got := wantUser(t, h, res, jar, err); got != existing.ID {
 			t.Fatalf("signed in as %s, want the existing user %s", got, existing.ID)
 		}
 
@@ -270,7 +303,7 @@ func TestAuthGoogleCallback(t *testing.T) {
 		existing := seedPasswordUser(t, h, p.Email, "correct-password")
 		enableGoogle(t, h, profileProvider(p))
 
-		res, err := callback(t, h)
+		res, _, err := callback(t, h)
 		wantBadRequest(t, res, err, googleRejectedMessage)
 
 		unlinked, err := h.queries.GetUserByID(ctx, existing.ID)
@@ -284,7 +317,7 @@ func TestAuthGoogleCallback(t *testing.T) {
 		fresh := newProfile(t, h)
 		fresh.EmailVerified = false
 		enableGoogle(t, h, profileProvider(fresh))
-		res, err = callback(t, h)
+		res, _, err = callback(t, h)
 		wantBadRequest(t, res, err, googleRejectedMessage)
 		if _, err := h.queries.GetUserByGoogleSub(ctx, pgtype.Text{String: fresh.Sub, Valid: true}); err == nil {
 			t.Error("a user was created for an unverified email")
@@ -301,7 +334,7 @@ func TestAuthGoogleCallback(t *testing.T) {
 		}
 		enableGoogle(t, h, profileProvider(p))
 
-		res, err := callback(t, h)
+		res, _, err := callback(t, h)
 		wantBadRequest(t, res, err, googleRejectedMessage)
 	})
 
@@ -310,8 +343,8 @@ func TestAuthGoogleCallback(t *testing.T) {
 		p.Name = "山田太郎"
 		enableGoogle(t, h, profileProvider(p))
 
-		res, err := callback(t, h)
-		id := wantToken(t, h, res, err)
+		res, jar, err := callback(t, h)
+		id := wantUser(t, h, res, jar, err)
 		user, err := h.queries.GetUserByID(ctx, id)
 		if err != nil {
 			t.Fatalf("GetUserByID: %v", err)
@@ -335,8 +368,8 @@ func TestAuthGoogleCallback(t *testing.T) {
 		t.Cleanup(func() { _, _ = h.pool.Exec(ctx, "DELETE FROM users WHERE name = $1", taken) })
 		enableGoogle(t, h, profileProvider(p))
 
-		res, err := callback(t, h)
-		id := wantToken(t, h, res, err)
+		res, jar, err := callback(t, h)
+		id := wantUser(t, h, res, jar, err)
 		user, err := h.queries.GetUserByID(ctx, id)
 		if err != nil {
 			t.Fatalf("GetUserByID: %v", err)
@@ -377,8 +410,8 @@ func TestAuthGoogleCallback_LinkRace(t *testing.T) {
 		h.queries = &linkRaceQuerier{Querier: h.queries, raceSub: p.Sub}
 		enableGoogle(t, h, profileProvider(p))
 
-		res, err := callback(t, h)
-		if got := wantToken(t, h, res, err); got != existing.ID {
+		res, jar, err := callback(t, h)
+		if got := wantUser(t, h, res, jar, err); got != existing.ID {
 			t.Errorf("signed in as %s, want %s", got, existing.ID)
 		}
 	})
@@ -391,7 +424,7 @@ func TestAuthGoogleCallback_LinkRace(t *testing.T) {
 		h.queries = &linkRaceQuerier{Querier: h.queries, raceSub: otherSub}
 		enableGoogle(t, h, profileProvider(p))
 
-		res, err := callback(t, h)
+		res, _, err := callback(t, h)
 		wantBadRequest(t, res, err, googleRejectedMessage)
 	})
 }
@@ -416,15 +449,15 @@ func TestAuthGoogleCallback_SubLookupRacedByCreation(t *testing.T) {
 	h := newTestHandler(t)
 	p := newProfile(t, h)
 	enableGoogle(t, h, profileProvider(p))
-	res, err := callback(t, h)
-	created := wantToken(t, h, res, err)
+	res, jar, err := callback(t, h)
+	created := wantUser(t, h, res, jar, err)
 
 	// The user now exists with this sub and email, but the sub lookup misses
 	// it. The email match carries the same sub, so it is the same account and
 	// must not be rejected as "linked to another sub".
 	h.queries = &staleSubLookupQuerier{Querier: h.queries}
-	res, err = callback(t, h)
-	if got := wantToken(t, h, res, err); got != created {
+	res, jar, err = callback(t, h)
+	if got := wantUser(t, h, res, jar, err); got != created {
 		t.Errorf("signed in as %s, want %s", got, created)
 	}
 }
@@ -459,17 +492,26 @@ func assertConcurrentCallbacksAgree(t *testing.T, h *Handler) {
 	var wg sync.WaitGroup
 	for i := range n {
 		wg.Go(func() {
-			res, err := h.AuthGoogleCallback(context.Background(), &api.GoogleCallbackInput{Code: "c", State: api.NewOptString(states[i])})
+			ctx, jar := auth.WithCookieJarContext(context.Background())
+			res, err := h.AuthGoogleCallback(ctx, &api.GoogleCallbackInput{Code: "c", State: api.NewOptString(states[i])})
 			if err != nil {
 				errs[i] = err
 				return
 			}
-			token, ok := res.(*api.AuthToken)
+			u, ok := res.(*api.User)
 			if !ok {
-				errs[i] = errors.New("response is not an AuthToken")
+				errs[i] = errors.New("response is not a User")
 				return
 			}
-			ids[i], errs[i] = h.tokens.Parse(token.Token)
+			acc, ok := cookieValueByName(jar, auth.AccessCookieName)
+			if !ok {
+				errs[i] = errors.New("missing access cookie")
+				return
+			}
+			ids[i], errs[i] = h.tokens.Parse(acc)
+			if errs[i] == nil && ids[i] != u.ID {
+				errs[i] = errors.New("access cookie subject mismatch")
+			}
 		})
 	}
 	wg.Wait()
