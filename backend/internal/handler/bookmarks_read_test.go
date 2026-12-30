@@ -11,7 +11,7 @@ import (
 	"github.com/travail/vellichor/backend/internal/api"
 )
 
-func listBookmarks(t *testing.T, h *Handler, ctx context.Context, params api.ListBookmarksParams) *api.BookmarkList {
+func listBookmarks(t *testing.T, h *testHandler, ctx context.Context, params api.ListBookmarksParams) *api.BookmarkList {
 	t.Helper()
 	res, err := h.ListBookmarks(ctx, params)
 	if err != nil {

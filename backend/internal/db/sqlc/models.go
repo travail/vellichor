@@ -13,7 +13,6 @@ type Bookmark struct {
 	ID        uuid.UUID          `json:"id"`
 	UserID    uuid.UUID          `json:"user_id"`
 	PageID    uuid.UUID          `json:"page_id"`
-	Tags      pgtype.Text        `json:"tags"`
 	Rate      pgtype.Int2        `json:"rate"`
 	IsPublic  bool               `json:"is_public"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`

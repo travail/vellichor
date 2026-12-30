@@ -2,7 +2,6 @@ package handler
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -16,22 +15,14 @@ import (
 
 	"github.com/travail/vellichor/backend/internal/api"
 	"github.com/travail/vellichor/backend/internal/auth"
-	db "github.com/travail/vellichor/backend/internal/db/sqlc"
 )
 
 // seedBookmark stores a page with the given metadata and bookmarks it for the
 // user. An empty title or description is stored as NULL, and rate 0 as no rate.
-func seedBookmark(t *testing.T, h *Handler, user uuid.UUID, rawURL, title, description string, rate int, tags ...string) uuid.UUID {
+func seedBookmark(t *testing.T, h *testHandler, user uuid.UUID, rawURL, title, description string, rate int, tags ...string) uuid.UUID {
 	t.Helper()
 	text := func(s string) pgtype.Text { return pgtype.Text{String: s, Valid: s != ""} }
-	if _, err := h.queries.UpsertPage(context.Background(), db.UpsertPageParams{
-		ID:          uuid.New(),
-		Url:         rawURL,
-		Title:       text(title),
-		Description: text(description),
-	}); err != nil {
-		t.Fatalf("UpsertPage(%s): %v", rawURL, err)
-	}
+	seedPageWithMeta(t, h.queries, rawURL, text(title), text(description))
 	req := bookmarkInput(t, rawURL, tags...)
 	if rate != 0 {
 		req.Rate = api.NewOptNilInt(rate)

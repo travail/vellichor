@@ -27,13 +27,13 @@ import (
 // every URL and tag name a test uses carries prefix; the cleanup deletes by
 // that prefix, which also covers rows the handler created.
 type bookmarksFixture struct {
-	h      *Handler
+	h      *testHandler
 	prefix string
 
 	userIDs []uuid.UUID
 }
 
-func newBookmarksFixture(t *testing.T, h *Handler) *bookmarksFixture {
+func newBookmarksFixture(t *testing.T, h *testHandler) *bookmarksFixture {
 	t.Helper()
 	f := &bookmarksFixture{h: h, prefix: uuid.New().String()[:8]}
 
@@ -88,7 +88,7 @@ func (f *bookmarksFixture) count(t *testing.T, sql string, args ...any) int {
 	return n
 }
 
-func bookmarksAuthedContext(t *testing.T, h *Handler, userID uuid.UUID) context.Context {
+func bookmarksAuthedContext(t *testing.T, h *testHandler, userID uuid.UUID) context.Context {
 	t.Helper()
 	ctx, err := auth.NewSecurityHandler(h.tokens).HandleCookieAuth(
 		context.Background(),
@@ -110,7 +110,7 @@ func bookmarkInput(t *testing.T, rawURL string, tags ...string) *api.BookmarkInp
 	return &api.BookmarkInput{URL: *u, Tags: tags}
 }
 
-func createAs(t *testing.T, h *Handler, userID uuid.UUID, req *api.BookmarkInput) api.CreateBookmarkRes {
+func createAs(t *testing.T, h *testHandler, userID uuid.UUID, req *api.BookmarkInput) api.CreateBookmarkRes {
 	t.Helper()
 	res, err := h.CreateBookmark(bookmarksAuthedContext(t, h, userID), req)
 	if err != nil {
@@ -177,9 +177,6 @@ func TestCreateBookmark(t *testing.T) {
 		if n := f.count(t, "SELECT count(*) FROM tags WHERE name LIKE $1", f.prefix+"%"); n != 2 {
 			t.Errorf("tags = %d, want 2", n)
 		}
-		if n := f.count(t, "SELECT count(*) FROM bookmarks WHERE id = $1 AND tags IS NULL", b.ID); n != 1 {
-			t.Errorf("bookmarks.tags should stay NULL")
-		}
 	})
 
 	t.Run("rate omitted or null is stored as NULL and isPublic defaults to false", func(t *testing.T) {
@@ -206,13 +203,7 @@ func TestCreateBookmark(t *testing.T) {
 		f := newBookmarksFixture(t, h)
 		userA, userB := f.newUser(t), f.newUser(t)
 		pageURL := f.url("shared")
-		if _, err := h.queries.UpsertPage(context.Background(), db.UpsertPageParams{
-			ID:    uuid.New(),
-			Url:   pageURL,
-			Title: pgtype.Text{String: "Existing Title", Valid: true},
-		}); err != nil {
-			t.Fatalf("UpsertPage: %v", err)
-		}
+		seedPageWithMeta(t, h.queries, pageURL, pgtype.Text{String: "Existing Title", Valid: true}, pgtype.Text{})
 
 		a := mustBookmark(t, createAs(t, h, userA, bookmarkInput(t, pageURL)))
 		b := mustBookmark(t, createAs(t, h, userB, bookmarkInput(t, pageURL)))
@@ -532,7 +523,7 @@ func TestCreateBookmarkConcurrent(t *testing.T) {
 
 // mustToken issues a JWT for userID; the concurrent tests call it off the test
 // goroutine, so it panics instead of using t.Fatalf.
-func mustToken(h *Handler, userID uuid.UUID) string {
+func mustToken(h *testHandler, userID uuid.UUID) string {
 	token, err := h.tokens.Issue(userID)
 	if err != nil {
 		panic(err)

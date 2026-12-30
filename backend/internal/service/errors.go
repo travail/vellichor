@@ -1,0 +1,53 @@
+// Package service implements the application business logic, validation, and
+// transaction boundaries independently from HTTP/OpenAPI transport types.
+package service
+
+import "errors"
+
+var (
+	// ErrInvalidInput indicates a request failed domain validation.
+	ErrInvalidInput = errors.New("invalid input")
+	// ErrConflict indicates a uniqueness conflict.
+	ErrConflict = errors.New("conflict")
+	// ErrBookmarkNotFound indicates the bookmark does not exist or belongs to another user.
+	ErrBookmarkNotFound = errors.New("bookmark not found")
+	// ErrBookmarkAlreadyExists indicates the user already bookmarked the URL.
+	ErrBookmarkAlreadyExists = errors.New("url already bookmarked")
+	// ErrURLImmutable indicates an update tried to change a bookmark's URL.
+	ErrURLImmutable = errors.New("url cannot be changed")
+	// ErrUserNotFound indicates the requested user does not exist.
+	ErrUserNotFound = errors.New("user not found")
+	// ErrInvalidToken indicates a signup verification token is missing or expired.
+	ErrInvalidToken = errors.New("invalid or expired token")
+	// ErrUnauthorized indicates authentication failed.
+	ErrUnauthorized = errors.New("unauthorized")
+	// ErrInvalidCredentials indicates email/password sign-in failed.
+	ErrInvalidCredentials = errors.New("invalid email or password")
+	// ErrGoogleNotEnabled indicates Google sign-in has not been configured.
+	ErrGoogleNotEnabled = errors.New("google sign-in not enabled")
+	// ErrInvalidOAuthState indicates the OAuth2 state token is invalid or already consumed.
+	ErrInvalidOAuthState = errors.New("invalid state")
+	// ErrInvalidOAuthCode indicates the OAuth2 authorization code was rejected.
+	ErrInvalidOAuthCode = errors.New("invalid authorization code")
+	// ErrGoogleRejected indicates the Google account cannot sign in.
+	ErrGoogleRejected = errors.New("unable to sign in with this Google account")
+)
+
+// MessageError carries a user-facing message while matching a sentinel error
+// via errors.Is.
+type MessageError struct {
+	Sentinel error
+	Message  string
+}
+
+func (e *MessageError) Error() string { return e.Message }
+
+func (e *MessageError) Unwrap() error { return e.Sentinel }
+
+func invalidInput(msg string) error {
+	return &MessageError{Sentinel: ErrInvalidInput, Message: msg}
+}
+
+func conflict(msg string) error {
+	return &MessageError{Sentinel: ErrConflict, Message: msg}
+}

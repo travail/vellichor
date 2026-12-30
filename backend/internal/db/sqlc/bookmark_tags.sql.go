@@ -38,12 +38,3 @@ func (q *Queries) DeleteBookmarkTag(ctx context.Context, arg DeleteBookmarkTagPa
 	_, err := q.db.Exec(ctx, deleteBookmarkTag, arg.BookmarkID, arg.TagID)
 	return err
 }
-
-const deleteBookmarkTagsByBookmarkID = `-- name: DeleteBookmarkTagsByBookmarkID :exec
-DELETE FROM bookmark_tags WHERE bookmark_id = $1
-`
-
-func (q *Queries) DeleteBookmarkTagsByBookmarkID(ctx context.Context, bookmarkID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteBookmarkTagsByBookmarkID, bookmarkID)
-	return err
-}

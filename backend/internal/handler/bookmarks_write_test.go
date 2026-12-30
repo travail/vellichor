@@ -19,7 +19,13 @@ import (
 	"github.com/travail/vellichor/backend/internal/auth"
 )
 
-func updateAs(t *testing.T, h *Handler, userID, id uuid.UUID, req *api.BookmarkInput) api.UpdateBookmarkRes {
+const (
+	maxTagNameLength   = 100
+	maxURLLength       = 2048
+	maxTagsPerBookmark = 50
+)
+
+func updateAs(t *testing.T, h *testHandler, userID, id uuid.UUID, req *api.BookmarkInput) api.UpdateBookmarkRes {
 	t.Helper()
 	res, err := h.UpdateBookmark(bookmarksAuthedContext(t, h, userID), req, api.UpdateBookmarkParams{ID: id})
 	if err != nil {
@@ -37,7 +43,7 @@ func mustUpdated(t *testing.T, res api.UpdateBookmarkRes) *api.Bookmark {
 	return b
 }
 
-func deleteAs(t *testing.T, h *Handler, userID, id uuid.UUID) api.DeleteBookmarkRes {
+func deleteAs(t *testing.T, h *testHandler, userID, id uuid.UUID) api.DeleteBookmarkRes {
 	t.Helper()
 	res, err := h.DeleteBookmark(bookmarksAuthedContext(t, h, userID), api.DeleteBookmarkParams{ID: id})
 	if err != nil {
@@ -46,7 +52,7 @@ func deleteAs(t *testing.T, h *Handler, userID, id uuid.UUID) api.DeleteBookmark
 	return res
 }
 
-func getAs(t *testing.T, h *Handler, userID, id uuid.UUID) api.GetBookmarkRes {
+func getAs(t *testing.T, h *testHandler, userID, id uuid.UUID) api.GetBookmarkRes {
 	t.Helper()
 	res, err := h.GetBookmark(bookmarksAuthedContext(t, h, userID), api.GetBookmarkParams{ID: id})
 	if err != nil {

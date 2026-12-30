@@ -1,8 +1,3 @@
--- name: ListTags :many
-SELECT * FROM tags
-WHERE ($1::text IS NULL OR name LIKE $1 || '%')
-ORDER BY name;
-
 -- name: GetTagsByBookmarkID :many
 SELECT t.* FROM tags t
 JOIN bookmark_tags bt ON bt.tag_id = t.id

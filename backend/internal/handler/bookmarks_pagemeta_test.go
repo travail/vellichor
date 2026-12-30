@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/travail/vellichor/backend/internal/api"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
@@ -49,7 +50,7 @@ var fullMeta = pagemeta.Meta{
 	FaviconURL:  "https://example.com/favicon.png",
 }
 
-func storedPage(t *testing.T, h *Handler, pageURL string) db.Page {
+func storedPage(t *testing.T, h *testHandler, pageURL string) db.Page {
 	t.Helper()
 	page, err := h.queries.GetPageByURL(context.Background(), pageURL)
 	if err != nil {
@@ -108,11 +109,11 @@ func assertStoredPageMeta(t *testing.T, page db.Page, want pagemeta.Meta) {
 	}
 }
 
-func newPageMetaHandler(t *testing.T) (*Handler, *stubFetcher) {
+func newPageMetaHandler(t *testing.T) (*testHandler, *stubFetcher) {
 	t.Helper()
 	h := newTestHandler(t)
 	stub := &stubFetcher{}
-	WithPageMetaFetcher(stub)(h)
+	h.setPageMetaFetcher(stub)
 	return h, stub
 }
 
@@ -246,6 +247,7 @@ func TestCreateBookmarkPageMeta(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		textOrNull := func(s string) pgtype.Text { return pgtype.Text{String: s, Valid: s != ""} }
 		if _, err := h.queries.UpdatePageMetaIfEmpty(context.Background(), db.UpdatePageMetaIfEmptyParams{
 			ID: page.ID, Title: textOrNull("Winner"),
 		}); err != nil {
@@ -306,7 +308,7 @@ func TestCreateBookmarkLive(t *testing.T) {
 		t.Skip("set PAGEMETA_LIVE=1 to fetch a real site")
 	}
 	h := newTestHandler(t)
-	WithPageMetaFetcher(pagemeta.NewHTTPFetcher())(h)
+	h.setPageMetaFetcher(pagemeta.NewHTTPFetcher())
 	const pageURL = "https://go.dev/"
 	t.Cleanup(func() {
 		if _, err := h.pool.Exec(context.Background(), "DELETE FROM pages WHERE url = $1", pageURL); err != nil {

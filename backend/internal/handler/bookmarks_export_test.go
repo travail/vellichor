@@ -12,7 +12,7 @@ import (
 	"github.com/travail/vellichor/backend/internal/auth"
 )
 
-func exportAs(t *testing.T, h *Handler, ctx context.Context) string {
+func exportAs(t *testing.T, h *testHandler, ctx context.Context) string {
 	t.Helper()
 	res, err := h.ExportBookmarks(ctx)
 	if err != nil {

@@ -18,14 +18,14 @@ import (
 )
 
 // createVisible registers a bookmark for userID with the given visibility.
-func createVisible(t *testing.T, h *Handler, userID uuid.UUID, rawURL string, public bool, tags ...string) *api.Bookmark {
+func createVisible(t *testing.T, h *testHandler, userID uuid.UUID, rawURL string, public bool, tags ...string) *api.Bookmark {
 	t.Helper()
 	req := bookmarkInput(t, rawURL, tags...)
 	req.IsPublic = api.NewOptBool(public)
 	return mustBookmark(t, createAs(t, h, userID, req))
 }
 
-func usernameOf(t *testing.T, h *Handler, userID uuid.UUID) string {
+func usernameOf(t *testing.T, h *testHandler, userID uuid.UUID) string {
 	t.Helper()
 	user, err := h.queries.GetUserByID(context.Background(), userID)
 	if err != nil {
@@ -34,7 +34,7 @@ func usernameOf(t *testing.T, h *Handler, userID uuid.UUID) string {
 	return user.Name
 }
 
-func listPublic(t *testing.T, h *Handler, params api.ListUserBookmarksParams) *api.BookmarkList {
+func listPublic(t *testing.T, h *testHandler, params api.ListUserBookmarksParams) *api.BookmarkList {
 	t.Helper()
 	res, err := h.ListUserBookmarks(context.Background(), params)
 	if err != nil {

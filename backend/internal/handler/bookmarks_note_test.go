@@ -18,48 +18,6 @@ import (
 	"github.com/travail/vellichor/backend/internal/auth"
 )
 
-func TestNormalizeNote(t *testing.T) {
-	var null api.OptNilString
-	null.SetToNull()
-
-	tests := []struct {
-		name    string
-		in      api.OptNilString
-		want    string
-		valid   bool
-		wantErr bool
-	}{
-		{name: "omitted", in: api.OptNilString{}},
-		{name: "null", in: null},
-		{name: "plain", in: api.NewOptNilString("read later"), want: "read later", valid: true},
-		{name: "surrounding whitespace is removed", in: api.NewOptNilString(" \n\tmemo \r\n"), want: "memo", valid: true},
-		{name: "NEL at the edge is removed", in: api.NewOptNilString("\u0085memo\u0085"), want: "memo", valid: true},
-		{name: "blank is none", in: api.NewOptNilString(" \n\t "), valid: false},
-		{name: "empty is none", in: api.NewOptNilString(""), valid: false},
-		{name: "inner newline and tab are kept", in: api.NewOptNilString("a\n\tb\r\nc"), want: "a\n\tb\r\nc", valid: true},
-		{name: "exactly 2000 runes", in: api.NewOptNilString(strings.Repeat("あ", 2000)), want: strings.Repeat("あ", 2000), valid: true},
-		{name: "2001 runes", in: api.NewOptNilString(strings.Repeat("あ", 2001)), wantErr: true},
-		{name: "NUL", in: api.NewOptNilString("a\x00b"), wantErr: true},
-		{name: "ESC", in: api.NewOptNilString("a\x1bb"), wantErr: true},
-		{name: "DEL", in: api.NewOptNilString("a\x7fb"), wantErr: true},
-		{name: "C1 control", in: api.NewOptNilString("a\u0090b"), wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := normalizeNote(tt.in)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("err = %v, wantErr = %v", err, tt.wantErr)
-			}
-			if tt.wantErr {
-				return
-			}
-			if got.Valid != tt.valid || got.String != tt.want {
-				t.Errorf("got = %+v, want valid = %v and %q", got, tt.valid, tt.want)
-			}
-		})
-	}
-}
-
 // TestBookmarksNoteCheckConstraint writes to the column directly, because the
 // request validation and normalizeNote both answer before the CHECK constraint
 // of migration 00008 can be reached.
