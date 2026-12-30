@@ -2,15 +2,24 @@
 -- The filter conditions must stay identical to ListBookmarksWithPageByUserID so
 -- that total matches the listed rows. q is a LIKE pattern (callers escape
 -- \, % and _); every filter is skipped when its parameter is NULL.
+--
+-- The q predicate is split per table so PostgreSQL can combine the pg_trgm GIN
+-- indexes on pages(title, description, url) and bookmarks(note) via BitmapOr.
+-- For very short patterns (< 3 trigrams) or low selectivity, PostgreSQL may
+-- still choose a B-tree or sequential scan.
 SELECT count(*)
 FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
 WHERE b.user_id = @user_id
   AND (sqlc.narg('q')::text IS NULL OR (
-        p.title       ILIKE '%' || sqlc.narg('q') || '%'
-     OR p.description ILIKE '%' || sqlc.narg('q') || '%'
-     OR p.url         ILIKE '%' || sqlc.narg('q') || '%'
-     OR b.note        ILIKE '%' || sqlc.narg('q') || '%'))
+        b.note ILIKE '%' || sqlc.narg('q') || '%'
+     OR b.page_id IN (
+          SELECT p2.id
+          FROM pages p2
+          WHERE p2.title       ILIKE '%' || sqlc.narg('q') || '%'
+             OR p2.description ILIKE '%' || sqlc.narg('q') || '%'
+             OR p2.url         ILIKE '%' || sqlc.narg('q') || '%'
+        )))
   AND (sqlc.narg('tag')::text IS NULL OR EXISTS (
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = sqlc.narg('tag')))
@@ -35,10 +44,14 @@ FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
 WHERE b.user_id = @user_id
   AND (sqlc.narg('q')::text IS NULL OR (
-        p.title       ILIKE '%' || sqlc.narg('q') || '%'
-     OR p.description ILIKE '%' || sqlc.narg('q') || '%'
-     OR p.url         ILIKE '%' || sqlc.narg('q') || '%'
-     OR b.note        ILIKE '%' || sqlc.narg('q') || '%'))
+        b.note ILIKE '%' || sqlc.narg('q') || '%'
+     OR b.page_id IN (
+          SELECT p2.id
+          FROM pages p2
+          WHERE p2.title       ILIKE '%' || sqlc.narg('q') || '%'
+             OR p2.description ILIKE '%' || sqlc.narg('q') || '%'
+             OR p2.url         ILIKE '%' || sqlc.narg('q') || '%'
+        )))
   AND (sqlc.narg('tag')::text IS NULL OR EXISTS (
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = sqlc.narg('tag')))

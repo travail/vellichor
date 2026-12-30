@@ -34,6 +34,8 @@ import (
 	"github.com/travail/vellichor/backend/internal/httpmw"
 	"github.com/travail/vellichor/backend/internal/pagemeta"
 	"github.com/travail/vellichor/backend/internal/ratelimit"
+	"github.com/travail/vellichor/backend/internal/repository"
+	"github.com/travail/vellichor/backend/internal/service"
 )
 
 // shutdownTimeout is how long in-flight requests get to finish once a
@@ -106,11 +108,14 @@ func run(logger *slog.Logger) error {
 		AccessTTL:  accessTokenTTL,
 		RefreshTTL: refreshTokenTTL,
 	}
+	store := repository.NewStore(pool)
+	bookmarkSvc := service.NewBookmarkService(store, service.WithPageMetaFetcher(pagemeta.NewHTTPFetcher()))
+	authSvc := service.NewAuthService(store, emailCipher, tokens, refreshTokenTTL)
+	tagSvc := service.NewTagService(store)
 	h := handler.New(
-		pool,
-		emailCipher,
-		tokens,
-		handler.WithPageMetaFetcher(pagemeta.NewHTTPFetcher()),
+		bookmarkSvc,
+		authSvc,
+		tagSvc,
 		handler.WithSessionCookieConfig(sessionCfg),
 	)
 	if cfg.Google.Enabled() {

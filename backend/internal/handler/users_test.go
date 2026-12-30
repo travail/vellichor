@@ -18,7 +18,7 @@ import (
 )
 
 // seedMeUser inserts a user directly and registers its cleanup.
-func seedMeUser(t *testing.T, h *Handler) db.User {
+func seedMeUser(t *testing.T, h *testHandler) db.User {
 	t.Helper()
 	email := uniqueEmail()
 	cleanupUserByEmail(t, h, email)
@@ -37,7 +37,7 @@ func seedMeUser(t *testing.T, h *Handler) db.User {
 
 // meAuthedContext issues a JWT for userID with h.tokens and runs it through
 // the real security handler, returning the context ogen would hand to GetMe.
-func meAuthedContext(t *testing.T, h *Handler, userID uuid.UUID) context.Context {
+func meAuthedContext(t *testing.T, h *testHandler, userID uuid.UUID) context.Context {
 	t.Helper()
 	token, err := h.tokens.Issue(userID)
 	if err != nil {

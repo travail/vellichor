@@ -1,0 +1,114 @@
+package service
+
+import (
+	"net/url"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Page is a bookmarked web page with optional fetched metadata.
+type Page struct {
+	ID          uuid.UUID
+	URL         url.URL
+	Title       *string
+	Description *string
+	FaviconURL  *url.URL
+}
+
+// Tag is a bookmark tag.
+type Tag struct {
+	ID        uuid.UUID
+	Name      string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// Bookmark is a user's bookmark joined with its page and tags.
+type Bookmark struct {
+	ID        uuid.UUID
+	Page      Page
+	Tags      []Tag
+	Rate      *int
+	Note      *string
+	IsPublic  bool
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// BookmarkList is a single page of bookmarks with the total matching count.
+type BookmarkList struct {
+	Items []Bookmark
+	Total int
+}
+
+// BookmarkInput represents the fields for creating or updating a bookmark.
+type BookmarkInput struct {
+	URL      url.URL
+	Tags     []string
+	Rate     *int
+	Note     *string
+	IsPublic bool
+}
+
+// ListBookmarksParams holds optional filters and pagination for listing a
+// user's own bookmarks. It uses a struct so cursor fields can be added later
+// without breaking callers.
+type ListBookmarksParams struct {
+	Q       *string
+	Tag     *string
+	MinRate *int
+	Page    int
+	Limit   int
+}
+
+// ListPublicBookmarksParams holds pagination for listing a user's public
+// bookmarks.
+type ListPublicBookmarksParams struct {
+	Username string
+	Page     int
+	Limit    int
+}
+
+// User is the public representation of an authenticated user.
+type User struct {
+	ID        uuid.UUID
+	Name      string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// SessionTokens carries the freshly issued access and refresh tokens for the
+// handler layer to write into HttpOnly cookies.
+type SessionTokens struct {
+	AccessToken  string
+	RefreshToken string
+}
+
+// SessionResult pairs the authenticated user with newly issued session tokens.
+type SessionResult struct {
+	User   User
+	Tokens SessionTokens
+}
+
+// RefreshOutcome distinguishes whether the handler should clear session cookies
+// when a refresh attempt is unauthorized.
+type RefreshOutcome int
+
+const (
+	// RefreshRotated means the refresh token was rotated successfully.
+	RefreshRotated RefreshOutcome = iota
+	// RefreshUnauthorizedClear means the refresh failed (missing, expired,
+	// revoked, reused, or user deleted) and session cookies must be cleared.
+	RefreshUnauthorizedClear
+	// RefreshUnauthorizedKeep means a concurrent request won the rotation, so
+	// session cookies must not be overwritten or cleared.
+	RefreshUnauthorizedKeep
+)
+
+// RefreshResult is returned by AuthService.RefreshSession.
+type RefreshResult struct {
+	Outcome RefreshOutcome
+	User    User
+	Tokens  SessionTokens
+}

@@ -6,7 +6,7 @@ RETURNING *;
 -- name: GetVerificationTokenByHash :one
 SELECT * FROM verification_tokens WHERE token_hash = $1;
 
--- name: DeleteVerificationToken :exec
+-- name: DeleteVerificationToken :execrows
 DELETE FROM verification_tokens WHERE id = $1;
 
 -- name: DeleteExpiredVerificationTokens :exec

@@ -1,4 +1,4 @@
-package handler
+package service
 
 import (
 	"strings"
@@ -58,9 +58,6 @@ func TestValidateUsername(t *testing.T) {
 	}
 }
 
-// The reason is checked in a fixed order, so that a name is reported for its
-// real problem (a Japanese name of 11 characters is 33 bytes, but its problem
-// is its characters, not its length).
 func TestValidateUsernameReason(t *testing.T) {
 	tests := []struct {
 		name string
@@ -84,10 +81,6 @@ func TestValidateUsernameReason(t *testing.T) {
 	}
 }
 
-// A reserved name written with an uppercase letter or a stray character could
-// never match a name that passes the character check, so it would be a dead
-// entry. (Names shorter than minNameLength, such as "me", are rejected by the
-// length check anyway; they stay listed so the list reads as the full set.)
 func TestReservedNamesAreWellFormed(t *testing.T) {
 	for name := range reservedNames {
 		for i := 0; i < len(name); i++ {
@@ -120,22 +113,20 @@ func TestNormalizeUsername(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := normalizeUsername(tt.in); got != tt.want {
-				t.Errorf("normalizeUsername(%q) = %q, want %q", tt.in, got, tt.want)
+			if got := NormalizeUsername(tt.in); got != tt.want {
+				t.Errorf("NormalizeUsername(%q) = %q, want %q", tt.in, got, tt.want)
 			}
 		})
 	}
 }
 
-// Whatever comes in, a result that is long enough and not reserved must be a
-// valid name; normalization never produces a name that only looks fine.
 func TestNormalizeUsernameIsValidWhenUsable(t *testing.T) {
 	inputs := []string{
 		"Alice Smith", "  x  ", "ÀÉÎ", "a\x00b", "名前 name 名前", "UPPER_lower-123",
 		strings.Repeat("ab ", 40), "_" + strings.Repeat("a", 40) + "_", "😀😀😀abc😀😀😀",
 	}
 	for _, in := range inputs {
-		got := normalizeUsername(in)
+		got := NormalizeUsername(in)
 		if got == "" {
 			continue
 		}
@@ -147,5 +138,76 @@ func TestNormalizeUsernameIsValidWhenUsable(t *testing.T) {
 				t.Errorf("normalizeUsername(%q) = %q is not valid: %v", in, got, err)
 			}
 		}
+	}
+}
+
+func TestValidatePassword(t *testing.T) {
+	const (
+		tooShort = "must be at least 12 characters long"
+		tooLong  = "must be at most 72 bytes long"
+	)
+	for name, tc := range map[string]struct {
+		password string
+		want     string
+	}{
+		"empty":                   {"", tooShort},
+		"11 characters":           {strings.Repeat("a", 11), tooShort},
+		"12 characters":           {strings.Repeat("a", 12), ""},
+		"11 Japanese characters":  {strings.Repeat("あ", 11), tooShort},
+		"12 Japanese characters":  {strings.Repeat("あ", 12), ""},
+		"11 emoji":                {strings.Repeat("🔑", 11), tooShort},
+		"12 spaces":               {strings.Repeat(" ", 12), ""},
+		"72 bytes":                {strings.Repeat("a", 72), ""},
+		"73 bytes":                {strings.Repeat("a", 73), tooLong},
+		"72 bytes, 24 characters": {strings.Repeat("あ", 24), ""},
+		"75 bytes, 25 characters": {strings.Repeat("あ", 25), tooLong},
+	} {
+		var got string
+		if err := ValidatePassword(tc.password); err != nil {
+			got = err.Error()
+		}
+		if got != tc.want {
+			t.Errorf("%s: ValidatePassword = %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+func TestNormalizeNote(t *testing.T) {
+	strPtr := func(s string) *string { return &s }
+
+	tests := []struct {
+		name    string
+		in      *string
+		want    string
+		valid   bool
+		wantErr bool
+	}{
+		{name: "nil", in: nil},
+		{name: "plain", in: strPtr("read later"), want: "read later", valid: true},
+		{name: "surrounding whitespace is removed", in: strPtr(" \n\tmemo \r\n"), want: "memo", valid: true},
+		{name: "NEL at the edge is removed", in: strPtr("\u0085memo\u0085"), want: "memo", valid: true},
+		{name: "blank is none", in: strPtr(" \n\t "), valid: false},
+		{name: "empty is none", in: strPtr(""), valid: false},
+		{name: "inner newline and tab are kept", in: strPtr("a\n\tb\r\nc"), want: "a\n\tb\r\nc", valid: true},
+		{name: "exactly 2000 runes", in: strPtr(strings.Repeat("あ", 2000)), want: strings.Repeat("あ", 2000), valid: true},
+		{name: "2001 runes", in: strPtr(strings.Repeat("あ", 2001)), wantErr: true},
+		{name: "NUL", in: strPtr("a\x00b"), wantErr: true},
+		{name: "ESC", in: strPtr("a\x1bb"), wantErr: true},
+		{name: "DEL", in: strPtr("a\x7fb"), wantErr: true},
+		{name: "C1 control", in: strPtr("a\u0090b"), wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := normalizeNote(tt.in)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr = %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			if got.Valid != tt.valid || got.String != tt.want {
+				t.Errorf("got = %+v, want valid = %v and %q", got, tt.valid, tt.want)
+			}
+		})
 	}
 }

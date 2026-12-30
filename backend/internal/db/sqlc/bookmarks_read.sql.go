@@ -18,10 +18,14 @@ FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
 WHERE b.user_id = $1
   AND ($2::text IS NULL OR (
-        p.title       ILIKE '%' || $2 || '%'
-     OR p.description ILIKE '%' || $2 || '%'
-     OR p.url         ILIKE '%' || $2 || '%'
-     OR b.note        ILIKE '%' || $2 || '%'))
+        b.note ILIKE '%' || $2 || '%'
+     OR b.page_id IN (
+          SELECT p2.id
+          FROM pages p2
+          WHERE p2.title       ILIKE '%' || $2 || '%'
+             OR p2.description ILIKE '%' || $2 || '%'
+             OR p2.url         ILIKE '%' || $2 || '%'
+        )))
   AND ($3::text IS NULL OR EXISTS (
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = $3))
@@ -38,6 +42,11 @@ type CountBookmarksByUserIDParams struct {
 // The filter conditions must stay identical to ListBookmarksWithPageByUserID so
 // that total matches the listed rows. q is a LIKE pattern (callers escape
 // \, % and _); every filter is skipped when its parameter is NULL.
+//
+// The q predicate is split per table so PostgreSQL can combine the pg_trgm GIN
+// indexes on pages(title, description, url) and bookmarks(note) via BitmapOr.
+// For very short patterns (< 3 trigrams) or low selectivity, PostgreSQL may
+// still choose a B-tree or sequential scan.
 func (q *Queries) CountBookmarksByUserID(ctx context.Context, arg CountBookmarksByUserIDParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countBookmarksByUserID,
 		arg.UserID,
@@ -176,10 +185,14 @@ FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
 WHERE b.user_id = $1
   AND ($2::text IS NULL OR (
-        p.title       ILIKE '%' || $2 || '%'
-     OR p.description ILIKE '%' || $2 || '%'
-     OR p.url         ILIKE '%' || $2 || '%'
-     OR b.note        ILIKE '%' || $2 || '%'))
+        b.note ILIKE '%' || $2 || '%'
+     OR b.page_id IN (
+          SELECT p2.id
+          FROM pages p2
+          WHERE p2.title       ILIKE '%' || $2 || '%'
+             OR p2.description ILIKE '%' || $2 || '%'
+             OR p2.url         ILIKE '%' || $2 || '%'
+        )))
   AND ($3::text IS NULL OR EXISTS (
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = $3))

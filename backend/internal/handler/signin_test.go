@@ -14,6 +14,7 @@ import (
 	"github.com/travail/vellichor/backend/internal/api"
 	"github.com/travail/vellichor/backend/internal/auth"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
+	"github.com/travail/vellichor/backend/internal/service"
 )
 
 // fakeUserQuerier embeds db.Querier so only GetUserByEmail needs to be
@@ -28,18 +29,26 @@ func (f fakeUserQuerier) GetUserByEmail(ctx context.Context, email string) (db.U
 	return f.getUserByEmail(ctx, email)
 }
 
+func (f fakeUserQuerier) WithinTx(ctx context.Context, fn func(q db.Querier) error) error {
+	return fn(f)
+}
+
 // newFakeHandler builds a Handler that needs no database.
-func newFakeHandler(t *testing.T, getUserByEmail func(ctx context.Context, email string) (db.User, error)) *Handler {
+func newFakeHandler(t *testing.T, getUserByEmail func(ctx context.Context, email string) (db.User, error)) *testHandler {
 	t.Helper()
-	return &Handler{
-		queries: fakeUserQuerier{getUserByEmail: getUserByEmail},
-		tokens:  auth.NewTokenService(randomBytes(t, 32), time.Hour),
+	tokens := auth.NewTokenService(randomBytes(t, 32), time.Hour)
+	q := fakeUserQuerier{getUserByEmail: getUserByEmail}
+	authSvc := service.NewAuthService(q, nil, tokens, time.Hour)
+	return &testHandler{
+		Handler: New(nil, authSvc, nil),
+		queries: q,
+		tokens:  tokens,
 	}
 }
 
 // seedPasswordUser creates a user with a bcrypt password hash and registers
 // cleanup.
-func seedPasswordUser(t *testing.T, h *Handler, email, password string) db.User {
+func seedPasswordUser(t *testing.T, h *testHandler, email, password string) db.User {
 	t.Helper()
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
@@ -67,8 +76,8 @@ func wantSignInFailure(t *testing.T, res api.SignInRes, err error) {
 	if !ok {
 		t.Fatalf("response = %T, want *api.SignInUnauthorized", res)
 	}
-	if failure.Message != signInFailureMessage {
-		t.Fatalf("message = %q, want %q", failure.Message, signInFailureMessage)
+	if failure.Message != service.ErrInvalidCredentials.Error() {
+		t.Fatalf("message = %q, want %q", failure.Message, service.ErrInvalidCredentials.Error())
 	}
 }
 
@@ -246,15 +255,5 @@ func TestSignInMalformedStoredHash(t *testing.T) {
 	}
 	if res != nil {
 		t.Fatalf("response = %v, want nil", res)
-	}
-}
-
-func TestDummyPasswordHashCost(t *testing.T) {
-	cost, err := bcrypt.Cost([]byte(dummyPasswordHash))
-	if err != nil {
-		t.Fatalf("dummyPasswordHash is not a valid bcrypt hash: %v", err)
-	}
-	if cost != bcrypt.DefaultCost {
-		t.Fatalf("cost = %d, want bcrypt.DefaultCost (%d), the cost SignUp uses", cost, bcrypt.DefaultCost)
 	}
 }

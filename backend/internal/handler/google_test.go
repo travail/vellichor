@@ -18,6 +18,14 @@ import (
 	"github.com/travail/vellichor/backend/internal/auth"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
 	"github.com/travail/vellichor/backend/internal/googleauth"
+	"github.com/travail/vellichor/backend/internal/repository"
+	"github.com/travail/vellichor/backend/internal/service"
+)
+
+const (
+	invalidStateMessage   = "invalid state"
+	invalidCodeMessage    = "invalid authorization code"
+	googleRejectedMessage = "unable to sign in with this Google account"
 )
 
 // stubProvider replaces Google. exchange decides what Exchange returns.
@@ -40,13 +48,13 @@ func profileProvider(profile googleauth.Profile) stubProvider {
 	}}
 }
 
-func enableGoogle(t *testing.T, h *Handler, p googleauth.Provider) {
+func enableGoogle(t *testing.T, h *testHandler, p googleauth.Provider) {
 	t.Helper()
 	h.EnableGoogle(p, randomBytes(t, 32))
 }
 
 // validState gets a state the way the front end would: from AuthGoogle.
-func validState(t *testing.T, h *Handler) string {
+func validState(t *testing.T, h *testHandler) string {
 	t.Helper()
 	res, err := h.AuthGoogle(context.Background())
 	if err != nil {
@@ -63,7 +71,7 @@ func validState(t *testing.T, h *Handler) string {
 	return state
 }
 
-func callback(t *testing.T, h *Handler) (api.AuthGoogleCallbackRes, *auth.CookieJar, error) {
+func callback(t *testing.T, h *testHandler) (api.AuthGoogleCallbackRes, *auth.CookieJar, error) {
 	t.Helper()
 	ctx, jar := auth.WithCookieJarContext(context.Background())
 	res, err := h.AuthGoogleCallback(ctx, &api.GoogleCallbackInput{
@@ -73,7 +81,7 @@ func callback(t *testing.T, h *Handler) (api.AuthGoogleCallbackRes, *auth.Cookie
 	return res, jar, err
 }
 
-func wantUser(t *testing.T, h *Handler, res api.AuthGoogleCallbackRes, jar *auth.CookieJar, err error) uuid.UUID {
+func wantUser(t *testing.T, h *testHandler, res api.AuthGoogleCallbackRes, jar *auth.CookieJar, err error) uuid.UUID {
 	t.Helper()
 	if err != nil {
 		t.Fatalf("AuthGoogleCallback: %v", err)
@@ -110,7 +118,7 @@ func wantBadRequest(t *testing.T, res api.AuthGoogleCallbackRes, err error, mess
 	}
 }
 
-func cleanupUserBySub(t *testing.T, h *Handler, sub string) {
+func cleanupUserBySub(t *testing.T, h *testHandler, sub string) {
 	t.Helper()
 	t.Cleanup(func() {
 		if _, err := h.pool.Exec(context.Background(), "DELETE FROM users WHERE google_sub = $1", sub); err != nil {
@@ -119,7 +127,7 @@ func cleanupUserBySub(t *testing.T, h *Handler, sub string) {
 	})
 }
 
-func newProfile(t *testing.T, h *Handler) googleauth.Profile {
+func newProfile(t *testing.T, h *testHandler) googleauth.Profile {
 	t.Helper()
 	p := googleauth.Profile{
 		Sub:           "sub-" + uuid.NewString(),
@@ -150,7 +158,7 @@ func TestAuthGoogle_ReturnsAuthURLWithState(t *testing.T) {
 }
 
 func TestGoogle_DisabledRespondsNotImplemented(t *testing.T) {
-	h := &Handler{}
+	h := New(nil, service.NewAuthService(nil, nil, nil, 0), nil)
 
 	if _, err := h.AuthGoogle(context.Background()); !errors.Is(err, ht.ErrNotImplemented) {
 		t.Errorf("AuthGoogle error = %v, want ht.ErrNotImplemented", err)
@@ -162,7 +170,7 @@ func TestGoogle_DisabledRespondsNotImplemented(t *testing.T) {
 }
 
 func TestAuthGoogleCallback_State(t *testing.T) {
-	h := &Handler{}
+	h := &testHandler{Handler: New(nil, service.NewAuthService(nil, nil, nil, 0), nil)}
 	called := false
 	enableGoogle(t, h, stubProvider{exchange: func(context.Context, string) (googleauth.Profile, error) {
 		called = true
@@ -249,8 +257,8 @@ func TestAuthGoogleCallback(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetUserByID: %v", err)
 		}
-		if user.Email != p.Email || user.GoogleSub.String != p.Sub || user.Name != normalizeUsername(p.Name) {
-			t.Errorf("user = %+v, want email %q, sub %q, name %q", user, p.Email, p.Sub, normalizeUsername(p.Name))
+		if user.Email != p.Email || user.GoogleSub.String != p.Sub || user.Name != service.NormalizeUsername(p.Name) {
+			t.Errorf("user = %+v, want email %q, sub %q, name %q", user, p.Email, p.Sub, service.NormalizeUsername(p.Name))
 		}
 		if user.PasswordHash.Valid {
 			t.Error("a Google-only user must not have a password hash")
@@ -350,10 +358,10 @@ func TestAuthGoogleCallback(t *testing.T) {
 			t.Fatalf("GetUserByID: %v", err)
 		}
 		local, _, _ := strings.Cut(p.Email, "@")
-		if want := normalizeUsername(local); user.Name != want {
+		if want := service.NormalizeUsername(local); user.Name != want {
 			t.Errorf("name = %q, want %q", user.Name, want)
 		}
-		if err := ValidateUsername(user.Name); err != nil {
+		if err := service.ValidateUsername(user.Name); err != nil {
 			t.Errorf("name %q is not valid: %v", user.Name, err)
 		}
 	})
@@ -361,7 +369,7 @@ func TestAuthGoogleCallback(t *testing.T) {
 	t.Run("a taken name gets a random suffix and a long name is cut", func(t *testing.T) {
 		p := newProfile(t, h)
 		p.Name = strings.Repeat("a", 80)
-		taken := truncateRunes(p.Name, maxNameLength)
+		taken := p.Name[:30]
 		if _, err := h.queries.CreateUser(ctx, db.CreateUserParams{ID: uuid.New(), Name: taken, Email: uniqueEmail()}); err != nil {
 			t.Fatalf("CreateUser: %v", err)
 		}
@@ -374,10 +382,10 @@ func TestAuthGoogleCallback(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetUserByID: %v", err)
 		}
-		if err := ValidateUsername(user.Name); err != nil {
+		if err := service.ValidateUsername(user.Name); err != nil {
 			t.Errorf("name %q is not valid: %v", user.Name, err)
 		}
-		if user.Name == taken || !strings.HasPrefix(user.Name, truncateRunes(p.Name, maxNameLength-1-nameSuffixLength)+"-") {
+		if user.Name == taken || !strings.HasPrefix(user.Name, p.Name[:25]+"-") {
 			t.Errorf("name = %q, want the base name plus a suffix", user.Name)
 		}
 	})
@@ -387,8 +395,13 @@ func TestAuthGoogleCallback(t *testing.T) {
 // handler's own LinkGoogleSub runs, it links raceSub to the same user.
 type linkRaceQuerier struct {
 	db.Querier
+	store   *repository.Store
 	raceSub string
 	done    bool
+}
+
+func (q *linkRaceQuerier) WithinTx(ctx context.Context, fn func(q db.Querier) error) error {
+	return q.store.WithinTx(ctx, fn)
 }
 
 func (q *linkRaceQuerier) LinkGoogleSub(ctx context.Context, arg db.LinkGoogleSubParams) (db.User, error) {
@@ -407,7 +420,7 @@ func TestAuthGoogleCallback_LinkRace(t *testing.T) {
 	t.Run("losing the link to the same sub still signs in", func(t *testing.T) {
 		p := newProfile(t, h)
 		existing := seedPasswordUser(t, h, p.Email, "correct-password")
-		h.queries = &linkRaceQuerier{Querier: h.queries, raceSub: p.Sub}
+		h.setAuthRepo(&linkRaceQuerier{Querier: h.queries, store: h.store, raceSub: p.Sub})
 		enableGoogle(t, h, profileProvider(p))
 
 		res, jar, err := callback(t, h)
@@ -421,7 +434,7 @@ func TestAuthGoogleCallback_LinkRace(t *testing.T) {
 		seedPasswordUser(t, h, p.Email, "correct-password")
 		otherSub := "sub-" + uuid.NewString()
 		cleanupUserBySub(t, h, otherSub)
-		h.queries = &linkRaceQuerier{Querier: h.queries, raceSub: otherSub}
+		h.setAuthRepo(&linkRaceQuerier{Querier: h.queries, store: h.store, raceSub: otherSub})
 		enableGoogle(t, h, profileProvider(p))
 
 		res, _, err := callback(t, h)
@@ -434,7 +447,12 @@ func TestAuthGoogleCallback_LinkRace(t *testing.T) {
 // just after this request's sub lookup.
 type staleSubLookupQuerier struct {
 	db.Querier
-	done bool
+	store *repository.Store
+	done  bool
+}
+
+func (q *staleSubLookupQuerier) WithinTx(ctx context.Context, fn func(q db.Querier) error) error {
+	return q.store.WithinTx(ctx, fn)
 }
 
 func (q *staleSubLookupQuerier) GetUserByGoogleSub(ctx context.Context, sub pgtype.Text) (db.User, error) {
@@ -455,7 +473,8 @@ func TestAuthGoogleCallback_SubLookupRacedByCreation(t *testing.T) {
 	// The user now exists with this sub and email, but the sub lookup misses
 	// it. The email match carries the same sub, so it is the same account and
 	// must not be rejected as "linked to another sub".
-	h.queries = &staleSubLookupQuerier{Querier: h.queries}
+	h.setAuthRepo(&staleSubLookupQuerier{Querier: h.queries, store: h.store})
+	enableGoogle(t, h, profileProvider(p))
 	res, jar, err = callback(t, h)
 	if got := wantUser(t, h, res, jar, err); got != created {
 		t.Errorf("signed in as %s, want %s", got, created)
@@ -479,7 +498,7 @@ func TestAuthGoogleCallback_ConcurrentSameSub(t *testing.T) {
 	})
 }
 
-func assertConcurrentCallbacksAgree(t *testing.T, h *Handler) {
+func assertConcurrentCallbacksAgree(t *testing.T, h *testHandler) {
 	t.Helper()
 	const n = 4
 	states := make([]string, n)
@@ -523,111 +542,5 @@ func assertConcurrentCallbacksAgree(t *testing.T, h *Handler) {
 		if ids[i] != ids[0] {
 			t.Errorf("callback %d signed in as %s, callback 0 as %s", i, ids[i], ids[0])
 		}
-	}
-}
-
-func TestGoogleEmailNormalizationAndBlank(t *testing.T) {
-	h := newTestHandler(t)
-	ctx := context.Background()
-
-	t.Run("links case-insensitively to an existing password user", func(t *testing.T) {
-		base := uniqueEmail()
-		lower := "alice." + base
-		existing := seedPasswordUser(t, h, lower, "correct-password")
-
-		user, outcome, err := h.resolveGoogleUser(ctx, googleauth.Profile{
-			Sub:           "sub-" + uuid.NewString(),
-			Email:         "  ALICE." + strings.ToUpper(base) + " ",
-			EmailVerified: true,
-			Name:          "Alice",
-		})
-		if err != nil {
-			t.Fatalf("resolveGoogleUser: %v", err)
-		}
-		if outcome != googleResolved || user.ID != existing.ID {
-			t.Errorf("outcome = %v, user.ID = %s, want googleResolved and %s", outcome, user.ID, existing.ID)
-		}
-	})
-
-	t.Run("rejects whitespace-only email after trimming", func(t *testing.T) {
-		_, outcome, err := h.resolveGoogleUser(ctx, googleauth.Profile{
-			Sub:           "sub-" + uuid.NewString(),
-			Email:         "   ",
-			EmailVerified: true,
-			Name:          "Blank",
-		})
-		if err != nil {
-			t.Fatalf("resolveGoogleUser: %v", err)
-		}
-		if outcome != googleRejected {
-			t.Errorf("outcome = %v, want googleRejected", outcome)
-		}
-	})
-}
-
-func TestGoogleBaseName(t *testing.T) {
-	tests := []struct {
-		name string
-		p    googleauth.Profile
-		want string
-	}{
-		{"display name is normalized", googleauth.Profile{Name: "  Alice Smith  ", Email: "a@example.com"}, "alice-smith"},
-		{"a valid name is kept", googleauth.Profile{Name: "alice_01", Email: "a@example.com"}, "alice_01"},
-		{"falls back to the email local part when the name is blank", googleauth.Profile{Name: " ", Email: "bob@example.com"}, "bob"},
-		{"falls back to the email local part when nothing of the name is usable", googleauth.Profile{Name: "山田太郎", Email: "Taro.Yamada@example.com"}, "taro-yamada"},
-		{"falls back to the email local part when the name is too short", googleauth.Profile{Name: "Al", Email: "alice@example.com"}, "alice"},
-		{"falls back to the email local part when the name is reserved", googleauth.Profile{Name: "Admin", Email: "carol@example.com"}, "carol"},
-		{"a long name is cut to 30 characters", googleauth.Profile{Name: strings.Repeat("a", 60)}, strings.Repeat("a", 30)},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := googleBaseName(tt.p); got != tt.want {
-				t.Errorf("googleBaseName() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-
-	for name, p := range map[string]googleauth.Profile{
-		"nothing usable at all":   {Name: "山田", Email: "山田@example.com"},
-		"empty profile":           {},
-		"reserved email name":     {Name: "", Email: "root@example.com"},
-		"too short email name":    {Name: "", Email: "ab@example.com"},
-		"email without a name":    {Name: "", Email: "@example.com"},
-		"only symbols everywhere": {Name: "!!!", Email: "---@example.com"},
-	} {
-		t.Run("generated: "+name, func(t *testing.T) {
-			got := googleBaseName(p)
-			if !strings.HasPrefix(got, "user-") || len(got) != len("user-")+generatedNameRandomLength {
-				t.Errorf("googleBaseName() = %q, want user- plus %d random characters", got, generatedNameRandomLength)
-			}
-			if err := ValidateUsername(got); err != nil {
-				t.Errorf("googleBaseName() = %q is not a valid name: %v", got, err)
-			}
-		})
-	}
-}
-
-func TestWithNameSuffix(t *testing.T) {
-	bases := []string{
-		"alice",
-		strings.Repeat("x", 30),
-		"a" + strings.Repeat("_", 24) + "bcd", // cut to "a" plus underscores, stripped to "a"
-		"a" + strings.Repeat("-", 29),
-		"abc",
-	}
-	for _, base := range bases {
-		got := withNameSuffix(base)
-		if err := ValidateUsername(got); err != nil {
-			t.Errorf("withNameSuffix(%q) = %q is not a valid name: %v", base, got, err)
-		}
-		stem := trimNameEdges(truncateRunes(base, maxNameLength-1-nameSuffixLength))
-		if !strings.HasPrefix(got, stem+"-") || len(got) != len(stem)+1+nameSuffixLength {
-			t.Errorf("withNameSuffix(%q) = %q, want %q plus -xxxx", base, got, stem)
-		}
-	}
-
-	// The shortest possible result: the stem shrinks to a single character.
-	if got := withNameSuffix("a" + strings.Repeat("_", 24) + "bcd"); len(got) != 6 {
-		t.Errorf("withNameSuffix(a, 24 underscores, bcd) = %q, want 6 characters", got)
 	}
 }

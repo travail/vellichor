@@ -20,6 +20,66 @@ import (
 	"github.com/travail/vellichor/backend/internal/auth"
 	"github.com/travail/vellichor/backend/internal/crypto"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
+	"github.com/travail/vellichor/backend/internal/pagemeta"
+	"github.com/travail/vellichor/backend/internal/repository"
+	"github.com/travail/vellichor/backend/internal/service"
+)
+
+// testHandler embeds Handler and keeps test fixtures (pool, queries, tokens,
+// emailCipher, meta, store) out of the production Handler struct.
+type testHandler struct {
+	*Handler
+
+	pool        *pgxpool.Pool
+	store       *repository.Store
+	queries     db.Querier
+	emailCipher *crypto.EmailCipher
+	tokens      *auth.TokenService
+	meta        pagemeta.Fetcher
+	refreshTTL  time.Duration
+}
+
+// setPageMetaFetcher replaces the bookmark service with one configured to use f.
+func (h *testHandler) setPageMetaFetcher(f pagemeta.Fetcher) {
+	h.meta = f
+	h.bookmarks = service.NewBookmarkService(h.store, service.WithPageMetaFetcher(f))
+}
+
+// setAuthRepo replaces the auth service with one backed by repo (used by race tests).
+func (h *testHandler) setAuthRepo(repo repository.AuthRepository) {
+	h.auth = service.NewAuthService(repo, h.emailCipher, h.tokens, h.refreshTTL)
+}
+
+// seedPageWithMeta creates a page if absent and fills empty metadata columns.
+// Replaces direct calls to the removed UpsertPage query in test fixtures.
+func seedPageWithMeta(t *testing.T, q db.Querier, rawURL string, title, description pgtype.Text) db.Page {
+	t.Helper()
+	ctx := context.Background()
+	page, err := q.GetOrCreatePage(ctx, db.GetOrCreatePageParams{
+		ID:  uuid.New(),
+		Url: rawURL,
+	})
+	if err != nil {
+		t.Fatalf("GetOrCreatePage(%s): %v", rawURL, err)
+	}
+	if title.Valid || description.Valid {
+		page, err = q.UpdatePageMetaIfEmpty(ctx, db.UpdatePageMetaIfEmptyParams{
+			ID:          page.ID,
+			Title:       title,
+			Description: description,
+		})
+		if err != nil {
+			t.Fatalf("UpdatePageMetaIfEmpty(%s): %v", rawURL, err)
+		}
+	}
+	return page
+}
+
+const (
+	maxEmailLength    = 255
+	maxNameLength     = 30
+	minPasswordLength = 12
+	maxPasswordBytes  = 72
 )
 
 // checkTestDatabaseURL reports whether dsn names a database the tests may
@@ -43,7 +103,7 @@ func checkTestDatabaseURL(dsn string) error {
 // development database. If TEST_DATABASE_URL is not set, the test is skipped,
 // except under CI (the CI environment variable is set), where it fails so
 // that a lost variable cannot turn the build green without running them.
-func newTestHandler(t *testing.T) *Handler {
+func newTestHandler(t *testing.T) *testHandler {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -67,16 +127,29 @@ func newTestHandler(t *testing.T) *Handler {
 		t.Fatalf("NewEmailCipher: %v", err)
 	}
 
-	return New(
-		pool,
-		cipher,
-		auth.NewTokenService(randomBytes(t, 32), 15*time.Minute),
-		WithSessionCookieConfig(auth.SessionCookieConfig{
-			Secure:     false,
-			AccessTTL:  15 * time.Minute,
-			RefreshTTL: 30 * 24 * time.Hour,
-		}),
+	store := repository.NewStore(pool)
+	tokens := auth.NewTokenService(randomBytes(t, 32), 15*time.Minute)
+	refreshTTL := 30 * 24 * time.Hour
+	sessionCfg := auth.SessionCookieConfig{
+		Secure:     false,
+		AccessTTL:  15 * time.Minute,
+		RefreshTTL: refreshTTL,
+	}
+	handler := New(
+		service.NewBookmarkService(store),
+		service.NewAuthService(store, cipher, tokens, refreshTTL),
+		service.NewTagService(store),
+		WithSessionCookieConfig(sessionCfg),
 	)
+	return &testHandler{
+		Handler:     handler,
+		pool:        pool,
+		store:       store,
+		queries:     store,
+		emailCipher: cipher,
+		tokens:      tokens,
+		refreshTTL:  refreshTTL,
+	}
 }
 
 func randomBytes(t *testing.T, n int) []byte {
@@ -102,7 +175,7 @@ func uniqueName() string {
 // token it generates internally (by design, it is never sent back to the
 // caller), so tests exercising VerifyEmail/CompleteSignUp seed one directly
 // using the handler's own cipher and queries.
-func seedVerificationToken(t *testing.T, h *Handler, email string, expiresAt time.Time) string {
+func seedVerificationToken(t *testing.T, h *testHandler, email string, expiresAt time.Time) string {
 	t.Helper()
 	ctx := context.Background()
 
@@ -121,7 +194,7 @@ func seedVerificationToken(t *testing.T, h *Handler, email string, expiresAt tim
 	return token
 }
 
-func cleanupUserByEmail(t *testing.T, h *Handler, email string) {
+func cleanupUserByEmail(t *testing.T, h *testHandler, email string) {
 	t.Helper()
 	t.Cleanup(func() {
 		if _, err := h.pool.Exec(context.Background(), "DELETE FROM users WHERE email = $1", email); err != nil {

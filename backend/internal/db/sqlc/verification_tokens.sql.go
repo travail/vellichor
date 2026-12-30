@@ -45,13 +45,16 @@ func (q *Queries) DeleteExpiredVerificationTokens(ctx context.Context) error {
 	return err
 }
 
-const deleteVerificationToken = `-- name: DeleteVerificationToken :exec
+const deleteVerificationToken = `-- name: DeleteVerificationToken :execrows
 DELETE FROM verification_tokens WHERE id = $1
 `
 
-func (q *Queries) DeleteVerificationToken(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteVerificationToken, id)
-	return err
+func (q *Queries) DeleteVerificationToken(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteVerificationToken, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getVerificationTokenByHash = `-- name: GetVerificationTokenByHash :one

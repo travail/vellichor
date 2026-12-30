@@ -1,0 +1,203 @@
+package service
+
+import (
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+const (
+	// maxEmailLength is the length limit of users.email (VARCHAR(255)), counted in runes.
+	maxEmailLength = 255
+
+	// minNameLength and maxNameLength bound the length of a new user name, in
+	// characters. maxNameLength is well within users.name (VARCHAR(50)).
+	minNameLength = 3
+	maxNameLength = 30
+
+	// minPasswordLength is the shortest password a new user can choose, in
+	// characters (Unicode code points).
+	minPasswordLength = 12
+	// maxPasswordBytes is the most bcrypt hashes: GenerateFromPassword fails on
+	// a longer password. It counts bytes, not characters.
+	maxPasswordBytes = 72
+
+	// maxTagNameLength is the length limit of tags.name (VARCHAR(100)), counted in runes.
+	maxTagNameLength = 100
+	// maxNoteLength is the length limit of bookmarks.note, counted in runes.
+	maxNoteLength = 2000
+	// maxURLLength is the byte length limit of pages.url.
+	maxURLLength = 2048
+	// maxTagsPerBookmark is the maximum number of tags allowed on a bookmark.
+	maxTagsPerBookmark = 50
+)
+
+// reservedNames are user names that cannot be taken: the first path segments
+// of the API and names that are likely to be used by the service itself.
+var reservedNames = map[string]struct{}{
+	"admin": {}, "api": {}, "auth": {}, "bookmarks": {}, "signin": {},
+	"signup": {}, "signout": {}, "login": {}, "logout": {}, "settings": {},
+	"me": {}, "users": {}, "user": {}, "tags": {}, "health": {},
+	"static": {}, "public": {}, "root": {}, "support": {}, "www": {},
+}
+
+// likeEscaper escapes the characters that are special in a LIKE pattern, so
+// that a search term matches literally. A single pass is required: escaping
+// the backslash in a separate step would also escape the ones added for % and _.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// normalizeEmail trims surrounding whitespace and lowercases an email address
+// so that comparisons and stored addresses are case-insensitive.
+func normalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
+
+// isCleanEmail reports whether email is valid UTF-8 and contains no control
+// characters (including NUL, which PostgreSQL rejects in text parameters).
+func isCleanEmail(email string) bool {
+	return utf8.ValidString(email) && strings.IndexFunc(email, unicode.IsControl) < 0
+}
+
+// validateAndNormalizeEmail checks the raw email for invalid UTF-8 or control
+// characters before normalizing it, then enforces maxEmailLength.
+func validateAndNormalizeEmail(raw string) (string, error) {
+	if !isCleanEmail(raw) {
+		return "", errors.New("email must be valid UTF-8 without control characters")
+	}
+	email := normalizeEmail(raw)
+	if utf8.RuneCountInString(email) > maxEmailLength {
+		return "", fmt.Errorf("email must be at most %d characters", maxEmailLength)
+	}
+	return email, nil
+}
+
+// ValidateUsername reports why name cannot be the name of a new user, or nil.
+func ValidateUsername(name string) error {
+	if name == "" {
+		return fmt.Errorf("must not be empty")
+	}
+	for i := 0; i < len(name); i++ {
+		if !isNameChar(name[i]) {
+			return fmt.Errorf("may contain only lowercase letters, digits, '-' and '_'")
+		}
+	}
+	if n := len(name); n < minNameLength || n > maxNameLength {
+		return fmt.Errorf("must be %d to %d characters long", minNameLength, maxNameLength)
+	}
+	if !isAlnum(name[0]) || !isAlnum(name[len(name)-1]) {
+		return fmt.Errorf("must start and end with a lowercase letter or a digit")
+	}
+	if _, ok := reservedNames[name]; ok {
+		return fmt.Errorf("must not be a reserved name")
+	}
+	return nil
+}
+
+func isAlnum(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= '0' && c <= '9'
+}
+
+func isNameChar(c byte) bool {
+	return isAlnum(c) || c == '-' || c == '_'
+}
+
+// NormalizeUsername turns an arbitrary string into a candidate for a user name.
+func NormalizeUsername(s string) string {
+	var b strings.Builder
+	pendingDash := false
+	for _, r := range strings.ToLower(s) {
+		if r < 0x80 && isNameChar(byte(r)) {
+			if pendingDash {
+				b.WriteByte('-')
+				pendingDash = false
+			}
+			b.WriteByte(byte(r))
+			continue
+		}
+		pendingDash = true
+	}
+	return trimNameEdges(truncateRunes(strings.Trim(b.String(), "-_"), maxNameLength))
+}
+
+func trimNameEdges(s string) string {
+	return strings.Trim(s, "-_")
+}
+
+func truncateRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
+}
+
+// ValidatePassword reports why password cannot be the password of a new user,
+// or nil. Only the length is checked; no mix of character classes is required.
+// It is for sign-up only. Sign-in must not call it.
+func ValidatePassword(password string) error {
+	if utf8.RuneCountInString(password) < minPasswordLength {
+		return fmt.Errorf("must be at least %d characters long", minPasswordLength)
+	}
+	if len(password) > maxPasswordBytes {
+		return fmt.Errorf("must be at most %d bytes long", maxPasswordBytes)
+	}
+	return nil
+}
+
+// textOrNull maps the empty string to NULL, the way pages and bookmarks store "none".
+func textOrNull(s string) pgtype.Text {
+	return pgtype.Text{String: s, Valid: s != ""}
+}
+
+// normalizeNote converts the note of a request to the value stored in
+// bookmarks.note.
+func normalizeNote(note *string) (pgtype.Text, error) {
+	if note == nil {
+		return pgtype.Text{}, nil
+	}
+	s := strings.TrimSpace(*note)
+	if utf8.RuneCountInString(s) > maxNoteLength {
+		return pgtype.Text{}, errors.New("note must be at most 2000 characters")
+	}
+	isForbidden := func(r rune) bool {
+		return unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t'
+	}
+	if strings.IndexFunc(s, isForbidden) >= 0 {
+		return pgtype.Text{}, errors.New("note must not contain control characters")
+	}
+	return textOrNull(s), nil
+}
+
+// normalizeTagNames trims each name, drops empty ones and duplicates, and
+// returns the rest sorted.
+func normalizeTagNames(names []string) ([]string, error) {
+	if len(names) > maxTagsPerBookmark {
+		return nil, fmt.Errorf("at most %d tags are allowed", maxTagsPerBookmark)
+	}
+	seen := make(map[string]struct{}, len(names))
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if utf8.RuneCountInString(name) > maxTagNameLength {
+			return nil, errors.New("tag name must be at most 100 characters")
+		}
+		if strings.IndexFunc(name, unicode.IsControl) >= 0 {
+			return nil, errors.New("tag name must not contain control characters")
+		}
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out, nil
+}

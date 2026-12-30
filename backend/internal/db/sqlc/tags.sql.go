@@ -67,37 +67,6 @@ func (q *Queries) GetTagsByBookmarkID(ctx context.Context, bookmarkID uuid.UUID)
 	return items, nil
 }
 
-const listTags = `-- name: ListTags :many
-SELECT id, name, created_at, updated_at FROM tags
-WHERE ($1::text IS NULL OR name LIKE $1 || '%')
-ORDER BY name
-`
-
-func (q *Queries) ListTags(ctx context.Context, dollar_1 string) ([]Tag, error) {
-	rows, err := q.db.Query(ctx, listTags, dollar_1)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Tag
-	for rows.Next() {
-		var i Tag
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listTagsByUserID = `-- name: ListTagsByUserID :many
 SELECT t.id, t.name, t.created_at, t.updated_at FROM tags t
 WHERE EXISTS (

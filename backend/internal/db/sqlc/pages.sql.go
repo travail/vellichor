@@ -24,29 +24,10 @@ type GetOrCreatePageParams struct {
 	Url string    `json:"url"`
 }
 
-// Unlike UpsertPage, an existing row keeps its metadata (title, description,
-// favicon_url). The no-op DO UPDATE is needed so RETURNING yields the row.
+// Keeps an existing page's metadata (title, description, favicon_url). The
+// no-op DO UPDATE is needed so RETURNING yields the row.
 func (q *Queries) GetOrCreatePage(ctx context.Context, arg GetOrCreatePageParams) (Page, error) {
 	row := q.db.QueryRow(ctx, getOrCreatePage, arg.ID, arg.Url)
-	var i Page
-	err := row.Scan(
-		&i.ID,
-		&i.Url,
-		&i.Title,
-		&i.Description,
-		&i.FaviconUrl,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getPageByID = `-- name: GetPageByID :one
-SELECT id, url, title, description, favicon_url, created_at, updated_at FROM pages WHERE id = $1
-`
-
-func (q *Queries) GetPageByID(ctx context.Context, id uuid.UUID) (Page, error) {
-	row := q.db.QueryRow(ctx, getPageByID, id)
 	var i Page
 	err := row.Scan(
 		&i.ID,
@@ -106,46 +87,6 @@ func (q *Queries) UpdatePageMetaIfEmpty(ctx context.Context, arg UpdatePageMetaI
 		arg.Description,
 		arg.FaviconUrl,
 		arg.ID,
-	)
-	var i Page
-	err := row.Scan(
-		&i.ID,
-		&i.Url,
-		&i.Title,
-		&i.Description,
-		&i.FaviconUrl,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const upsertPage = `-- name: UpsertPage :one
-INSERT INTO pages (id, url, title, description, favicon_url)
-VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (url) DO UPDATE
-    SET title       = EXCLUDED.title,
-        description = EXCLUDED.description,
-        favicon_url = EXCLUDED.favicon_url,
-        updated_at  = NOW()
-RETURNING id, url, title, description, favicon_url, created_at, updated_at
-`
-
-type UpsertPageParams struct {
-	ID          uuid.UUID   `json:"id"`
-	Url         string      `json:"url"`
-	Title       pgtype.Text `json:"title"`
-	Description pgtype.Text `json:"description"`
-	FaviconUrl  pgtype.Text `json:"favicon_url"`
-}
-
-func (q *Queries) UpsertPage(ctx context.Context, arg UpsertPageParams) (Page, error) {
-	row := q.db.QueryRow(ctx, upsertPage,
-		arg.ID,
-		arg.Url,
-		arg.Title,
-		arg.Description,
-		arg.FaviconUrl,
 	)
 	var i Page
 	err := row.Scan(

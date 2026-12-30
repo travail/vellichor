@@ -21,7 +21,7 @@ import (
 // queries (the bookmark creation API is not implemented yet) and removes
 // everything it created when the test finishes.
 type tagsFixture struct {
-	h *Handler
+	h *testHandler
 	// prefix is prepended to every tag name so that tests sharing one
 	// database (tags.name is globally UNIQUE) never collide.
 	prefix string
@@ -31,7 +31,7 @@ type tagsFixture struct {
 	tagIDs  []uuid.UUID
 }
 
-func newTagsFixture(t *testing.T, h *Handler) *tagsFixture {
+func newTagsFixture(t *testing.T, h *testHandler) *tagsFixture {
 	t.Helper()
 	f := &tagsFixture{h: h, prefix: uuid.New().String()[:8]}
 
@@ -91,14 +91,7 @@ func (f *tagsFixture) bookmark(t *testing.T, userID uuid.UUID, tagIDs ...uuid.UU
 	t.Helper()
 	ctx := context.Background()
 
-	page, err := f.h.queries.UpsertPage(ctx, db.UpsertPageParams{
-		ID:    uuid.New(),
-		Url:   "https://example.com/" + uuid.New().String(),
-		Title: pgtype.Text{String: "test page", Valid: true},
-	})
-	if err != nil {
-		t.Fatalf("UpsertPage: %v", err)
-	}
+	page := seedPageWithMeta(t, f.h.queries, "https://example.com/"+uuid.New().String(), pgtype.Text{String: "test page", Valid: true}, pgtype.Text{})
 	f.pageIDs = append(f.pageIDs, page.ID)
 
 	bookmark, err := f.h.queries.CreateBookmark(ctx, db.CreateBookmarkParams{
@@ -120,7 +113,7 @@ func (f *tagsFixture) bookmark(t *testing.T, userID uuid.UUID, tagIDs ...uuid.UU
 }
 
 // tagsBearerToken issues a JWT for userID.
-func tagsBearerToken(t *testing.T, h *Handler, userID uuid.UUID) string {
+func tagsBearerToken(t *testing.T, h *testHandler, userID uuid.UUID) string {
 	t.Helper()
 	token, err := h.tokens.Issue(userID)
 	if err != nil {
@@ -131,7 +124,7 @@ func tagsBearerToken(t *testing.T, h *Handler, userID uuid.UUID) string {
 
 // tagsAuthedContext returns a context as the security layer would build it
 // for a request authenticated as userID.
-func tagsAuthedContext(t *testing.T, h *Handler, userID uuid.UUID) context.Context {
+func tagsAuthedContext(t *testing.T, h *testHandler, userID uuid.UUID) context.Context {
 	t.Helper()
 	ctx, err := auth.NewSecurityHandler(h.tokens).HandleCookieAuth(
 		context.Background(),
@@ -146,7 +139,7 @@ func tagsAuthedContext(t *testing.T, h *Handler, userID uuid.UUID) context.Conte
 
 // tagsListAs calls ListTags as userID. An empty q means the parameter is
 // omitted.
-func tagsListAs(t *testing.T, h *Handler, userID uuid.UUID, q string) *api.TagList {
+func tagsListAs(t *testing.T, h *testHandler, userID uuid.UUID, q string) *api.TagList {
 	t.Helper()
 	var params api.ListTagsParams
 	if q != "" {

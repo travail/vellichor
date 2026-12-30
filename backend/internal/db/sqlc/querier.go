@@ -17,6 +17,11 @@ type Querier interface {
 	// The filter conditions must stay identical to ListBookmarksWithPageByUserID so
 	// that total matches the listed rows. q is a LIKE pattern (callers escape
 	// \, % and _); every filter is skipped when its parameter is NULL.
+	//
+	// The q predicate is split per table so PostgreSQL can combine the pg_trgm GIN
+	// indexes on pages(title, description, url) and bookmarks(note) via BitmapOr.
+	// For very short patterns (< 3 trigrams) or low selectivity, PostgreSQL may
+	// still choose a B-tree or sequential scan.
 	CountBookmarksByUserID(ctx context.Context, arg CountBookmarksByUserIDParams) (int64, error)
 	CountPublicBookmarksByUserID(ctx context.Context, userID uuid.UUID) (int64, error)
 	CreateBookmark(ctx context.Context, arg CreateBookmarkParams) (Bookmark, error)
@@ -25,25 +30,21 @@ type Querier interface {
 	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (RefreshToken, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateVerificationToken(ctx context.Context, arg CreateVerificationTokenParams) (VerificationToken, error)
-	DeleteBookmark(ctx context.Context, id uuid.UUID) error
 	DeleteBookmarkByIDAndUserID(ctx context.Context, arg DeleteBookmarkByIDAndUserIDParams) error
 	DeleteBookmarkTag(ctx context.Context, arg DeleteBookmarkTagParams) error
-	DeleteBookmarkTagsByBookmarkID(ctx context.Context, bookmarkID uuid.UUID) error
 	DeleteExpiredOAuthStates(ctx context.Context) error
 	DeleteExpiredOrRevokedRefreshTokens(ctx context.Context) error
 	DeleteExpiredVerificationTokens(ctx context.Context) error
-	DeleteVerificationToken(ctx context.Context, id uuid.UUID) error
-	GetBookmarkByID(ctx context.Context, id uuid.UUID) (Bookmark, error)
+	DeleteVerificationToken(ctx context.Context, id uuid.UUID) (int64, error)
 	GetBookmarkWithPageByIDAndUserID(ctx context.Context, arg GetBookmarkWithPageByIDAndUserIDParams) (GetBookmarkWithPageByIDAndUserIDRow, error)
 	// Same columns as GetBookmarkWithPageByIDAndUserID. FOR UPDATE OF b locks the
 	// bookmarks row only: pages rows are shared by every user who bookmarked the
 	// same URL, and locking them would make unrelated requests wait.
 	GetBookmarkWithPageByIDAndUserIDForUpdate(ctx context.Context, arg GetBookmarkWithPageByIDAndUserIDForUpdateParams) (GetBookmarkWithPageByIDAndUserIDForUpdateRow, error)
-	// Unlike UpsertPage, an existing row keeps its metadata (title, description,
-	// favicon_url). The no-op DO UPDATE is needed so RETURNING yields the row.
+	// Keeps an existing page's metadata (title, description, favicon_url). The
+	// no-op DO UPDATE is needed so RETURNING yields the row.
 	GetOrCreatePage(ctx context.Context, arg GetOrCreatePageParams) (Page, error)
 	GetOrCreateTag(ctx context.Context, arg GetOrCreateTagParams) (Tag, error)
-	GetPageByID(ctx context.Context, id uuid.UUID) (Page, error)
 	GetPageByURL(ctx context.Context, url string) (Page, error)
 	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (RefreshToken, error)
 	GetTagsByBookmarkID(ctx context.Context, bookmarkID uuid.UUID) ([]Tag, error)
@@ -60,26 +61,20 @@ type Querier interface {
 	// the export. Tags are loaded separately with GetTagsByBookmarkIDs: aggregating
 	// them here with array_agg would yield {NULL} for a bookmark without tags.
 	ListAllBookmarksWithPageByUserID(ctx context.Context, userID uuid.UUID) ([]ListAllBookmarksWithPageByUserIDRow, error)
-	ListBookmarksByUserID(ctx context.Context, arg ListBookmarksByUserIDParams) ([]Bookmark, error)
 	// id is the tie-breaker so that pages stay stable when created_at collides.
 	// The filter conditions must stay identical to CountBookmarksByUserID.
 	ListBookmarksWithPageByUserID(ctx context.Context, arg ListBookmarksWithPageByUserIDParams) ([]ListBookmarksWithPageByUserIDRow, error)
-	ListPublicBookmarksByUsername(ctx context.Context, arg ListPublicBookmarksByUsernameParams) ([]Bookmark, error)
 	// Same columns as ListBookmarksWithPageByUserID, restricted to public bookmarks.
 	ListPublicBookmarksWithPageByUserID(ctx context.Context, arg ListPublicBookmarksWithPageByUserIDParams) ([]ListPublicBookmarksWithPageByUserIDRow, error)
-	ListTags(ctx context.Context, dollar_1 string) ([]Tag, error)
 	ListTagsByUserID(ctx context.Context, arg ListTagsByUserIDParams) ([]Tag, error)
 	RevokeRefreshTokenFamily(ctx context.Context, familyID uuid.UUID) error
-	UpdateBookmark(ctx context.Context, arg UpdateBookmarkParams) (Bookmark, error)
-	// Unlike UpdateBookmark, it is scoped to the owner and leaves the legacy
-	// bookmarks.tags column alone (tags live in bookmark_tags).
+	// Updates the owner-scoped mutable fields of a bookmark. Tags live in bookmark_tags.
 	UpdateBookmarkRateNoteAndVisibility(ctx context.Context, arg UpdateBookmarkRateNoteAndVisibilityParams) (pgtype.Timestamptz, error)
 	// Fills only the metadata columns that are still NULL, so a page shared by
 	// many users never has a stored value overwritten. Pass NULL, not an empty
 	// string, for a value that was not found: COALESCE would store '' and the
 	// column would no longer count as empty.
 	UpdatePageMetaIfEmpty(ctx context.Context, arg UpdatePageMetaIfEmptyParams) (Page, error)
-	UpsertPage(ctx context.Context, arg UpsertPageParams) (Page, error)
 }
 
 var _ Querier = (*Queries)(nil)
