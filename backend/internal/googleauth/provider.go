@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -97,7 +97,7 @@ func (p *oauthProvider) Exchange(ctx context.Context, code string) (Profile, err
 			// client (for example redirect_uri_mismatch). Callers only see
 			// "invalid code", so log the reason for the operator. ErrorCode is
 			// Google's short error name, never a secret.
-			log.Printf("googleauth: token exchange rejected: %s", rerr.ErrorCode)
+			slog.WarnContext(ctx, "googleauth: token exchange rejected", "error_code", rerr.ErrorCode)
 			return Profile{}, ErrInvalidCode
 		}
 		return Profile{}, fmt.Errorf("googleauth: exchange code: %w", err)

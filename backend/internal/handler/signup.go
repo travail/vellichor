@@ -3,7 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,6 +14,7 @@ import (
 	"github.com/travail/vellichor/backend/internal/api"
 	"github.com/travail/vellichor/backend/internal/crypto"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
+	"github.com/travail/vellichor/backend/internal/httpmw"
 )
 
 // verificationTokenTTL is how long a signup verification token stays valid.
@@ -133,7 +134,11 @@ func (h *Handler) CompleteSignUp(ctx context.Context, req *api.CompleteSignUpInp
 	// until it expires, but a stale email->email dup check above prevents
 	// it from ever being replayed into a second account.
 	if err := h.queries.DeleteVerificationToken(ctx, vt.ID); err != nil {
-		log.Printf("handler: failed to delete verification token %s: %v", vt.ID, err)
+		slog.ErrorContext(ctx, "failed to delete verification token",
+			"request_id", httpmw.RequestIDFromContext(ctx),
+			"token_id", vt.ID,
+			"error", err,
+		)
 	}
 
 	signed, err := h.tokens.Issue(user.ID)

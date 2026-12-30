@@ -7,6 +7,6 @@ export async function exportBookmarks(): Promise<Blob> {
     return await response.blob()
   } catch (error) {
     // The connection can drop after the headers have arrived.
-    throw new ApiError(0, 'Cannot read the response', String(error))
+    throw new ApiError(0, 'Cannot read the response', { cause: error })
   }
 }

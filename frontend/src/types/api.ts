@@ -262,7 +262,10 @@ export interface components {
         BookmarkInput: {
             /** Format: uri */
             url: string;
-            /** @default [] */
+            /**
+             * @description Tag names. Surrounding whitespace is removed, and each tag must be at most 100 characters after trimming.
+             * @default []
+             */
             tags?: string[];
             rate?: number | null;
             /** @description A private memo of at most 2000 characters. Surrounding whitespace is removed, and a blank memo is stored as none. Control characters other than newline and tab are rejected. Omitted or null means no memo; on update it clears the memo. */
@@ -316,6 +319,10 @@ export interface components {
         };
         Error: {
             message: string;
+            /** @description Machine-readable error category (for example invalid_request, unauthorized, not_found, method_not_allowed, unsupported_media_type, not_implemented, conflict, internal_error). */
+            code?: string;
+            /** @description Request identifier matching the X-Request-ID response header. */
+            requestId?: string;
         };
     };
     responses: never;

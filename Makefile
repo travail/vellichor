@@ -1,4 +1,4 @@
-.PHONY: setup setup-frontend dev generate sqlc vet lint typecheck test backend-test build docker-build db-up db-down db-create db-reset-test migrate migrate-test migrate-production migrate-down migrate-status
+.PHONY: setup setup-frontend dev generate sqlc vet lint typecheck test backend-test e2e build docker-build db-up db-down db-create db-reset-test migrate migrate-test migrate-production migrate-down migrate-status
 
 # One database per environment, all in the one PostgreSQL that
 # docker-compose.yml starts. The URLs are overridable, for instance to point
@@ -68,6 +68,12 @@ backend-test: ## Start and migrate the test database, then run the backend Go te
 	$(MAKE) db-up
 	$(MAKE) migrate-test
 	$(MAKE) -C backend test TEST_DATABASE_URL="$(TEST_DATABASE_URL)"
+
+e2e: ## Run Playwright E2E smoke tests against the built server and test database
+	$(MAKE) db-up
+	$(MAKE) migrate-test
+	$(MAKE) frontend-build
+	TEST_DATABASE_URL="$(TEST_DATABASE_URL)" bash ./scripts/e2e.sh
 
 db-up: ## Start PostgreSQL and make sure all three databases exist
 	docker compose up -d --wait db

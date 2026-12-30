@@ -132,7 +132,7 @@ describe('NewBookmarkPage', () => {
   it.each([
     [409, { message: 'url already bookmarked' }, 'You have already bookmarked this URL.'],
     [400, { message: 'url must be an absolute http or https URL' }, 'url must be an absolute http or https URL'],
-    [400, { error_message: 'operation CreateBookmark: decode request' }, 'The server rejected the input.'],
+    [400, { message: 'invalid request body', code: 'invalid_request' }, 'invalid request body'],
   ])('shows a %i response and keeps the input', async (status, body, message) => {
     const { router } = renderPage(Response.json(body, { status }))
 

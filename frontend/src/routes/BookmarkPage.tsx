@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { asApiError } from '../api/asApiError'
 import { deleteBookmark, getBookmark, updateBookmark, type Bookmark } from '../api/bookmarks'
 import { ApiError } from '../api/client'
 import { useApiResource } from '../api/useApiResource'
 import { useIsMounted } from '../auth/useIsMounted'
 import { BookmarkFields } from '../components/BookmarkFields'
 import { PublicHint } from '../components/PublicHint'
-import { readBookmarkFields, toFormError, validateBookmarkFields } from '../components/bookmarkForm'
+import { readBookmarkFields, validateBookmarkFields } from '../components/bookmarkForm'
 import { ErrorNotice } from '../components/ErrorNotice'
 
 const buttonClass = 'rounded border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50 disabled:opacity-50'
@@ -39,7 +40,7 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
       if (isMounted()) navigate(listPath, { replace: action === 'delete' })
     } catch (caught) {
       if (!isMounted()) return
-      const failure = toFormError(caught)
+      const failure = asApiError(caught)
       setError(failure.status === 404 ? new ApiError(404, 'This bookmark no longer exists.') : failure)
       setPending(undefined)
     }

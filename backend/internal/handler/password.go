@@ -20,8 +20,9 @@ const (
 // It is for sign-up only. Sign-in must not call it, so that a password set
 // before these limits still works.
 //
-// The schema in spec/openapi.yaml has no minLength on purpose: the generated
-// validation would answer before the handler, with no message to show.
+// The schema in spec/openapi.yaml enforces minLength/maxLength in Unicode code
+// points; this check remains the final guard for the 72-byte UTF-8 bcrypt limit
+// and returns a descriptive message when exceeded.
 func ValidatePassword(password string) error {
 	if utf8.RuneCountInString(password) < minPasswordLength {
 		return fmt.Errorf("must be at least %d characters long", minPasswordLength)

@@ -6,16 +6,18 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -29,6 +31,7 @@ import (
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
 	"github.com/travail/vellichor/backend/internal/googleauth"
 	"github.com/travail/vellichor/backend/internal/handler"
+	"github.com/travail/vellichor/backend/internal/httpmw"
 	"github.com/travail/vellichor/backend/internal/pagemeta"
 )
 
@@ -53,13 +56,20 @@ const jwtTTL = 24 * time.Hour
 // accumulate faster than that.
 const verificationTokenCleanupInterval = time.Hour
 
+// readinessTimeout bounds each /readyz database ping.
+const readinessTimeout = 2 * time.Second
+
 func main() {
-	if err := run(); err != nil {
-		log.Fatal(err)
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	slog.SetDefault(logger)
+
+	if err := run(logger); err != nil {
+		slog.Error("server exited with error", "error", err)
+		os.Exit(1)
 	}
 }
 
-func run() error {
+func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -90,7 +100,13 @@ func run() error {
 		}, nil), cfg.JWTSecret)
 	}
 
-	server, err := api.NewServer(h, securityHandler)
+	server, err := api.NewServer(
+		h,
+		securityHandler,
+		api.WithErrorHandler(httpmw.NewErrorHandler()),
+		api.WithNotFound(httpmw.NotFoundHandler()),
+		api.WithMethodNotAllowed(httpmw.MethodNotAllowedHandler()),
+	)
 	if err != nil {
 		return fmt.Errorf("build server: %w", err)
 	}
@@ -103,9 +119,21 @@ func run() error {
 		staticFS = os.DirFS(cfg.StaticDir)
 	}
 
-	go cleanup.RunVerificationTokens(ctx, db.New(pool), verificationTokenCleanupInterval)
+	cleanupCtx, cancelCleanup := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		cleanup.RunVerificationTokens(cleanupCtx, db.New(pool), verificationTokenCleanupInterval)
+	}()
+	// Defers run LIFO, so cancelCleanup and wg.Wait finish before pool.Close.
+	defer wg.Wait()
+	defer cancelCleanup()
 
-	return serve(ctx, cfg.ServerAddr, newRootHandler(server, staticFS))
+	root := newRootHandler(server, staticFS, pool.Ping)
+	wrapped := httpmw.RequestID(httpmw.AccessLog(logger)(root))
+
+	return serve(ctx, cfg.ServerAddr, wrapped)
 }
 
 // validateStaticDir checks that dir exists and contains an index.html file so
@@ -129,10 +157,31 @@ func validateStaticDir(dir string) error {
 	return nil
 }
 
-// newRootHandler mounts the API under /api/ (stripping the prefix) and, when
-// staticFS is non-nil, serves the built SPA for all other paths.
-func newRootHandler(apiHandler http.Handler, staticFS fs.FS) http.Handler {
+// newRootHandler mounts health probes, the API under /api/ (stripping the
+// prefix) and, when staticFS is non-nil, serves the built SPA for all other
+// paths. When readyCheck is nil, /readyz responds with 503 Service Unavailable.
+func newRootHandler(apiHandler http.Handler, staticFS fs.FS, readyCheck func(context.Context) error) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		writeStatusJSON(w, http.StatusOK, "ok")
+	})
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		if readyCheck == nil {
+			writeStatusJSON(w, http.StatusServiceUnavailable, "unavailable")
+			return
+		}
+		checkCtx, cancel := context.WithTimeout(r.Context(), readinessTimeout)
+		defer cancel()
+		if err := readyCheck(checkCtx); err != nil {
+			slog.ErrorContext(r.Context(), "readiness check failed",
+				"request_id", httpmw.RequestIDFromContext(r.Context()),
+				"error", err,
+			)
+			writeStatusJSON(w, http.StatusServiceUnavailable, "unavailable")
+			return
+		}
+		writeStatusJSON(w, http.StatusOK, "ok")
+	})
 	// Return 404 for bare /api instead of ServeMux's automatic 301 to /api/.
 	mux.HandleFunc("/api", http.NotFound)
 	mux.Handle("/api/", http.StripPrefix("/api", apiHandler))
@@ -140,6 +189,12 @@ func newRootHandler(apiHandler http.Handler, staticFS fs.FS) http.Handler {
 		mux.Handle("/", newSPAHandler(staticFS))
 	}
 	return mux
+}
+
+func writeStatusJSON(w http.ResponseWriter, code int, status string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
 }
 
 // newSPAHandler serves static files from fsys and falls back to index.html for
@@ -213,7 +268,7 @@ func serve(ctx context.Context, addr string, handler http.Handler) error {
 
 	serveErr := make(chan error, 1)
 	go func() {
-		log.Printf("listening on %s", addr)
+		slog.Info("listening", "addr", addr)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- fmt.Errorf("serve: %w", err)
 			return
@@ -225,7 +280,7 @@ func serve(ctx context.Context, addr string, handler http.Handler) error {
 	case err := <-serveErr:
 		return err
 	case <-ctx.Done():
-		log.Print("shutting down")
+		slog.Info("shutting down")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		if err := httpServer.Shutdown(shutdownCtx); err != nil {

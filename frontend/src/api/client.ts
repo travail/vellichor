@@ -6,17 +6,24 @@ import type { components } from '../types/api'
 export type Schemas = components['schemas']
 export type User = Schemas['User']
 
+export type ApiErrorOptions = {
+  code?: string
+  requestId?: string
+  cause?: unknown
+}
+
 /** Thrown for any non-2xx response, and with status 0 for a network failure. */
 export class ApiError extends Error {
   readonly status: number
-  /** Developer-facing text that may name server internals. Do not display it. */
-  readonly detail?: string
+  readonly code?: string
+  readonly requestId?: string
 
-  constructor(status: number, message: string, detail?: string) {
-    super(message)
+  constructor(status: number, message: string, options: ApiErrorOptions = {}) {
+    super(message, options.cause !== undefined ? { cause: options.cause } : undefined)
     this.name = 'ApiError'
     this.status = status
-    this.detail = detail
+    this.code = options.code
+    this.requestId = options.requestId
   }
 }
 
@@ -29,19 +36,20 @@ export type RequestOptions = RequestInit & {
 // it would make that look like an expired session and sign the user out.
 const PATHS_WITHOUT_TOKEN = new Set(['/signin'])
 
-// The handlers answer {message}; errors raised by the generated server itself
-// (authentication, request validation) answer {error_message}.
+// All API errors use the unified Error schema ({message, code?, requestId?}).
 async function toApiError(response: Response): Promise<ApiError> {
   let message = `Request failed with status ${response.status}`
-  let detail: string | undefined
+  let code: string | undefined
+  let requestId = response.headers.get('X-Request-ID') ?? undefined
   try {
-    const body = (await response.json()) as { message?: string; error_message?: string }
+    const body = (await response.json()) as { message?: string; code?: string; requestId?: string }
     if (body.message) message = body.message
-    detail = body.error_message
+    if (body.code) code = body.code
+    if (body.requestId) requestId = body.requestId
   } catch {
     // Not a JSON body; the status is all there is.
   }
-  return new ApiError(response.status, message, detail)
+  return new ApiError(response.status, message, { code, requestId })
 }
 
 /**
@@ -63,7 +71,7 @@ export async function apiRequest(path: string, options: RequestOptions = {}): Pr
     response = await fetch(`/api${path}`, { ...init, headers })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error
-    throw new ApiError(0, 'Cannot reach the server', String(error))
+    throw new ApiError(0, 'Cannot reach the server', { cause: error })
   }
 
   if (!response.ok) {

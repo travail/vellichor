@@ -137,6 +137,9 @@ components:
         tags:
           type: array
           maxItems: 50
+          description: >-
+            Tag names. Surrounding whitespace is removed, and each tag must be
+            at most 100 characters after trimming.
           items:
             type: string
           default: []
@@ -224,6 +227,9 @@ components:
           type: string
         name:
           type: string
+          minLength: 3
+          maxLength: 30
+          pattern: "^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$"
           description: >-
             User name. 3 to 30 characters of lowercase letters, digits, "-" and
             "_", starting and ending with a letter or a digit. Reserved names
@@ -231,6 +237,8 @@ components:
             answered with 400.
         password:
           type: string
+          minLength: 12
+          maxLength: 72
           description: >-
             Password. At least 12 characters (Unicode code points) and at most
             72 bytes in UTF-8. No mix of character classes is required. Anything
@@ -246,6 +254,7 @@ components:
         email:
           type: string
           format: email
+          maxLength: 255
         password:
           type: string
 
@@ -283,6 +292,15 @@ components:
       properties:
         message:
           type: string
+        code:
+          type: string
+          description: >-
+            Machine-readable error category (for example invalid_request,
+            unauthorized, not_found, method_not_allowed,
+            unsupported_media_type, not_implemented, conflict, internal_error).
+        requestId:
+          type: string
+          description: Request identifier matching the X-Request-ID response header.
 
 paths:
   /signup:

@@ -44,7 +44,7 @@ export function ExportButton() {
     try {
       save(await exportBookmarks(), fileName(new Date()))
     } catch (caught) {
-      const failure = caught instanceof ApiError ? caught : new ApiError(0, 'Export failed', String(caught))
+      const failure = caught instanceof ApiError ? caught : new ApiError(0, 'Export failed', { cause: caught })
       // The session may have changed while waiting. A refused token also
       // changes it, by signing out, and that is the one to explain.
       const now = getToken()

@@ -1,6 +1,6 @@
 import type { ApiError } from '../api/client'
 
-/** Shows an API error. Only error.message is shown, never error.detail. */
+/** Shows an API error message. Only error.message is rendered. */
 export function ErrorNotice({ error, onRetry }: { error: ApiError; onRetry?: () => void }) {
   return (
     <div role="alert" className="flex items-center gap-3 rounded border border-red-200 bg-red-50 px-4 py-2">

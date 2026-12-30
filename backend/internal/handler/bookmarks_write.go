@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/url"
 	"sort"
 
@@ -14,6 +14,7 @@ import (
 	"github.com/travail/vellichor/backend/internal/api"
 	"github.com/travail/vellichor/backend/internal/auth"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
+	"github.com/travail/vellichor/backend/internal/httpmw"
 	"github.com/travail/vellichor/backend/internal/pagemeta"
 )
 
@@ -150,7 +151,11 @@ func (h *Handler) fetchPageMeta(ctx context.Context, pageURL url.URL) (pagemeta.
 	meta, err := h.meta.Fetch(ctx, &pageURL)
 	if err != nil {
 		// Log the host only: the query string of the URL may hold a secret.
-		log.Printf("handler: fetch page metadata for %s: %v", pageURL.Hostname(), err)
+		slog.WarnContext(ctx, "fetch page metadata failed",
+			"request_id", httpmw.RequestIDFromContext(ctx),
+			"host", pageURL.Hostname(),
+			"error", err,
+		)
 		return pagemeta.Meta{}, nil
 	}
 	return meta, nil

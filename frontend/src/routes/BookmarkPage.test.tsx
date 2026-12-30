@@ -207,7 +207,7 @@ describe('BookmarkPage', () => {
 
   it.each([
     [404, { message: 'bookmark not found' }],
-    [400, { error_message: 'operation GetBookmark: decode params' }],
+    [400, { message: 'invalid id', code: 'invalid_request' }],
   ])('says on a %i that there is no such bookmark, without offering a retry', async (status, body) => {
     renderPage(Response.json(body, { status }))
 
