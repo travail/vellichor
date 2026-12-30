@@ -24,7 +24,14 @@ export type RequestOptions = RequestInit & {
   json?: unknown
 }
 
-const PATHS_WITHOUT_REFRESH = new Set(['/signin', '/auth/refresh', '/auth/logout', '/signup', '/signup/complete'])
+const PATHS_WITHOUT_REFRESH = new Set([
+  '/signin',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/google/callback',
+  '/signup',
+  '/signup/complete',
+])
 
 function shouldAttemptRefresh(path: string): boolean {
   if (PATHS_WITHOUT_REFRESH.has(path)) return false
@@ -46,6 +53,7 @@ export function setOnUnauthenticated(listener: UnauthenticatedListener | null): 
 /** Advances the session generation so stale in-flight refresh failures are ignored. */
 export function advanceSessionEpoch(): number {
   sessionEpoch += 1
+  refreshInFlight = null
   return sessionEpoch
 }
 
@@ -72,10 +80,7 @@ async function toApiError(response: Response): Promise<ApiError> {
 async function performRefresh(): Promise<boolean> {
   const startedEpoch = sessionEpoch
   // Intentionally do not pass any caller AbortSignal to the shared refresh call.
-  const response = await fetch('/api/auth/refresh', {
-    method: 'POST',
-    credentials: 'same-origin',
-  })
+  const response = await doFetch('/auth/refresh', { method: 'POST' })
   if (response.ok) return true
   if (response.status === 401) {
     if (sessionEpoch === startedEpoch) {
@@ -115,6 +120,7 @@ export async function apiRequest(path: string, options: RequestOptions = {}): Pr
     headers.set('Content-Type', 'application/json')
     init.body = JSON.stringify(json)
   }
+  const startedEpoch = sessionEpoch
   const requestInit: RequestInit = { ...init, headers }
 
   const response = await doFetch(path, requestInit)
@@ -125,7 +131,7 @@ export async function apiRequest(path: string, options: RequestOptions = {}): Pr
     if (refreshed) {
       const retried = await doFetch(path, requestInit)
       if (retried.ok) return retried
-      if (retried.status === 401) {
+      if (retried.status === 401 && sessionEpoch === startedEpoch) {
         onUnauthenticated?.()
       }
       throw await toApiError(retried)

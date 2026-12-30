@@ -54,13 +54,19 @@ func (h *Handler) issueSession(ctx context.Context, user db.User) (*api.User, er
 	return toAPIUser(user), nil
 }
 
+func (h *Handler) unauthorizedAndClearCookies(ctx context.Context) (api.RefreshSessionRes, error) {
+	if err := auth.ClearSessionCookies(ctx, h.sessionCfg); err != nil {
+		return nil, err
+	}
+	return &api.RefreshSessionUnauthorized{Message: invalidSessionMessage}, nil
+}
+
 // RefreshSession validates and rotates the refresh token carried in the
 // vellichor_refresh HttpOnly cookie, issuing fresh access and refresh cookies.
 func (h *Handler) RefreshSession(ctx context.Context) (api.RefreshSessionRes, error) {
 	rawToken, ok := auth.RequestCookie(ctx, auth.RefreshCookieName)
 	if !ok || rawToken == "" {
-		_ = auth.ClearSessionCookies(ctx, h.sessionCfg)
-		return &api.RefreshSessionUnauthorized{Message: invalidSessionMessage}, nil
+		return h.unauthorizedAndClearCookies(ctx)
 	}
 
 	tx, err := h.pool.Begin(ctx)
@@ -73,16 +79,14 @@ func (h *Handler) RefreshSession(ctx context.Context) (api.RefreshSessionRes, er
 	tokenHash := crypto.HashToken(rawToken)
 	rt, err := q.GetRefreshTokenByHashForUpdate(ctx, tokenHash)
 	if errors.Is(err, pgx.ErrNoRows) {
-		_ = auth.ClearSessionCookies(ctx, h.sessionCfg)
-		return &api.RefreshSessionUnauthorized{Message: invalidSessionMessage}, nil
+		return h.unauthorizedAndClearCookies(ctx)
 	}
 	if err != nil {
 		return nil, err
 	}
 
 	if rt.RevokedAt.Valid || rt.ExpiresAt.Time.Before(time.Now()) {
-		_ = auth.ClearSessionCookies(ctx, h.sessionCfg)
-		return &api.RefreshSessionUnauthorized{Message: invalidSessionMessage}, nil
+		return h.unauthorizedAndClearCookies(ctx)
 	}
 
 	if rt.ConsumedAt.Valid {
@@ -93,8 +97,7 @@ func (h *Handler) RefreshSession(ctx context.Context) (api.RefreshSessionRes, er
 		if err := tx.Commit(ctx); err != nil {
 			return nil, err
 		}
-		_ = auth.ClearSessionCookies(ctx, h.sessionCfg)
-		return &api.RefreshSessionUnauthorized{Message: invalidSessionMessage}, nil
+		return h.unauthorizedAndClearCookies(ctx)
 	}
 
 	affected, err := q.ConsumeRefreshToken(ctx, rt.ID)
@@ -115,8 +118,7 @@ func (h *Handler) RefreshSession(ctx context.Context) (api.RefreshSessionRes, er
 		if err := tx.Commit(ctx); err != nil {
 			return nil, err
 		}
-		_ = auth.ClearSessionCookies(ctx, h.sessionCfg)
-		return &api.RefreshSessionUnauthorized{Message: invalidSessionMessage}, nil
+		return h.unauthorizedAndClearCookies(ctx)
 	}
 	if err != nil {
 		return nil, err
@@ -140,11 +142,11 @@ func (h *Handler) RefreshSession(ctx context.Context) (api.RefreshSessionRes, er
 		return nil, err
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := auth.SetSessionCookies(ctx, h.sessionCfg, newAccess, newRefresh); err != nil {
 		return nil, err
 	}
 
-	if err := auth.SetSessionCookies(ctx, h.sessionCfg, newAccess, newRefresh); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return toAPIUser(user), nil

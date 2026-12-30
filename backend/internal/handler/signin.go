@@ -24,7 +24,7 @@ const dummyPasswordHash = "$2a$10$dIHPNAMBUOnrlpdU3r10juO67bzdqzKm3CZk56ef7ETCjC
 // them apart.
 const signInFailureMessage = "invalid email or password"
 
-// SignIn verifies an email address and password and issues a JWT.
+// SignIn verifies an email address and password and issues session cookies.
 func (h *Handler) SignIn(ctx context.Context, req *api.SignInInput) (api.SignInRes, error) {
 	user, ok, err := h.findUserByEmail(ctx, req.Email)
 	if err != nil {

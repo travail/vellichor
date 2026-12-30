@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"net/http"
 	"testing"
 
 	"github.com/travail/vellichor/backend/internal/api"
@@ -101,6 +102,22 @@ func TestLogoutRevokesSessionAndClearsCookies(t *testing.T) {
 	for _, c := range logoutJar.Cookies() {
 		if c.MaxAge != -1 {
 			t.Errorf("cookie %s MaxAge = %d, want -1", c.Name, c.MaxAge)
+		}
+		if !c.HttpOnly {
+			t.Errorf("cookie %s HttpOnly = false, want true", c.Name)
+		}
+		if c.SameSite != http.SameSiteLaxMode {
+			t.Errorf("cookie %s SameSite = %v, want Lax", c.Name, c.SameSite)
+		}
+		if c.Secure != h.sessionCfg.Secure {
+			t.Errorf("cookie %s Secure = %v, want %v", c.Name, c.Secure, h.sessionCfg.Secure)
+		}
+		wantPath := auth.AccessCookiePath
+		if c.Name == auth.RefreshCookieName {
+			wantPath = auth.RefreshCookiePath
+		}
+		if c.Path != wantPath {
+			t.Errorf("cookie %s Path = %q, want %q", c.Name, c.Path, wantPath)
 		}
 	}
 

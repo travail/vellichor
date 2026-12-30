@@ -174,6 +174,24 @@ describe('401 handling and single-flight refresh', () => {
     expect(onUnauth).not.toHaveBeenCalled()
   })
 
+  it('converts a network error during refresh into ApiError(0)', async () => {
+    const onUnauth = vi.fn()
+    setOnUnauthenticated(onUnauth)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (url) => {
+        if (url === '/api/auth/refresh') throw new TypeError('offline')
+        return new Response(null, { status: 401 })
+      }),
+    )
+
+    const err = await failure(apiFetch('/users/me'))
+
+    expect(err.status).toBe(0)
+    expect(err.message).toBe('Cannot reach the server')
+    expect(onUnauth).not.toHaveBeenCalled()
+  })
+
   it('does not attempt refresh on /signin', async () => {
     const onUnauth = vi.fn()
     setOnUnauthenticated(onUnauth)

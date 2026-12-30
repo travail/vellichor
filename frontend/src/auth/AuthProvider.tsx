@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { asApiError } from '../api/asApiError'
 import { logoutSession } from '../api/auth'
-import { advanceSessionEpoch, getMe, setOnUnauthenticated, type User } from '../api/client'
+import { advanceSessionEpoch, getMe, getSessionEpoch, setOnUnauthenticated, type User } from '../api/client'
 import { AuthContext, type AuthState } from './auth-context'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -18,14 +18,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const controller = new AbortController()
+    const startedEpoch = getSessionEpoch()
     getMe(controller.signal)
       .then((user) => {
-        if (!controller.signal.aborted) {
-          setAuth({ status: 'signed-in', user })
-        }
+        if (controller.signal.aborted || getSessionEpoch() !== startedEpoch) return
+        setAuth({ status: 'signed-in', user })
       })
       .catch((error: unknown) => {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || getSessionEpoch() !== startedEpoch) return
         const apiError = asApiError(error)
         if (apiError.status === 401) {
           setAuth({ status: 'anonymous' })

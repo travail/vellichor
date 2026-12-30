@@ -73,7 +73,7 @@ func (h *Handler) VerifyEmail(ctx context.Context, params api.VerifyEmailParams)
 }
 
 // CompleteSignUp verifies the signup token, creates the user record, and
-// issues a provisional JWT.
+// issues session cookies.
 func (h *Handler) CompleteSignUp(ctx context.Context, req *api.CompleteSignUpInput) (api.CompleteSignUpRes, error) {
 	vt, ok, err := h.lookupVerificationToken(ctx, req.Token)
 	if err != nil {
