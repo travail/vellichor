@@ -36,7 +36,7 @@ function stubFetch(
   list: (url: string) => Promise<Response>,
   tags: () => Promise<Response> = () => Promise.resolve(tagList([])),
 ) {
-  vi.stubGlobal('fetch', (url: string) => (url === '/api/tags' ? tags() : list(url)))
+  vi.stubGlobal('fetch', (url: string) => (url.startsWith('/api/tags') ? tags() : list(url)))
 }
 
 type List = { items: ReturnType<typeof item>[]; total: number }
@@ -155,15 +155,16 @@ describe('BookmarkListPage', () => {
     expect(screen.getByRole('link', { name: 'Next' })).toHaveAttribute('href', '/?q=a+b&tag=go&rate=3&page=3')
   })
 
-  it('keeps a tag from the URL at the top of the select when it is absent from listTags', async () => {
+  it('keeps a tag from the URL in the tag combobox when it is absent from listTags', async () => {
     stubSameList({ items: [item(1)], total: 1 }, ['go', 'web'])
 
     renderAt('/?tag=rust')
 
+    const tagInput = screen.getByRole('combobox', { name: 'Tag' })
+    expect(tagInput).toHaveValue('rust')
+    fireEvent.focus(tagInput)
     expect(await screen.findByRole('option', { name: 'go' })).toBeInTheDocument()
-    const select = screen.getByRole('combobox', { name: 'Tag' }) as HTMLSelectElement
-    expect(select).toHaveValue('rust')
-    expect(Array.from(select.options, (option) => option.value)).toEqual(['', 'rust', 'go', 'web'])
+    expect(tagInput).toHaveValue('rust')
   })
 
   it('applies the typed text after a pause, and from the first page', async () => {
@@ -215,11 +216,12 @@ describe('BookmarkListPage', () => {
   it('filters by tag and rating at once, and clears all conditions', async () => {
     stubSameList({ items: [item(1)], total: 1 }, ['go'])
     const router = renderAt('/')
-    await screen.findByRole('option', { name: 'go' })
     expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument()
 
     fireEvent.change(searchBox(), { target: { value: 'web' } })
-    fireEvent.change(screen.getByRole('combobox', { name: 'Tag' }), { target: { value: 'go' } })
+    const tagInput = screen.getByRole('combobox', { name: 'Tag' })
+    fireEvent.focus(tagInput)
+    fireEvent.mouseDown(await screen.findByRole('option', { name: 'go' }))
     expect(router.state.location.search).toBe('?q=web&tag=go')
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Minimum rating' }), { target: { value: '4' } })
@@ -230,6 +232,7 @@ describe('BookmarkListPage', () => {
     expect(router.state.location.search).toBe('')
     expect(router.state.historyAction).toBe('PUSH')
     expect(searchBox()).toHaveValue('')
+    expect(tagInput).toHaveValue('')
     expect(searchBox()).toHaveFocus()
   })
 
@@ -262,7 +265,7 @@ describe('BookmarkListPage', () => {
     expect(router.state.location.state).toEqual({ listSearch: '?q=go&page=2' })
   })
 
-  it('says that the tags failed to load, and retries them', async () => {
+  it('says that the tags failed to load, keeps Retry clickable after blur, and retries them', async () => {
     const tags = vi
       .fn<() => Promise<Response>>()
       .mockResolvedValueOnce(Response.json({ message: 'boom' }, { status: 500 }))
@@ -270,14 +273,29 @@ describe('BookmarkListPage', () => {
     stubFetch(() => Promise.resolve(Response.json({ items: [item(1)], total: 1 })), tags)
 
     renderAt('/')
+    const tagInput = screen.getByRole('combobox', { name: 'Tag' })
+    fireEvent.focus(tagInput)
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Cannot load the tags. boom')
     expect(await screen.findByRole('link', { name: 'Title 1' })).toBeInTheDocument()
 
+    // Simulate real browser blur when moving focus to the Retry button.
+    fireEvent.blur(tagInput)
+    expect(screen.getByRole('alert')).toHaveTextContent('Cannot load the tags. boom')
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
 
     expect(await screen.findByRole('option', { name: 'go' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('clears the selected tag when clicking the Clear tag button', async () => {
+    stubSameList({ items: [item(1)], total: 1 }, ['go'])
+    const router = renderAt('/?tag=go')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear tag' }))
+
+    expect(router.state.location.search).toBe('')
+    expect(screen.getByRole('combobox', { name: 'Tag' })).toHaveValue('')
   })
 
   it('follows the URL when it changes from outside', async () => {

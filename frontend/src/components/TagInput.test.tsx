@@ -1,0 +1,97 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { TagInput } from './TagInput'
+
+function ControlledTagInput({ initial = [] as string[] }) {
+  const [tags, setTags] = useState(initial)
+  const [draft, setDraft] = useState('')
+  return <TagInput value={tags} onChange={setTags} draft={draft} onDraftChange={setDraft} />
+}
+
+describe('TagInput', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('adds tags preserving commas and removes tags via button or Backspace', () => {
+    render(<ControlledTagInput initial={['go']} />)
+    const input = screen.getByRole('combobox', { name: 'Tags' })
+
+    fireEvent.change(input, { target: { value: 'a,b' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByText('a,b')).toBeInTheDocument()
+    expect(input).toHaveValue('')
+
+    fireEvent.keyDown(input, { key: 'Backspace' })
+    expect(screen.queryByText('a,b')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove tag go' }))
+    expect(screen.queryByText('go')).not.toBeInTheDocument()
+  })
+
+  it('ignores Enter during IME composition', () => {
+    render(<ControlledTagInput />)
+    const input = screen.getByRole('combobox', { name: 'Tags' })
+
+    fireEvent.compositionStart(input)
+    fireEvent.change(input, { target: { value: 'にほんご' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.queryByRole('list', { name: 'Selected tags' })).not.toBeInTheDocument()
+
+    fireEvent.compositionEnd(input)
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByText('にほんご')).toBeInTheDocument()
+  })
+
+  it('rejects tags longer than 100 characters or containing control characters', () => {
+    render(<ControlledTagInput />)
+    const input = screen.getByRole('combobox', { name: 'Tags' })
+
+    fireEvent.change(input, { target: { value: 'x'.repeat(101) } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByRole('alert')).toHaveTextContent('at most 100 characters')
+
+    fireEvent.change(input, { target: { value: 'bad\u0007tag' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByRole('alert')).toHaveTextContent('control characters')
+  })
+
+  it('fetches prefix suggestions on focus and selects via keyboard', async () => {
+    vi.useFakeTimers()
+    const fetch = vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        Response.json({
+          items: [
+            { id: '1', name: 'go' },
+            { id: '2', name: 'golang' },
+          ],
+          total: 2,
+        }),
+      ),
+    )
+    vi.stubGlobal('fetch', fetch)
+
+    render(<ControlledTagInput initial={['go']} />)
+    const input = screen.getByRole('combobox', { name: 'Tags' })
+
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: 'g' } })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    // Already selected "go" is excluded.
+    expect(screen.queryByRole('option', { name: 'go' })).not.toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'golang' })).toBeInTheDocument()
+
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByText('golang')).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledWith('/api/tags?q=g', expect.anything())
+  })
+})

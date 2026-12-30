@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { asApiError } from '../api/asApiError'
 import { logoutSession } from '../api/auth'
 import { advanceSessionEpoch, getMe, getSessionEpoch, setOnUnauthenticated, type User } from '../api/client'
+import { clearResourceCache } from '../api/resourceCache'
 import { AuthContext, type AuthState } from './auth-context'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -11,6 +12,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setOnUnauthenticated(() => {
+      advanceSessionEpoch()
+      clearResourceCache()
       setAuth({ status: 'anonymous' })
     })
     return () => setOnUnauthenticated(null)
@@ -38,11 +41,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback((user: User) => {
     advanceSessionEpoch()
+    clearResourceCache()
     setAuth({ status: 'signed-in', user })
   }, [])
 
   const signOut = useCallback(async () => {
     advanceSessionEpoch()
+    clearResourceCache()
     try {
       await logoutSession()
     } catch {

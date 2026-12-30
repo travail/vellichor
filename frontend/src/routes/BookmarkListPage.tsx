@@ -1,6 +1,7 @@
 import { Link, useSearchParams } from 'react-router'
 import { listBookmarks, type BookmarkFilters } from '../api/bookmarks'
 import { ApiError } from '../api/client'
+import { BOOKMARKS_LIST_CACHE_PREFIX } from '../api/resourceCache'
 import { useApiResource } from '../api/useApiResource'
 import { hasFilters, parseFilters, toListSearch, validateFilters } from '../components/bookmarkFilters'
 import { BookmarkSearch } from '../components/BookmarkSearch'
@@ -13,12 +14,16 @@ export function BookmarkListPage() {
   const page = parsePage(searchParams.get('page'))
   const filters = parseFilters(searchParams)
   const problem = validateFilters(filters)
+  const cacheKey = problem
+    ? undefined
+    : `${BOOKMARKS_LIST_CACHE_PREFIX}${JSON.stringify([page, PAGE_SIZE, filters.q, filters.tag, filters.rate ?? null])}`
   const { data, error, loading, reload } = useApiResource(
     (signal) =>
       problem
         ? Promise.reject(new ApiError(400, problem))
         : listBookmarks({ page, limit: PAGE_SIZE, ...filters }, signal),
     [page, filters.q, filters.tag, filters.rate],
+    { cacheKey },
   )
   const listPath = (toPage: number) => `/${toListSearch(filters, toPage)}`
   // A changed condition starts again from the first page.

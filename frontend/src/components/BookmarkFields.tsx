@@ -1,32 +1,41 @@
 import type { ReactNode } from 'react'
 import type { Bookmark } from '../api/bookmarks'
-
-export const inputClass = 'mt-1 block w-full rounded border border-gray-300 px-3 py-2 text-sm'
+import { TagInput } from './TagInput'
+import { inputClass } from './ui'
 
 /**
- * The uncontrolled fields of a bookmark other than its URL, read back with
- * readBookmarkFields. publicHint is shown while Public is checked.
+ * The fields of a bookmark other than its URL. Tags are controlled via TagInput;
+ * the remaining fields are uncontrolled and read back with readBookmarkFields.
+ * publicHint is shown while Public is checked.
  */
 export function BookmarkFields({
   bookmark,
+  tags,
+  onTagsChange,
+  tagDraft,
+  onTagDraftChange,
+  onTagComposingChange,
   publicHint,
   onPublicChange,
 }: {
   bookmark?: Bookmark
+  tags: string[]
+  onTagsChange: (tags: string[]) => void
+  tagDraft: string
+  onTagDraftChange: (draft: string) => void
+  onTagComposingChange?: (composing: boolean) => void
   publicHint?: ReactNode
   onPublicChange?: (isPublic: boolean) => void
 }) {
   return (
     <>
-      <label className="block text-sm">
-        Tags (comma-separated)
-        <input
-          type="text"
-          name="tags"
-          defaultValue={bookmark?.tags.map((tag) => tag.name).join(', ')}
-          className={inputClass}
-        />
-      </label>
+      <TagInput
+        value={tags}
+        onChange={onTagsChange}
+        draft={tagDraft}
+        onDraftChange={onTagDraftChange}
+        onComposingChange={onTagComposingChange}
+      />
       <label className="block text-sm">
         Rating
         <select name="rate" defaultValue={bookmark?.rate ?? ''} className={inputClass}>

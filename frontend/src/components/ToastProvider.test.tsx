@@ -1,0 +1,65 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useToast } from './toast-context'
+import { ToastProvider } from './ToastProvider'
+
+function Trigger() {
+  const { showToast } = useToast()
+  return (
+    <div>
+      <button type="button" onClick={() => showToast('First saved.')}>
+        First
+      </button>
+      <button type="button" onClick={() => showToast('Second updated.')}>
+        Second
+      </button>
+    </div>
+  )
+}
+
+describe('ToastProvider', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('shows a toast, replaces it on consecutive calls, and auto-dismisses', () => {
+    vi.useFakeTimers()
+    render(
+      <ToastProvider>
+        <Trigger />
+      </ToastProvider>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'First' }))
+    expect(screen.getByRole('status')).toHaveTextContent('First saved.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Second' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Second updated.')
+
+    act(() => {
+      vi.advanceTimersByTime(4000)
+    })
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('dismisses manually and clears its timer on unmount', () => {
+    vi.useFakeTimers()
+    const { unmount } = render(
+      <ToastProvider>
+        <Trigger />
+      </ToastProvider>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'First' }))
+    expect(screen.getByRole('status')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'First' }))
+    unmount()
+    act(() => {
+      vi.advanceTimersByTime(4000)
+    })
+  })
+})

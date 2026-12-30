@@ -1,6 +1,7 @@
 import { useParams, useSearchParams } from 'react-router'
-import { useApiResource } from '../api/useApiResource'
 import { listPublicBookmarks } from '../api/publicBookmarks'
+import { PUBLIC_BOOKMARKS_CACHE_PREFIX } from '../api/resourceCache'
+import { useApiResource } from '../api/useApiResource'
 import { ErrorNotice } from '../components/ErrorNotice'
 import { PAGE_SIZE, parsePage } from '../components/bookmarkPagination'
 import { PaginatedBookmarkList } from '../components/PaginatedBookmarkList'
@@ -12,6 +13,7 @@ function PublicBookmarks({ username }: { username: string }) {
   const { data, error, loading, reload } = useApiResource(
     (signal) => listPublicBookmarks(username, { page, limit: PAGE_SIZE }, signal),
     [username, page],
+    { cacheKey: `${PUBLIC_BOOKMARKS_CACHE_PREFIX}${encodeURIComponent(username)}:page=${page}&limit=${PAGE_SIZE}` },
   )
   const pageTo = (n: number) => ({ search: n === 1 ? '' : `?page=${n}` })
 

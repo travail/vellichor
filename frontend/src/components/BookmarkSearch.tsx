@@ -1,11 +1,11 @@
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react'
 import type { BookmarkFilters } from '../api/bookmarks'
 import { ApiError } from '../api/client'
-import { listTags } from '../api/tags'
-import { useApiResource } from '../api/useApiResource'
 import { hasFilters, noFilters } from './bookmarkFilters'
-import { inputClass } from './BookmarkFields'
 import { ErrorNotice } from './ErrorNotice'
+import { TagFilterInput } from './TagFilterInput'
+import { inputClass } from './ui'
+import { useTagSuggestions } from './useTagSuggestions'
 
 // How long typing must pause before the search text is applied.
 const DEBOUNCE_MS = 400
@@ -21,7 +21,6 @@ export function BookmarkSearch({
   filters: BookmarkFilters
   onChange: (filters: BookmarkFilters, replace?: boolean) => void
 }) {
-  const { data, error, reload } = useApiResource(listTags, [])
   const input = useRef<HTMLInputElement>(null)
   // What is typed, which is applied only after a pause or Enter.
   const [draft, setDraft] = useState(filters.q)
@@ -30,6 +29,10 @@ export function BookmarkSearch({
   const [sentQ, setSentQ] = useState(filters.q)
   // Text still being composed with an input method is not a search term yet.
   const [composing, setComposing] = useState(false)
+
+  const [tagQuery, setTagQuery] = useState(filters.tag)
+  const [tagMenuOpen, setTagMenuOpen] = useState(false)
+  const { suggestions: tagSuggestions, error, reload } = useTagSuggestions(tagQuery, tagMenuOpen)
 
   // The URL can change from outside, for instance with the back button.
   if (appliedQ !== filters.q) {
@@ -61,10 +64,6 @@ export function BookmarkSearch({
     if (draft.trim() !== filters.q) apply({})
   }
 
-  const names = data?.items.map((tag) => tag.name) ?? []
-  // A tag from the URL stays selectable even if no bookmark has it.
-  if (filters.tag && !names.includes(filters.tag)) names.unshift(filters.tag)
-
   return (
     <div className="space-y-2">
       <form role="search" onSubmit={handleSubmit} className="flex flex-wrap items-end gap-3">
@@ -80,17 +79,14 @@ export function BookmarkSearch({
             className={inputClass}
           />
         </label>
-        <label className="block max-w-48 text-sm">
-          Tag
-          <select value={filters.tag} onChange={(event) => apply({ tag: event.target.value })} className={inputClass}>
-            <option value="">Any tag</option>
-            {names.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <TagFilterInput
+          value={filters.tag}
+          suggestions={tagSuggestions}
+          open={tagMenuOpen}
+          onChange={(tag) => apply({ tag })}
+          onQueryChange={setTagQuery}
+          onOpenChange={setTagMenuOpen}
+        />
         <label className="block text-sm">
           Minimum rating
           <select
@@ -112,6 +108,7 @@ export function BookmarkSearch({
             onClick={() => {
               setDraft('')
               setSentQ('')
+              setTagQuery('')
               onChange(noFilters)
               // This button disappears, so the focus needs another place.
               input.current?.focus()
@@ -124,7 +121,13 @@ export function BookmarkSearch({
       </form>
       {/* Say what failed: the list below may have loaded, or show its own error. */}
       {error && (
-        <ErrorNotice error={new ApiError(error.status, `Cannot load the tags. ${error.message}`)} onRetry={reload} />
+        <ErrorNotice
+          error={new ApiError(error.status, `Cannot load the tags. ${error.message}`)}
+          onRetry={() => {
+            setTagMenuOpen(true)
+            reload()
+          }}
+        />
       )}
     </div>
   )

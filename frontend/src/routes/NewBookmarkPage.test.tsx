@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
+import { getCachedResource, setCachedResource } from '../api/resourceCache'
 import { AuthContext, type AuthState } from '../auth/auth-context'
+import { ToastProvider } from '../components/ToastProvider'
 import { NewBookmarkPage } from './NewBookmarkPage'
 
 const signedInAuth: AuthState = {
@@ -22,7 +24,9 @@ function renderPage(response?: Response) {
   )
   render(
     <AuthContext.Provider value={{ auth: signedInAuth, signIn: vi.fn(), signOut: vi.fn(), retry: vi.fn() }}>
-      <RouterProvider router={router} />
+      <ToastProvider>
+        <RouterProvider router={router} />
+      </ToastProvider>
     </AuthContext.Provider>,
   )
   return { fetch, router }
@@ -37,23 +41,28 @@ function save() {
 }
 
 describe('NewBookmarkPage', () => {
-  it('sends the input and goes back to the list', async () => {
+  it('sends the input including comma-containing tags and goes back to the list', async () => {
     const { fetch } = renderPage(Response.json({}, { status: 201 }))
 
     fill('URL', ' https://example.com/a ')
-    fill(/^Tags/, 'go, web ,,')
+    const tagInput = screen.getByLabelText('Tags')
+    fireEvent.change(tagInput, { target: { value: 'go' } })
+    fireEvent.keyDown(tagInput, { key: 'Enter' })
+    fireEvent.change(tagInput, { target: { value: 'a,b' } })
+    fireEvent.keyDown(tagInput, { key: 'Enter' })
     fill('Rating', '4')
     fill(/^Memo/, 'Read later')
     fireEvent.click(screen.getByLabelText('Public'))
     save()
 
     expect(await screen.findByRole('heading', { name: 'list' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Bookmark saved.')
     const [path, init] = fetch.mock.calls[0]
     expect(path).toBe('/api/bookmarks')
     expect(init.method).toBe('POST')
     expect(JSON.parse(init.body)).toEqual({
       url: 'https://example.com/a',
-      tags: ['go', 'web'],
+      tags: ['go', 'a,b'],
       rate: 4,
       note: 'Read later',
       isPublic: true,
@@ -92,7 +101,8 @@ describe('NewBookmarkPage', () => {
     expect(screen.queryByRole('link', { name: url })).not.toBeInTheDocument()
   })
 
-  it('does not pull a user who has left the form back to the list', async () => {
+  it('does not pull a user who has left the form back to the list, but still invalidates caches', async () => {
+    setCachedResource('bookmarks:list:test', { items: [], total: 0 })
     const { fetch, router } = renderPage()
     let respond: (response: Response) => void = () => {}
     fetch.mockReturnValue(new Promise<Response>((resolve) => (respond = resolve)))
@@ -110,6 +120,7 @@ describe('NewBookmarkPage', () => {
     })
 
     expect(router.state.location.pathname).toBe('/other')
+    expect(getCachedResource('bookmarks:list:test')?.invalidated).toBe(true)
   })
 
   it.each([
