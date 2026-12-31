@@ -371,3 +371,108 @@ func TestRootHandlerWithSecurityHeaders(t *testing.T) {
 		t.Errorf("missing X-Frame-Options on /healthz")
 	}
 }
+
+func TestParseCommand(t *testing.T) {
+	tests := []struct {
+		name    string
+		args    []string
+		want    string
+		wantErr bool
+	}{
+		{"no args serves", nil, "serve", false},
+		{"empty args serves", []string{}, "serve", false},
+		{"migrate", []string{"migrate"}, "migrate", false},
+		{"healthcheck", []string{"healthcheck"}, "healthcheck", false},
+		{"unknown command", []string{"foo"}, "", true},
+		{"extra arg on migrate", []string{"migrate", "extra"}, "", true},
+		{"extra arg on healthcheck", []string{"healthcheck", "extra"}, "", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseCommand(tt.args)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parseCommand(%v) err = %v, wantErr %v", tt.args, err, tt.wantErr)
+			}
+			if got != tt.want {
+				t.Fatalf("parseCommand(%v) = %q, want %q", tt.args, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestHealthcheckURL(t *testing.T) {
+	tests := []struct {
+		name    string
+		addr    string
+		want    string
+		wantErr bool
+	}{
+		{"empty defaults to 8080", "", "http://127.0.0.1:8080/healthz", false},
+		{"colon port", ":8080", "http://127.0.0.1:8080/healthz", false},
+		{"all interfaces", "0.0.0.0:9090", "http://127.0.0.1:9090/healthz", false},
+		{"loopback with custom port", "127.0.0.1:18080", "http://127.0.0.1:18080/healthz", false},
+		{"ipv6 wildcard", "[::]:8080", "http://127.0.0.1:8080/healthz", false},
+		{"invalid addr", "not-a-host-port", "", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := healthcheckURL(tt.addr)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("healthcheckURL(%q) err = %v, wantErr %v", tt.addr, err, tt.wantErr)
+			}
+			if got != tt.want {
+				t.Fatalf("healthcheckURL(%q) = %q, want %q", tt.addr, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRunHealthcheck(t *testing.T) {
+	t.Run("returns nil on 200", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/healthz" {
+				t.Errorf("path = %q, want /healthz", r.URL.Path)
+			}
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer srv.Close()
+
+		addr := strings.TrimPrefix(srv.URL, "http://")
+		getenv := func(k string) string {
+			if k == "SERVER_ADDR" {
+				return addr
+			}
+			return ""
+		}
+		if err := runHealthcheck(context.Background(), getenv); err != nil {
+			t.Fatalf("runHealthcheck() error = %v, want nil", err)
+		}
+	})
+
+	t.Run("returns error on non-200", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}))
+		defer srv.Close()
+
+		addr := strings.TrimPrefix(srv.URL, "http://")
+		getenv := func(k string) string {
+			if k == "SERVER_ADDR" {
+				return addr
+			}
+			return ""
+		}
+		if err := runHealthcheck(context.Background(), getenv); err == nil {
+			t.Fatal("runHealthcheck() error = nil, want error")
+		}
+	})
+}
+
+func TestRunMigrate_MissingDatabaseURL(t *testing.T) {
+	err := runMigrate(context.Background(), func(string) string { return "" })
+	if err == nil || !strings.Contains(err.Error(), "DATABASE_URL is required") {
+		t.Fatalf("runMigrate() error = %v, want DATABASE_URL is required", err)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -23,6 +24,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 
 	"github.com/travail/vellichor/backend/internal/api"
 	"github.com/travail/vellichor/backend/internal/auth"
@@ -36,6 +39,7 @@ import (
 	"github.com/travail/vellichor/backend/internal/ratelimit"
 	"github.com/travail/vellichor/backend/internal/repository"
 	"github.com/travail/vellichor/backend/internal/service"
+	"github.com/travail/vellichor/backend/migrations"
 )
 
 // shutdownTimeout is how long in-flight requests get to finish once a
@@ -72,6 +76,9 @@ const verificationTokenCleanupInterval = time.Hour
 // readinessTimeout bounds each /readyz database ping.
 const readinessTimeout = 2 * time.Second
 
+// healthcheckTimeout bounds the /healthz probe performed by the healthcheck subcommand.
+const healthcheckTimeout = 2 * time.Second
+
 // authRecordCleanupInterval is how often expired refresh tokens, oauth states,
 // and idle rate limiter buckets are purged.
 const authRecordCleanupInterval = 15 * time.Minute
@@ -82,10 +89,110 @@ func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
 
-	if err := run(logger); err != nil {
-		slog.Error("server exited with error", "error", err)
+	cmd, err := parseCommand(os.Args[1:])
+	if err != nil {
+		slog.Error("invalid command", "error", err)
 		os.Exit(1)
 	}
+
+	switch cmd {
+	case "serve":
+		err = run(logger)
+	case "migrate":
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		err = runMigrate(ctx, os.Getenv)
+		stop()
+	case "healthcheck":
+		ctx, cancel := context.WithTimeout(context.Background(), healthcheckTimeout)
+		err = runHealthcheck(ctx, os.Getenv)
+		cancel()
+	}
+
+	if err != nil {
+		slog.Error("server exited with error", "command", cmd, "error", err)
+		os.Exit(1)
+	}
+}
+
+// parseCommand maps CLI arguments to one of the supported subcommands:
+// "serve" (no arguments), "migrate", or "healthcheck". Unknown commands or
+// unexpected extra arguments fail fast.
+func parseCommand(args []string) (string, error) {
+	if len(args) == 0 {
+		return "serve", nil
+	}
+	if len(args) > 1 {
+		return "", fmt.Errorf("unexpected extra arguments: %v", args[1:])
+	}
+	switch args[0] {
+	case "migrate", "healthcheck":
+		return args[0], nil
+	default:
+		return "", fmt.Errorf("unknown command %q (expected migrate or healthcheck)", args[0])
+	}
+}
+
+// runMigrate applies embedded goose migrations using only DATABASE_URL so that
+// migrate containers do not need server secrets such as JWT_SECRET.
+func runMigrate(ctx context.Context, getenv func(string) string) error {
+	dsn := getenv(config.EnvDatabaseURL)
+	if dsn == "" {
+		return fmt.Errorf("%s is required", config.EnvDatabaseURL)
+	}
+
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return fmt.Errorf("connect to database: %w", err)
+	}
+	defer pool.Close()
+
+	db := stdlib.OpenDBFromPool(pool)
+	defer func() { _ = db.Close() }()
+
+	goose.SetBaseFS(migrations.FS)
+	if err := goose.SetDialect("postgres"); err != nil {
+		return fmt.Errorf("set goose dialect: %w", err)
+	}
+	if err := goose.UpContext(ctx, db, "."); err != nil {
+		return fmt.Errorf("run migrations: %w", err)
+	}
+	return nil
+}
+
+// healthcheckURL converts a SERVER_ADDR listen address into a loopback /healthz
+// URL for the healthcheck subcommand.
+func healthcheckURL(addr string) (string, error) {
+	if addr == "" {
+		addr = config.DefaultServerAddr
+	}
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", fmt.Errorf("parse %s %q: %w", config.EnvServerAddr, addr, err)
+	}
+	return "http://" + net.JoinHostPort("127.0.0.1", port) + "/healthz", nil
+}
+
+func runHealthcheck(ctx context.Context, getenv func(string) string) error {
+	targetURL, err := healthcheckURL(getenv(config.EnvServerAddr))
+	if err != nil {
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return fmt.Errorf("build healthcheck request: %w", err)
+	}
+	client := &http.Client{Timeout: healthcheckTimeout}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("healthcheck request failed: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("healthcheck returned status %d", resp.StatusCode)
+	}
+	return nil
 }
 
 func run(logger *slog.Logger) error {
