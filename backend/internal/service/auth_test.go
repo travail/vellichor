@@ -152,6 +152,7 @@ func TestCompleteSignUpRollsBackWhenTokenAlreadyConsumed(t *testing.T) {
 			return db.VerificationToken{
 				ID:        uuid.New(),
 				TokenHash: hash,
+				Purpose:   tokenPurposeSignup,
 				ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
 			}, nil
 		},

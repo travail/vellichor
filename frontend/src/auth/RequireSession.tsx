@@ -9,7 +9,7 @@ export function RequireSession() {
 
   switch (auth.status) {
     case 'anonymous': {
-      const state: SignInState = { from: pathname + search + hash }
+      const state: SignInState | undefined = auth.skipReturnPath ? undefined : { from: pathname + search + hash }
       return <Navigate to="/signin" replace state={state} />
     }
     case 'loading':

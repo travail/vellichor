@@ -186,6 +186,8 @@ func seedVerificationToken(t *testing.T, h *testHandler, email string, expiresAt
 	_, err = h.queries.CreateVerificationToken(ctx, db.CreateVerificationTokenParams{
 		ID:        uuid.New(),
 		TokenHash: crypto.HashToken(token),
+		Purpose:   "signup",
+		UserID:    pgtype.UUID{},
 		ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
 	})
 	if err != nil {

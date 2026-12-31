@@ -40,7 +40,9 @@ function renderPage(...responses: (Response | Error)[]) {
     { initialEntries: [{ pathname: '/bookmarks/b1', state: { listSearch: '?page=2' } }] },
   )
   render(
-    <AuthContext.Provider value={{ auth, signIn: vi.fn(), signOut: vi.fn(), retry: vi.fn() }}>
+    <AuthContext.Provider
+      value={{ auth, signIn: vi.fn(), updateUser: vi.fn(), clearSession: vi.fn(), signOut: vi.fn(), retry: vi.fn() }}
+    >
       <ToastProvider>
         <RouterProvider router={router} />
       </ToastProvider>

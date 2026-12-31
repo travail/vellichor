@@ -13,25 +13,35 @@ import (
 )
 
 const createVerificationToken = `-- name: CreateVerificationToken :one
-INSERT INTO verification_tokens (id, token_hash, expires_at)
-VALUES ($1, $2, $3)
-RETURNING id, token_hash, expires_at, created_at
+INSERT INTO verification_tokens (id, token_hash, purpose, user_id, expires_at)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, token_hash, expires_at, created_at, purpose, user_id
 `
 
 type CreateVerificationTokenParams struct {
 	ID        uuid.UUID          `json:"id"`
 	TokenHash string             `json:"token_hash"`
+	Purpose   string             `json:"purpose"`
+	UserID    pgtype.UUID        `json:"user_id"`
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
 }
 
 func (q *Queries) CreateVerificationToken(ctx context.Context, arg CreateVerificationTokenParams) (VerificationToken, error) {
-	row := q.db.QueryRow(ctx, createVerificationToken, arg.ID, arg.TokenHash, arg.ExpiresAt)
+	row := q.db.QueryRow(ctx, createVerificationToken,
+		arg.ID,
+		arg.TokenHash,
+		arg.Purpose,
+		arg.UserID,
+		arg.ExpiresAt,
+	)
 	var i VerificationToken
 	err := row.Scan(
 		&i.ID,
 		&i.TokenHash,
 		&i.ExpiresAt,
 		&i.CreatedAt,
+		&i.Purpose,
+		&i.UserID,
 	)
 	return i, err
 }
@@ -42,6 +52,29 @@ DELETE FROM verification_tokens WHERE expires_at < NOW()
 
 func (q *Queries) DeleteExpiredVerificationTokens(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, deleteExpiredVerificationTokens)
+	return err
+}
+
+const deleteUserVerificationTokens = `-- name: DeleteUserVerificationTokens :exec
+DELETE FROM verification_tokens WHERE user_id = $1
+`
+
+func (q *Queries) DeleteUserVerificationTokens(ctx context.Context, userID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteUserVerificationTokens, userID)
+	return err
+}
+
+const deleteUserVerificationTokensByPurpose = `-- name: DeleteUserVerificationTokensByPurpose :exec
+DELETE FROM verification_tokens WHERE user_id = $1 AND purpose = $2
+`
+
+type DeleteUserVerificationTokensByPurposeParams struct {
+	UserID  pgtype.UUID `json:"user_id"`
+	Purpose string      `json:"purpose"`
+}
+
+func (q *Queries) DeleteUserVerificationTokensByPurpose(ctx context.Context, arg DeleteUserVerificationTokensByPurposeParams) error {
+	_, err := q.db.Exec(ctx, deleteUserVerificationTokensByPurpose, arg.UserID, arg.Purpose)
 	return err
 }
 
@@ -58,7 +91,7 @@ func (q *Queries) DeleteVerificationToken(ctx context.Context, id uuid.UUID) (in
 }
 
 const getVerificationTokenByHash = `-- name: GetVerificationTokenByHash :one
-SELECT id, token_hash, expires_at, created_at FROM verification_tokens WHERE token_hash = $1
+SELECT id, token_hash, expires_at, created_at, purpose, user_id FROM verification_tokens WHERE token_hash = $1
 `
 
 func (q *Queries) GetVerificationTokenByHash(ctx context.Context, tokenHash string) (VerificationToken, error) {
@@ -69,6 +102,8 @@ func (q *Queries) GetVerificationTokenByHash(ctx context.Context, tokenHash stri
 		&i.TokenHash,
 		&i.ExpiresAt,
 		&i.CreatedAt,
+		&i.Purpose,
+		&i.UserID,
 	)
 	return i, err
 }

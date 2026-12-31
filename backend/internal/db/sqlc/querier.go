@@ -35,6 +35,9 @@ type Querier interface {
 	DeleteExpiredOAuthStates(ctx context.Context) error
 	DeleteExpiredOrRevokedRefreshTokens(ctx context.Context) error
 	DeleteExpiredVerificationTokens(ctx context.Context) error
+	DeleteUser(ctx context.Context, id uuid.UUID) (int64, error)
+	DeleteUserVerificationTokens(ctx context.Context, userID pgtype.UUID) error
+	DeleteUserVerificationTokensByPurpose(ctx context.Context, arg DeleteUserVerificationTokensByPurposeParams) error
 	DeleteVerificationToken(ctx context.Context, id uuid.UUID) (int64, error)
 	GetBookmarkWithPageByIDAndUserID(ctx context.Context, arg GetBookmarkWithPageByIDAndUserIDParams) (GetBookmarkWithPageByIDAndUserIDRow, error)
 	// Same columns as GetBookmarkWithPageByIDAndUserID. FOR UPDATE OF b locks the
@@ -68,6 +71,7 @@ type Querier interface {
 	ListPublicBookmarksWithPageByUserID(ctx context.Context, arg ListPublicBookmarksWithPageByUserIDParams) ([]ListPublicBookmarksWithPageByUserIDRow, error)
 	ListTagsByUserID(ctx context.Context, arg ListTagsByUserIDParams) ([]Tag, error)
 	RevokeRefreshTokenFamily(ctx context.Context, familyID uuid.UUID) error
+	RevokeUserRefreshTokens(ctx context.Context, userID uuid.UUID) error
 	// Updates the owner-scoped mutable fields of a bookmark. Tags live in bookmark_tags.
 	UpdateBookmarkRateNoteAndVisibility(ctx context.Context, arg UpdateBookmarkRateNoteAndVisibilityParams) (pgtype.Timestamptz, error)
 	// Fills only the metadata columns that are still NULL, so a page shared by
@@ -75,6 +79,9 @@ type Querier interface {
 	// string, for a value that was not found: COALESCE would store '' and the
 	// column would no longer count as empty.
 	UpdatePageMetaIfEmpty(ctx context.Context, arg UpdatePageMetaIfEmptyParams) (Page, error)
+	UpdateUserEmail(ctx context.Context, arg UpdateUserEmailParams) (User, error)
+	UpdateUserName(ctx context.Context, arg UpdateUserNameParams) (User, error)
+	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (User, error)
 }
 
 var _ Querier = (*Queries)(nil)

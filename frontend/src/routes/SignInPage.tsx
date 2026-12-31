@@ -89,6 +89,12 @@ export function SignInPage() {
       </div>
 
       <p className="mt-4 text-sm text-gray-600">
+        <Link to="/password-reset" className="underline">
+          Forgot password?
+        </Link>
+      </p>
+
+      <p className="mt-2 text-sm text-gray-600">
         No account?{' '}
         <Link to="/signup" className="underline">
           Sign up
