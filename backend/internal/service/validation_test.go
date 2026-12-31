@@ -1,6 +1,7 @@
 package service
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -207,6 +208,48 @@ func TestNormalizeNote(t *testing.T) {
 			}
 			if got.Valid != tt.valid || got.String != tt.want {
 				t.Errorf("got = %+v, want valid = %v and %q", got, tt.valid, tt.want)
+			}
+		})
+	}
+}
+
+func TestNormalizeBookmarkURL(t *testing.T) {
+	tests := []struct {
+		name    string
+		raw     string
+		want    string
+		wantErr bool
+	}{
+		{name: "plain https", raw: "https://example.com/path?a=1", want: "https://example.com/path?a=1"},
+		{name: "uppercase scheme and host", raw: "HTTPS://EXAMPLE.COM/Path?A=1", want: "https://example.com/Path?A=1"},
+		{name: "http default port", raw: "http://example.com:80/path", want: "http://example.com/path"},
+		{name: "https default port", raw: "https://example.com:443/path", want: "https://example.com/path"},
+		{name: "non-default port kept", raw: "https://example.com:8443/path", want: "https://example.com:8443/path"},
+		{name: "http with 443 kept", raw: "http://example.com:443/path", want: "http://example.com:443/path"},
+		{name: "empty port dropped", raw: "https://example.com:/path", want: "https://example.com/path"},
+		{name: "ipv6 http default port", raw: "http://[::1]:80/path", want: "http://[::1]/path"},
+		{name: "ipv6 https default port", raw: "https://[::1]:443/path", want: "https://[::1]/path"},
+		{name: "ipv6 non-default port kept", raw: "https://[::1]:8443/path", want: "https://[::1]:8443/path"},
+		{name: "fragment stripped", raw: "https://example.com/path?a=1#section", want: "https://example.com/path?a=1"},
+		{name: "encoded fragment stripped", raw: "https://example.com/path#frag%20ment", want: "https://example.com/path"},
+		{name: "userinfo rejected", raw: "https://user:pass@example.com/", wantErr: true},
+		{name: "username only rejected", raw: "https://user@example.com/", wantErr: true},
+		{name: "empty userinfo rejected", raw: "https://@example.com/", wantErr: true},
+		{name: "javascript scheme rejected", raw: "javascript:alert(1)", wantErr: true},
+		{name: "missing host rejected", raw: "https:///path", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := url.Parse(tt.raw)
+			if err != nil {
+				t.Fatalf("url.Parse(%q): %v", tt.raw, err)
+			}
+			got, err := normalizeBookmarkURL(*parsed)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("normalizeBookmarkURL(%q) err = %v, wantErr = %v", tt.raw, err, tt.wantErr)
+			}
+			if !tt.wantErr && got.String() != tt.want {
+				t.Errorf("normalizeBookmarkURL(%q) = %q, want %q", tt.raw, got.String(), tt.want)
 			}
 		})
 	}

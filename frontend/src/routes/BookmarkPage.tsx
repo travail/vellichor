@@ -19,6 +19,7 @@ import { ErrorNotice } from '../components/ErrorNotice'
 import { PublicHint } from '../components/PublicHint'
 import { useToast } from '../components/toast-context'
 import { dangerButtonClass, inputClass, primaryButtonClass, secondaryButtonClass } from '../components/ui'
+import { isWebURL } from '../components/url'
 import { useMetaPolling } from '../components/useMetaPolling'
 
 // The list passes its query string in the location state, so that leaving this
@@ -272,14 +273,18 @@ export function BookmarkPage() {
               <BookmarkFavicon url={data.page.faviconUrl} />
               <span>{display.displayTitle}</span>
             </h2>
-            <a
-              href={data.page.url}
-              target="_blank"
-              rel="noreferrer"
-              className="block text-sm break-all text-gray-500 hover:underline"
-            >
-              {data.page.url}
-            </a>
+            {isWebURL(data.page.url) ? (
+              <a
+                href={data.page.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block text-sm break-all text-gray-500 hover:underline"
+              >
+                {data.page.url}
+              </a>
+            ) : (
+              <p className="block text-sm break-all text-gray-500">{data.page.url}</p>
+            )}
             {display.displayDescription && (
               <p className="text-sm break-words text-gray-600">{display.displayDescription}</p>
             )}

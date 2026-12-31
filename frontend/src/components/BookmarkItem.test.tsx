@@ -18,7 +18,10 @@ describe('BookmarkItem', () => {
   it('shows every field', () => {
     render(<BookmarkItem bookmark={bookmark} />)
 
-    expect(screen.getByRole('link', { name: 'An example' })).toHaveAttribute('href', 'https://example.com/a')
+    const link = screen.getByRole('link', { name: 'An example' })
+    expect(link).toHaveAttribute('href', 'https://example.com/a')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
     expect(screen.getByText('https://example.com/a')).toBeInTheDocument()
     expect(screen.getByRole('list', { name: 'Tags' })).toHaveTextContent('go')
     expect(screen.getByRole('img', { name: 'Rated 4 out of 5' })).toHaveTextContent('★★★★☆')
@@ -83,5 +86,19 @@ describe('BookmarkItem', () => {
       />,
     )
     expect(screen.queryByText('Fetching metadata…')).not.toBeInTheDocument()
+  })
+
+  it('does not render non-http(s) URLs as links', () => {
+    render(
+      <BookmarkItem
+        bookmark={{
+          ...bookmark,
+          page: { ...bookmark.page, url: 'javascript:alert(1)', title: 'Suspicious' },
+        }}
+      />,
+    )
+
+    expect(screen.queryByRole('link', { name: 'Suspicious' })).not.toBeInTheDocument()
+    expect(screen.getByText('Suspicious')).toBeInTheDocument()
   })
 })

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -341,37 +342,44 @@ func (s *AuthService) Logout(ctx context.Context, rawToken string) error {
 }
 
 // AuthGoogle generates a signed state, stores its nonce hash, and returns the
-// Google authorization URL.
-func (s *AuthService) AuthGoogle(ctx context.Context) (url.URL, error) {
+// Google authorization URL along with the raw nonce to bind to the initiating
+// browser via an HttpOnly cookie.
+func (s *AuthService) AuthGoogle(ctx context.Context) (url.URL, string, error) {
 	if s.google == nil {
-		return url.URL{}, ErrGoogleNotEnabled
+		return url.URL{}, "", ErrGoogleNotEnabled
 	}
 	state, nonce, err := s.google.states.Issue()
 	if err != nil {
-		return url.URL{}, err
+		return url.URL{}, "", err
 	}
 	if err := s.repo.CreateOAuthState(ctx, db.CreateOAuthStateParams{
 		NonceHash: crypto.HashToken(nonce),
 		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(googleauth.StateTTL), Valid: true},
 	}); err != nil {
-		return url.URL{}, err
+		return url.URL{}, "", err
 	}
 	u, err := url.Parse(s.google.provider.AuthCodeURL(state))
 	if err != nil {
-		return url.URL{}, err
+		return url.URL{}, "", err
 	}
-	return *u, nil
+	return *u, nonce, nil
 }
 
-// AuthGoogleCallback verifies and consumes state, exchanges the authorization
-// code, resolves or creates the user, and issues session tokens.
-func (s *AuthService) AuthGoogleCallback(ctx context.Context, state, code string) (SessionResult, error) {
+// AuthGoogleCallback verifies state against cookieNonce (in constant time),
+// consumes state, exchanges the authorization code, resolves or creates the
+// user, and issues session tokens.
+func (s *AuthService) AuthGoogleCallback(ctx context.Context, state, code, cookieNonce string) (SessionResult, error) {
 	if s.google == nil {
 		return SessionResult{}, ErrGoogleNotEnabled
 	}
 
 	nonce, err := s.google.states.Verify(state)
 	if err != nil {
+		return SessionResult{}, ErrInvalidOAuthState
+	}
+	// Check browser binding before ConsumeOAuthState so a cross-browser
+	// attacker cannot burn the victim's stored state row.
+	if cookieNonce == "" || subtle.ConstantTimeCompare([]byte(cookieNonce), []byte(nonce)) != 1 {
 		return SessionResult{}, ErrInvalidOAuthState
 	}
 	if _, err := s.repo.ConsumeOAuthState(ctx, crypto.HashToken(nonce)); err != nil {
