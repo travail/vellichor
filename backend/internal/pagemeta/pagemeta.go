@@ -44,6 +44,11 @@ const (
 // contains the fetched URL: callers log the errors, and URLs may carry
 // secrets in their query strings.
 var (
+	// ErrPermanent marks a failure that will not succeed on retry (such as
+	// 4xx other than 408/429, non-HTML responses, or unsupported URLs and
+	// content encodings).
+	ErrPermanent = errors.New("permanent fetch failure")
+
 	errBusy            = errors.New("too many concurrent fetches")
 	errUnsupportedURL  = errors.New("url must be an absolute http or https URL without credentials")
 	errContentType     = errors.New("response is not HTML")
@@ -111,7 +116,7 @@ func newHTTPFetcher(check func(netip.AddrPort) error) *HTTPFetcher {
 // the dialer; this handles what the dialer cannot see.
 func checkRedirect(req *http.Request, via []*http.Request) error {
 	if !fetchable(req.URL) {
-		return errUnsupportedURL
+		return fmt.Errorf("%w: %w", ErrPermanent, errUnsupportedURL)
 	}
 	// The client sets Referer to the previous URL, query string included,
 	// before calling this function. It would hand that URL to the next host.
@@ -145,12 +150,12 @@ func (f *HTTPFetcher) Fetch(ctx context.Context, pageURL *url.URL) (Meta, error)
 	u.Fragment = ""
 	u.RawFragment = ""
 	if !fetchable(&u) {
-		return Meta{}, errUnsupportedURL
+		return Meta{}, fmt.Errorf("%w: %w", ErrPermanent, errUnsupportedURL)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return Meta{}, errUnsupportedURL
+		return Meta{}, fmt.Errorf("%w: %w", ErrPermanent, errUnsupportedURL)
 	}
 	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Accept", "text/html, application/xhtml+xml")
@@ -164,16 +169,21 @@ func (f *HTTPFetcher) Fetch(ctx context.Context, pageURL *url.URL) (Meta, error)
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		if resp.StatusCode >= 400 && resp.StatusCode <= 499 &&
+			resp.StatusCode != http.StatusRequestTimeout &&
+			resp.StatusCode != http.StatusTooManyRequests {
+			return Meta{}, fmt.Errorf("%w: unexpected status %d", ErrPermanent, resp.StatusCode)
+		}
 		return Meta{}, fmt.Errorf("unexpected status %d", resp.StatusCode)
 	}
 	if enc := resp.Header.Get("Content-Encoding"); enc != "" && enc != "identity" {
 		// Compression was not requested; reading such a body as HTML would store
 		// garbage.
-		return Meta{}, errContentEncoding
+		return Meta{}, fmt.Errorf("%w: %w", ErrPermanent, errContentEncoding)
 	}
 	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if err != nil || (mediaType != "text/html" && mediaType != "application/xhtml+xml") {
-		return Meta{}, errContentType
+		return Meta{}, fmt.Errorf("%w: %w", ErrPermanent, errContentType)
 	}
 
 	meta, err := parse(io.LimitReader(resp.Body, maxBodyBytes), resp.Header.Get("Content-Type"), resp.Request.URL)

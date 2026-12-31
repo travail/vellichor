@@ -179,29 +179,43 @@ const updatePageMetaFailed = `-- name: UpdatePageMetaFailed :one
 UPDATE pages
 SET meta_attempts      = meta_attempts + 1,
     meta_status        = CASE
-        WHEN meta_attempts + 1 >= $1::smallint THEN 'failed'
+        WHEN $1::boolean OR meta_attempts + 1 >= $2::smallint THEN 'failed'
         ELSE 'pending'
     END,
     meta_next_retry_at = CASE
-        WHEN meta_attempts + 1 >= $1::smallint THEN NULL
-        ELSE $2::timestamptz
+        WHEN $1::boolean OR meta_attempts + 1 >= $2::smallint THEN NULL
+        ELSE NOW() + make_interval(
+            secs => COALESCE(
+                ($3::double precision[])[meta_attempts + 1],
+                ($3::double precision[])[array_length($3::double precision[], 1)],
+                600.0
+            )
+        )
     END,
     meta_fetched_at    = NOW(),
     updated_at         = NOW()
-WHERE id = $3
+WHERE id = $4
 RETURNING id, url, title, description, favicon_url, created_at, updated_at, meta_status, meta_attempts, meta_next_retry_at, meta_fetched_at
 `
 
 type UpdatePageMetaFailedParams struct {
-	MaxAttempts int16              `json:"max_attempts"`
-	NextRetryAt pgtype.Timestamptz `json:"next_retry_at"`
-	ID          uuid.UUID          `json:"id"`
+	Permanent      bool      `json:"permanent"`
+	MaxAttempts    int16     `json:"max_attempts"`
+	BackoffSeconds []float64 `json:"backoff_seconds"`
+	ID             uuid.UUID `json:"id"`
 }
 
-// Records a failed fetch attempt. Transitions to 'failed' once attempts reach
-// @max_attempts, otherwise keeps 'pending' with the next retry timestamp.
+// Records a failed fetch attempt. Transitions to 'failed' immediately when
+// @permanent is true or once attempts reach @max_attempts; otherwise keeps
+// 'pending' and schedules the next retry using @backoff_seconds (1-indexed
+// by the new attempt count, falling back to the last element, or 600s if empty).
 func (q *Queries) UpdatePageMetaFailed(ctx context.Context, arg UpdatePageMetaFailedParams) (Page, error) {
-	row := q.db.QueryRow(ctx, updatePageMetaFailed, arg.MaxAttempts, arg.NextRetryAt, arg.ID)
+	row := q.db.QueryRow(ctx, updatePageMetaFailed,
+		arg.Permanent,
+		arg.MaxAttempts,
+		arg.BackoffSeconds,
+		arg.ID,
+	)
 	var i Page
 	err := row.Scan(
 		&i.ID,

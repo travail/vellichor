@@ -74,39 +74,60 @@ func TestFetchSuccess(t *testing.T) {
 
 func TestFetchRejectsUnsuccessfulResponses(t *testing.T) {
 	tests := []struct {
-		name    string
-		handler http.HandlerFunc
+		name          string
+		handler       http.HandlerFunc
+		wantPermanent bool
 	}{
+		{"400", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+		}, true},
+		{"403", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+		}, true},
 		{"404", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/html")
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = fmt.Fprint(w, fullPage)
-		}},
+		}, true},
+		{"410", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusGone)
+		}, true},
+		{"408", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusRequestTimeout)
+		}, false},
+		{"429", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusTooManyRequests)
+		}, false},
 		{"500", func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusInternalServerError)
-		}},
+		}, false},
 		{"not HTML", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = fmt.Fprint(w, fullPage)
-		}},
+		}, true},
 		{"no content type", func(w http.ResponseWriter, r *http.Request) {
 			w.Header()["Content-Type"] = nil
 			_, _ = fmt.Fprint(w, fullPage)
-		}},
+		}, true},
 		{"content encoding", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/html")
 			w.Header().Set("Content-Encoding", "gzip")
 			_, _ = fmt.Fprint(w, "\x1f\x8b not really gzip")
-		}},
+		}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := httptest.NewServer(tt.handler)
 			t.Cleanup(srv.Close)
-			if got, err := fetch(t, newTestFetcher(), srv.URL+"/?token="+secret); err == nil {
-				t.Errorf("Fetch = %+v, want an error", got)
-			} else if strings.Contains(err.Error(), secret) {
+			got, err := fetch(t, newTestFetcher(), srv.URL+"/?token="+secret)
+			if err == nil {
+				t.Fatalf("Fetch = %+v, want an error", got)
+			}
+			if strings.Contains(err.Error(), secret) {
 				t.Errorf("error leaks the URL: %v", err)
+			}
+			if gotPerm := errors.Is(err, ErrPermanent); gotPerm != tt.wantPermanent {
+				t.Errorf("errors.Is(err, ErrPermanent) = %v, want %v (err=%v)", gotPerm, tt.wantPermanent, err)
 			}
 		})
 	}
@@ -273,6 +294,8 @@ func TestFetchRejectsUnsupportedRedirects(t *testing.T) {
 			t.Cleanup(srv.Close)
 			if got, err := fetch(t, newTestFetcher(), srv.URL); err == nil {
 				t.Errorf("Fetch = %+v, want an error", got)
+			} else if !errors.Is(err, ErrPermanent) || !errors.Is(err, errUnsupportedURL) {
+				t.Errorf("Fetch err = %v, want ErrPermanent wrapping errUnsupportedURL", err)
 			}
 			if n := hits.Load(); n != 0 {
 				t.Errorf("the redirect target received %d requests", n)
@@ -283,8 +306,8 @@ func TestFetchRejectsUnsupportedRedirects(t *testing.T) {
 
 func TestFetchRejectsUnsupportedURLs(t *testing.T) {
 	for _, raw := range []string{"ftp://example.com/", "file:///etc/passwd", "http:///nohost", "/relative"} {
-		if got, err := fetch(t, newTestFetcher(), raw); !errors.Is(err, errUnsupportedURL) {
-			t.Errorf("Fetch(%q) = %+v, %v; want errUnsupportedURL", raw, got, err)
+		if got, err := fetch(t, newTestFetcher(), raw); !errors.Is(err, errUnsupportedURL) || !errors.Is(err, ErrPermanent) {
+			t.Errorf("Fetch(%q) = %+v, %v; want ErrPermanent wrapping errUnsupportedURL", raw, got, err)
 		}
 	}
 }

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +19,7 @@ type fakeWorkerQueries struct {
 	mu           sync.Mutex
 	claimed      []db.Page
 	claimErr     error
+	claimCalls   int
 	succeeded    []db.UpdatePageMetaSucceededParams
 	failed       []db.UpdatePageMetaFailedParams
 	lastClaimArg db.ClaimPendingPagesParams
@@ -25,12 +28,20 @@ type fakeWorkerQueries struct {
 func (f *fakeWorkerQueries) ClaimPendingPages(_ context.Context, arg db.ClaimPendingPagesParams) ([]db.Page, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.claimCalls++
 	f.lastClaimArg = arg
 	if f.claimErr != nil {
 		return nil, f.claimErr
 	}
-	out := f.claimed
-	f.claimed = nil
+	limit := int(arg.RowLimit)
+	if limit <= 0 || len(f.claimed) == 0 {
+		return nil, nil
+	}
+	if limit > len(f.claimed) {
+		limit = len(f.claimed)
+	}
+	out := slices.Clone(f.claimed[:limit])
+	f.claimed = f.claimed[limit:]
 	return out, nil
 }
 
@@ -86,26 +97,24 @@ func TestWorkerProcessOnceSuccess(t *testing.T) {
 	}
 }
 
-func TestWorkerProcessOnceBackoffAndFinalFailure(t *testing.T) {
-	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
-
+func TestWorkerProcessOnceFailureClassification(t *testing.T) {
 	tests := []struct {
-		name         string
-		attempts     int16
-		wantHasRetry bool
-		wantDelay    time.Duration
+		name          string
+		rawURL        string
+		fetchErr      error
+		wantPermanent bool
 	}{
-		{"first failure backs off 1m", 0, true, time.Minute},
-		{"second failure backs off 10m", 1, true, 10 * time.Minute},
-		{"third failure marks failed without retry", 2, false, 0},
+		{"transient error", "https://example.com/fail", errors.New("unreachable"), false},
+		{"permanent error", "https://example.com/404", ErrPermanent, true},
+		{"invalid URL is permanent", "://bad-url", nil, true},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			q := &fakeWorkerQueries{
-				claimed: []db.Page{{ID: uuid.New(), Url: "https://example.com/fail", MetaStatus: "pending", MetaAttempts: tc.attempts}},
+				claimed: []db.Page{{ID: uuid.New(), Url: tc.rawURL, MetaStatus: "pending"}},
 			}
-			w := NewWorker(q, workerStubFetcher{err: errors.New("unreachable")}, WithNow(func() time.Time { return now }))
+			w := NewWorker(q, workerStubFetcher{err: tc.fetchErr})
 
 			w.ProcessOnce(context.Background())
 
@@ -113,14 +122,14 @@ func TestWorkerProcessOnceBackoffAndFinalFailure(t *testing.T) {
 				t.Fatalf("failed calls = %d, want 1", len(q.failed))
 			}
 			got := q.failed[0]
+			if got.Permanent != tc.wantPermanent {
+				t.Errorf("Permanent = %v, want %v", got.Permanent, tc.wantPermanent)
+			}
 			if got.MaxAttempts != DefaultMaxAttempts {
 				t.Errorf("MaxAttempts = %d, want %d", got.MaxAttempts, DefaultMaxAttempts)
 			}
-			if got.NextRetryAt.Valid != tc.wantHasRetry {
-				t.Fatalf("NextRetryAt.Valid = %v, want %v", got.NextRetryAt.Valid, tc.wantHasRetry)
-			}
-			if tc.wantHasRetry && !got.NextRetryAt.Time.Equal(now.Add(tc.wantDelay)) {
-				t.Errorf("NextRetryAt = %v, want %v", got.NextRetryAt.Time, now.Add(tc.wantDelay))
+			if !slices.Equal(got.BackoffSeconds, defaultRetryBackoffSeconds) {
+				t.Errorf("BackoffSeconds = %v, want %v", got.BackoffSeconds, defaultRetryBackoffSeconds)
 			}
 		})
 	}
@@ -139,5 +148,146 @@ func TestWorkerProcessOnceCanceledSkipsAttempt(t *testing.T) {
 	}
 	if len(q.succeeded) != 0 {
 		t.Errorf("expected no succeeded update on context.Canceled, got %d", len(q.succeeded))
+	}
+}
+
+type funcFetcher func(context.Context, *url.URL) (Meta, error)
+
+func (f funcFetcher) Fetch(ctx context.Context, u *url.URL) (Meta, error) {
+	return f(ctx, u)
+}
+
+func TestWorkerRunContinuousNoHeadOfLineBlocking(t *testing.T) {
+	slowStarted := make(chan struct{})
+	releaseSlow := make(chan struct{})
+	fastDone := make(chan struct{}, 2)
+
+	q := &fakeWorkerQueries{
+		claimed: []db.Page{
+			{ID: uuid.New(), Url: "https://slow.example/1", MetaStatus: "pending"},
+			{ID: uuid.New(), Url: "https://fast.example/1", MetaStatus: "pending"},
+			{ID: uuid.New(), Url: "https://fast.example/2", MetaStatus: "pending"},
+		},
+	}
+
+	fetcher := funcFetcher(func(ctx context.Context, u *url.URL) (Meta, error) {
+		if u.Hostname() == "slow.example" {
+			close(slowStarted)
+			select {
+			case <-releaseSlow:
+				return Meta{Title: "slow"}, nil
+			case <-ctx.Done():
+				return Meta{}, ctx.Err()
+			}
+		}
+		fastDone <- struct{}{}
+		return Meta{Title: "fast"}, nil
+	})
+
+	w := NewWorker(q, fetcher, WithMaxConcurrent(2), WithPollInterval(time.Hour))
+	ctx, cancel := context.WithCancel(context.Background())
+	runDone := make(chan struct{})
+	go func() {
+		defer close(runDone)
+		w.Run(ctx)
+	}()
+
+	select {
+	case <-slowStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("slow fetch did not start")
+	}
+
+	// Both fast pages must complete while the slow fetch is still blocked.
+	for i := range 2 {
+		select {
+		case <-fastDone:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("fast fetch %d did not complete while slow fetch was blocked", i+1)
+		}
+	}
+
+	close(releaseSlow)
+	cancel()
+	select {
+	case <-runDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("worker.Run did not stop after cancel")
+	}
+}
+
+func TestWorkerRunWaitsForInFlightOnCancel(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var finished atomic.Bool
+
+	q := &fakeWorkerQueries{
+		claimed: []db.Page{{ID: uuid.New(), Url: "https://example.com/inflight", MetaStatus: "pending"}},
+	}
+	fetcher := funcFetcher(func(_ context.Context, _ *url.URL) (Meta, error) {
+		close(started)
+		<-release
+		finished.Store(true)
+		return Meta{}, nil
+	})
+
+	w := NewWorker(q, fetcher, WithMaxConcurrent(1), WithPollInterval(time.Hour))
+	ctx, cancel := context.WithCancel(context.Background())
+	runDone := make(chan struct{})
+	go func() {
+		defer close(runDone)
+		w.Run(ctx)
+	}()
+
+	<-started
+	cancel()
+
+	select {
+	case <-runDone:
+		t.Fatal("worker.Run returned before in-flight fetch finished")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	close(release)
+	select {
+	case <-runDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("worker.Run did not return after in-flight fetch finished")
+	}
+	if !finished.Load() {
+		t.Fatal("expected in-flight fetch to have finished")
+	}
+}
+
+func TestWorkerRunStopsClaimingOnEmptyAndError(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		claimErr error
+	}{
+		{"empty queue", nil},
+		{"claim error", errors.New("db down")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := &fakeWorkerQueries{claimErr: tc.claimErr}
+			w := NewWorker(q, workerStubFetcher{}, WithMaxConcurrent(2), WithPollInterval(time.Hour))
+
+			ctx, cancel := context.WithCancel(context.Background())
+			runDone := make(chan struct{})
+			go func() {
+				defer close(runDone)
+				w.Run(ctx)
+			}()
+
+			time.Sleep(50 * time.Millisecond)
+			cancel()
+			<-runDone
+
+			q.mu.Lock()
+			calls := q.claimCalls
+			q.mu.Unlock()
+			if calls != 1 {
+				t.Errorf("claimCalls = %d, want 1", calls)
+			}
+		})
 	}
 }
