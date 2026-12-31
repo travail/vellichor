@@ -196,6 +196,18 @@ func textOrNull(s string) pgtype.Text {
 	return pgtype.Text{String: s, Valid: s != ""}
 }
 
+// normalizeRate validates an optional 1..5 rating and converts it to a
+// nullable SMALLINT matching bookmarks.rate CHECK (rate >= 1 AND rate <= 5).
+func normalizeRate(rate *int) (pgtype.Int2, error) {
+	if rate == nil {
+		return pgtype.Int2{}, nil
+	}
+	if *rate < 1 || *rate > 5 {
+		return pgtype.Int2{}, errors.New("rate must be between 1 and 5")
+	}
+	return pgtype.Int2{Int16: int16(*rate), Valid: true}, nil
+}
+
 // normalizeNote converts the note of a request to the value stored in
 // bookmarks.note.
 func normalizeNote(note *string) (pgtype.Text, error) {

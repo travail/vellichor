@@ -9,3 +9,15 @@ func (s *BookmarkInput) setDefaults() {
 		s.IsPublic.SetTo(val)
 	}
 }
+
+// setDefaults set default value of fields.
+func (s *ImportBookmarksReq) setDefaults() {
+	{
+		val := ImportBookmarksReqFormat("auto")
+		s.Format.SetTo(val)
+	}
+	{
+		val := ImportBookmarksReqOnDuplicate("skip")
+		s.OnDuplicate.SetTo(val)
+	}
+}

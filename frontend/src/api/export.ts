@@ -1,8 +1,11 @@
 import { ApiError, apiRequest } from './client'
 
-/** All bookmarks of the signed-in user as a Netscape bookmark HTML file. */
-export async function exportBookmarks(): Promise<Blob> {
-  const response = await apiRequest('/bookmarks/export')
+export type ExportFormat = 'html' | 'json' | 'csv'
+
+/** All bookmarks of the signed-in user in the requested export format. */
+export async function exportBookmarks(format: ExportFormat = 'html'): Promise<Blob> {
+  const path = format === 'html' ? '/bookmarks/export' : `/bookmarks/export?format=${format}`
+  const response = await apiRequest(path)
   try {
     return await response.blob()
   } catch (error) {

@@ -463,11 +463,11 @@ func TestBookmarkCustomTitleAndDescription(t *testing.T) {
 	}
 
 	// Export uses customTitle / customDescription overrides.
-	expRes, err := h.ExportBookmarks(ctx)
+	expRes, err := h.ExportBookmarks(ctx, api.ExportBookmarksParams{})
 	if err != nil {
 		t.Fatalf("ExportBookmarks: %v", err)
 	}
-	expData := expRes.(*api.ExportBookmarksOKHeaders).Response.Data
+	expData := expRes.(*api.ExportBookmarksOKTextHTMLHeaders).Response.Data
 	if closer, canClose := expData.(io.Closer); canClose {
 		defer func() { _ = closer.Close() }()
 	}

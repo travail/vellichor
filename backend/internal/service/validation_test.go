@@ -254,3 +254,32 @@ func TestNormalizeBookmarkURL(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeRate(t *testing.T) {
+	intPtr := func(v int) *int { return &v }
+	tests := []struct {
+		name      string
+		in        *int
+		wantValid bool
+		wantVal   int16
+		wantErr   bool
+	}{
+		{"nil is null", nil, false, 0, false},
+		{"min valid", intPtr(1), true, 1, false},
+		{"max valid", intPtr(5), true, 5, false},
+		{"zero rejected", intPtr(0), false, 0, true},
+		{"negative rejected", intPtr(-1), false, 0, true},
+		{"six rejected", intPtr(6), false, 0, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := normalizeRate(tt.in)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("normalizeRate(%v) err = %v, wantErr %v", tt.in, err, tt.wantErr)
+			}
+			if !tt.wantErr && (got.Valid != tt.wantValid || got.Int16 != tt.wantVal) {
+				t.Errorf("normalizeRate(%v) = %+v, want valid=%v val=%d", tt.in, got, tt.wantValid, tt.wantVal)
+			}
+		})
+	}
+}

@@ -42,6 +42,7 @@ var operationRolesCookieAuth = map[string][]string{
 	GetBookmarkOperation:         []string{},
 	GetMeOperation:               []string{},
 	GetMyAccountOperation:        []string{},
+	ImportBookmarksOperation:     []string{},
 	ListBookmarksOperation:       []string{},
 	ListTagsOperation:            []string{},
 	RefreshBookmarkMetaOperation: []string{},

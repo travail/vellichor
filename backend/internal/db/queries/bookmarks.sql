@@ -27,6 +27,29 @@ JOIN pages p ON p.id = b.page_id
 WHERE b.id = @id AND b.user_id = @user_id
 FOR UPDATE OF b;
 
+-- name: GetBookmarkWithPageByUserIDAndURLForUpdate :one
+-- Finds an existing bookmark by owner and normalized page URL and locks only
+-- the bookmarks row so concurrent imports can safely merge or skip.
+SELECT
+    b.id                 AS bookmark_id,
+    b.rate,
+    b.note,
+    b.custom_title,
+    b.custom_description,
+    b.is_public,
+    b.created_at         AS bookmark_created_at,
+    b.updated_at         AS bookmark_updated_at,
+    p.id                 AS page_id,
+    p.url                AS page_url,
+    p.title              AS page_title,
+    p.description        AS page_description,
+    p.favicon_url        AS page_favicon_url,
+    p.meta_status        AS page_meta_status
+FROM bookmarks b
+JOIN pages p ON p.id = b.page_id
+WHERE b.user_id = @user_id AND p.url = @url
+FOR UPDATE OF b;
+
 -- name: UpdateBookmarkRateNoteAndVisibility :one
 -- Updates the owner-scoped mutable fields of a bookmark. Tags live in bookmark_tags.
 UPDATE bookmarks

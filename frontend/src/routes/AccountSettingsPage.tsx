@@ -12,6 +12,7 @@ import {
   usernameProblem,
 } from '../auth/authValidation'
 import { useIsMounted } from '../auth/useIsMounted'
+import { BookmarkDataSection } from '../components/BookmarkDataSection'
 import { ErrorNotice } from '../components/ErrorNotice'
 import { PageSkeleton } from '../components/Skeleton'
 import { dangerButtonClass, inputClass, primaryButtonClass } from '../components/ui'
@@ -227,6 +228,8 @@ export function AccountSettingsPage() {
           </div>
         </form>
       </section>
+
+      <BookmarkDataSection />
 
       <section className="space-y-3 rounded border border-danger-line p-4">
         <h2 className="text-lg font-medium text-danger-text">Delete account</h2>

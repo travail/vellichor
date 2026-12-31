@@ -87,11 +87,11 @@ func (UnimplementedHandler) DeleteMe(ctx context.Context, req *DeleteAccountInpu
 
 // ExportBookmarks implements exportBookmarks operation.
 //
-// Returns every bookmark of the authenticated user, oldest first, as a Netscape bookmark file that
-// browsers can import. Tags are written to the TAGS attribute; rating and visibility are not exported.
+// Returns every bookmark of the authenticated user, oldest first, in the requested format: Netscape
+// bookmark HTML (default), JSON (all bookmark and page fields), or CSV (RFC 4180).
 //
 // GET /bookmarks/export
-func (UnimplementedHandler) ExportBookmarks(ctx context.Context) (r ExportBookmarksRes, _ error) {
+func (UnimplementedHandler) ExportBookmarks(ctx context.Context, params ExportBookmarksParams) (r ExportBookmarksRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
@@ -119,6 +119,17 @@ func (UnimplementedHandler) GetMe(ctx context.Context) (r GetMeRes, _ error) {
 //
 // GET /users/me/account
 func (UnimplementedHandler) GetMyAccount(ctx context.Context) (r GetMyAccountRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// ImportBookmarks implements importBookmarks operation.
+//
+// Imports bookmarks from an uploaded Netscape bookmark HTML file or a vellichor JSON export file
+// (version 1). Invalid rows are isolated and reported in the response errors array without rolling
+// back valid rows.
+//
+// POST /bookmarks/import
+func (UnimplementedHandler) ImportBookmarks(ctx context.Context, req *ImportBookmarksReq) (r ImportBookmarksRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
 

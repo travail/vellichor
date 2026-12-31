@@ -287,12 +287,32 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Export bookmarks as a Netscape bookmark HTML file
-         * @description Returns every bookmark of the authenticated user, oldest first, as a Netscape bookmark file that browsers can import. Tags are written to the TAGS attribute; rating and visibility are not exported.
+         * Export bookmarks
+         * @description Returns every bookmark of the authenticated user, oldest first, in the requested format: Netscape bookmark HTML (default), JSON (all bookmark and page fields), or CSV (RFC 4180).
          */
         get: operations["exportBookmarks"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bookmarks/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import bookmarks from a Netscape HTML or JSON file
+         * @description Imports bookmarks from an uploaded Netscape bookmark HTML file or a vellichor JSON export file (version 1). Invalid rows are isolated and reported in the response errors array without rolling back valid rows.
+         */
+        post: operations["importBookmarks"];
         delete?: never;
         options?: never;
         head?: never;
@@ -429,6 +449,41 @@ export interface components {
         BookmarkList: {
             items: components["schemas"]["Bookmark"][];
             total: number;
+        };
+        BookmarkExportEntry: {
+            url: string;
+            title?: string | null;
+            description?: string | null;
+            customTitle?: string | null;
+            customDescription?: string | null;
+            note?: string | null;
+            rate?: number | null;
+            isPublic: boolean;
+            tags: string[];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        BookmarkExport: {
+            /** @enum {integer} */
+            version: 1;
+            /** Format: date-time */
+            exportedAt: string;
+            bookmarks: components["schemas"]["BookmarkExportEntry"][];
+        };
+        BookmarkImportError: {
+            index: number;
+            url?: string;
+            reason: string;
+        };
+        BookmarkImportResult: {
+            total: number;
+            created: number;
+            merged: number;
+            skipped: number;
+            failed: number;
+            errors: components["schemas"]["BookmarkImportError"][];
         };
         User: {
             /** Format: uuid */
@@ -1334,14 +1389,17 @@ export interface operations {
     };
     exportBookmarks: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Export format (html, json, or csv). Defaults to html. */
+                format?: "html" | "json" | "csv";
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description A Netscape bookmark file */
+            /** @description Exported bookmarks file */
             200: {
                 headers: {
                     /** @description Suggests a file name for the download */
@@ -1350,10 +1408,90 @@ export interface operations {
                 };
                 content: {
                     "text/html": string;
+                    "application/json": components["schemas"]["BookmarkExport"];
+                    "text/csv": string;
+                };
+            };
+            /** @description Bad request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    importBookmarks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description Netscape HTML or vellichor JSON export file (max 10 MiB).
+                     */
+                    file: string;
+                    /**
+                     * @description Input file format. Defaults to auto detection.
+                     * @default auto
+                     * @enum {string}
+                     */
+                    format?: "auto" | "html" | "json";
+                    /**
+                     * @description Handling strategy for URLs that are already bookmarked.
+                     * @default skip
+                     * @enum {string}
+                     */
+                    onDuplicate?: "skip" | "merge";
+                };
+            };
+        };
+        responses: {
+            /** @description Import summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookmarkImportResult"];
+                };
+            };
+            /** @description Bad request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Request body or uploaded file exceeds size limit */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -29,6 +29,7 @@ type fakeBookmarkRepo struct {
 	deleteBookmarkTagsFn   func(ctx context.Context, arg db.DeleteBookmarkTagsParams) error
 	getTagsByBookmarkIDFn  func(ctx context.Context, bookmarkID uuid.UUID) ([]db.Tag, error)
 	getForUpdateFn         func(ctx context.Context, arg db.GetBookmarkWithPageByIDAndUserIDForUpdateParams) (db.GetBookmarkWithPageByIDAndUserIDForUpdateRow, error)
+	getByURLForUpdateFn    func(ctx context.Context, arg db.GetBookmarkWithPageByUserIDAndURLForUpdateParams) (db.GetBookmarkWithPageByUserIDAndURLForUpdateRow, error)
 	updateBookmarkFn       func(ctx context.Context, arg db.UpdateBookmarkRateNoteAndVisibilityParams) (pgtype.Timestamptz, error)
 	deleteBookmarkFn       func(ctx context.Context, arg db.DeleteBookmarkByIDAndUserIDParams) (int64, error)
 	getUserByNameFn        func(ctx context.Context, name string) (db.User, error)
@@ -102,6 +103,13 @@ func (f *fakeBookmarkRepo) GetBookmarkWithPageByIDAndUserIDForUpdate(ctx context
 		return f.getForUpdateFn(ctx, arg)
 	}
 	return db.GetBookmarkWithPageByIDAndUserIDForUpdateRow{}, pgx.ErrNoRows
+}
+
+func (f *fakeBookmarkRepo) GetBookmarkWithPageByUserIDAndURLForUpdate(ctx context.Context, arg db.GetBookmarkWithPageByUserIDAndURLForUpdateParams) (db.GetBookmarkWithPageByUserIDAndURLForUpdateRow, error) {
+	if f.getByURLForUpdateFn != nil {
+		return f.getByURLForUpdateFn(ctx, arg)
+	}
+	return db.GetBookmarkWithPageByUserIDAndURLForUpdateRow{}, pgx.ErrNoRows
 }
 
 func (f *fakeBookmarkRepo) UpdateBookmarkRateNoteAndVisibility(ctx context.Context, arg db.UpdateBookmarkRateNoteAndVisibilityParams) (pgtype.Timestamptz, error) {

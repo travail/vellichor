@@ -80,6 +80,91 @@ func decodeDeleteBookmarkParams(args [1]string, argsEscaped bool, r *http.Reques
 	return params, nil
 }
 
+// ExportBookmarksParams is parameters of exportBookmarks operation.
+type ExportBookmarksParams struct {
+	// Export format (html, json, or csv). Defaults to html.
+	Format OptExportBookmarksFormat `json:",omitempty,omitzero"`
+}
+
+func unpackExportBookmarksParams(packed middleware.Parameters) (params ExportBookmarksParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "format",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.Format = v.(OptExportBookmarksFormat)
+		}
+	}
+	return params
+}
+
+func decodeExportBookmarksParams(args [0]string, argsEscaped bool, r *http.Request) (params ExportBookmarksParams, _ error) {
+	q := uri.NewQueryDecoder(r.URL.Query())
+	// Set default value for query: format.
+	{
+		val := ExportBookmarksFormat("html")
+		params.Format.SetTo(val)
+	}
+	// Decode query: format.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "format",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotFormatVal ExportBookmarksFormat
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotFormatVal = ExportBookmarksFormat(c)
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.Format.SetTo(paramsDotFormatVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.Format.Get(); ok {
+					if err := func() error {
+						if err := value.Validate(); err != nil {
+							return err
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "format",
+			In:   "query",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
 // GetBookmarkParams is parameters of getBookmark operation.
 type GetBookmarkParams struct {
 	ID uuid.UUID

@@ -15,9 +15,16 @@ import (
 const listFirstBookmarksForExportByUserID = `-- name: ListFirstBookmarksForExportByUserID :many
 SELECT
     b.id                                          AS bookmark_id,
+    b.rate                                        AS rate,
+    b.note                                        AS note,
+    b.custom_title                                AS custom_title,
+    b.custom_description                          AS custom_description,
+    b.is_public                                   AS is_public,
     b.created_at                                  AS bookmark_created_at,
     b.updated_at                                  AS bookmark_updated_at,
     p.url                                         AS page_url,
+    p.title                                       AS raw_page_title,
+    p.description                                 AS raw_page_description,
     COALESCE(b.custom_title, p.title)             AS page_title,
     COALESCE(b.custom_description, p.description) AS page_description
 FROM bookmarks b
@@ -33,12 +40,19 @@ type ListFirstBookmarksForExportByUserIDParams struct {
 }
 
 type ListFirstBookmarksForExportByUserIDRow struct {
-	BookmarkID        uuid.UUID          `json:"bookmark_id"`
-	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
-	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
-	PageUrl           string             `json:"page_url"`
-	PageTitle         pgtype.Text        `json:"page_title"`
-	PageDescription   pgtype.Text        `json:"page_description"`
+	BookmarkID         uuid.UUID          `json:"bookmark_id"`
+	Rate               pgtype.Int2        `json:"rate"`
+	Note               pgtype.Text        `json:"note"`
+	CustomTitle        pgtype.Text        `json:"custom_title"`
+	CustomDescription  pgtype.Text        `json:"custom_description"`
+	IsPublic           bool               `json:"is_public"`
+	BookmarkCreatedAt  pgtype.Timestamptz `json:"bookmark_created_at"`
+	BookmarkUpdatedAt  pgtype.Timestamptz `json:"bookmark_updated_at"`
+	PageUrl            string             `json:"page_url"`
+	RawPageTitle       pgtype.Text        `json:"raw_page_title"`
+	RawPageDescription pgtype.Text        `json:"raw_page_description"`
+	PageTitle          pgtype.Text        `json:"page_title"`
+	PageDescription    pgtype.Text        `json:"page_description"`
 }
 
 // First page of a user's bookmarks for streaming export, oldest first.
@@ -55,9 +69,16 @@ func (q *Queries) ListFirstBookmarksForExportByUserID(ctx context.Context, arg L
 		var i ListFirstBookmarksForExportByUserIDRow
 		if err := rows.Scan(
 			&i.BookmarkID,
+			&i.Rate,
+			&i.Note,
+			&i.CustomTitle,
+			&i.CustomDescription,
+			&i.IsPublic,
 			&i.BookmarkCreatedAt,
 			&i.BookmarkUpdatedAt,
 			&i.PageUrl,
+			&i.RawPageTitle,
+			&i.RawPageDescription,
 			&i.PageTitle,
 			&i.PageDescription,
 		); err != nil {
@@ -74,9 +95,16 @@ func (q *Queries) ListFirstBookmarksForExportByUserID(ctx context.Context, arg L
 const listNextBookmarksForExportByUserID = `-- name: ListNextBookmarksForExportByUserID :many
 SELECT
     b.id                                          AS bookmark_id,
+    b.rate                                        AS rate,
+    b.note                                        AS note,
+    b.custom_title                                AS custom_title,
+    b.custom_description                          AS custom_description,
+    b.is_public                                   AS is_public,
     b.created_at                                  AS bookmark_created_at,
     b.updated_at                                  AS bookmark_updated_at,
     p.url                                         AS page_url,
+    p.title                                       AS raw_page_title,
+    p.description                                 AS raw_page_description,
     COALESCE(b.custom_title, p.title)             AS page_title,
     COALESCE(b.custom_description, p.description) AS page_description
 FROM bookmarks b
@@ -95,12 +123,19 @@ type ListNextBookmarksForExportByUserIDParams struct {
 }
 
 type ListNextBookmarksForExportByUserIDRow struct {
-	BookmarkID        uuid.UUID          `json:"bookmark_id"`
-	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
-	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
-	PageUrl           string             `json:"page_url"`
-	PageTitle         pgtype.Text        `json:"page_title"`
-	PageDescription   pgtype.Text        `json:"page_description"`
+	BookmarkID         uuid.UUID          `json:"bookmark_id"`
+	Rate               pgtype.Int2        `json:"rate"`
+	Note               pgtype.Text        `json:"note"`
+	CustomTitle        pgtype.Text        `json:"custom_title"`
+	CustomDescription  pgtype.Text        `json:"custom_description"`
+	IsPublic           bool               `json:"is_public"`
+	BookmarkCreatedAt  pgtype.Timestamptz `json:"bookmark_created_at"`
+	BookmarkUpdatedAt  pgtype.Timestamptz `json:"bookmark_updated_at"`
+	PageUrl            string             `json:"page_url"`
+	RawPageTitle       pgtype.Text        `json:"raw_page_title"`
+	RawPageDescription pgtype.Text        `json:"raw_page_description"`
+	PageTitle          pgtype.Text        `json:"page_title"`
+	PageDescription    pgtype.Text        `json:"page_description"`
 }
 
 // Subsequent pages of a user's bookmarks after the given (created_at, id) cursor.
@@ -120,9 +155,16 @@ func (q *Queries) ListNextBookmarksForExportByUserID(ctx context.Context, arg Li
 		var i ListNextBookmarksForExportByUserIDRow
 		if err := rows.Scan(
 			&i.BookmarkID,
+			&i.Rate,
+			&i.Note,
+			&i.CustomTitle,
+			&i.CustomDescription,
+			&i.IsPublic,
 			&i.BookmarkCreatedAt,
 			&i.BookmarkUpdatedAt,
 			&i.PageUrl,
+			&i.RawPageTitle,
+			&i.RawPageDescription,
 			&i.PageTitle,
 			&i.PageDescription,
 		); err != nil {

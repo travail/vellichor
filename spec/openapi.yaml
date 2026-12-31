@@ -221,6 +221,119 @@ components:
           type: integer
           minimum: 0
 
+    BookmarkExportEntry:
+      type: object
+      required:
+        - url
+        - isPublic
+        - tags
+        - createdAt
+        - updatedAt
+      properties:
+        url:
+          type: string
+        title:
+          anyOf:
+            - type: string
+            - type: "null"
+        description:
+          anyOf:
+            - type: string
+            - type: "null"
+        customTitle:
+          anyOf:
+            - type: string
+            - type: "null"
+        customDescription:
+          anyOf:
+            - type: string
+            - type: "null"
+        note:
+          anyOf:
+            - type: string
+            - type: "null"
+        rate:
+          anyOf:
+            - type: integer
+              minimum: 1
+              maximum: 5
+            - type: "null"
+        isPublic:
+          type: boolean
+        tags:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    BookmarkExport:
+      type: object
+      required:
+        - version
+        - exportedAt
+        - bookmarks
+      properties:
+        version:
+          type: integer
+          enum:
+            - 1
+        exportedAt:
+          type: string
+          format: date-time
+        bookmarks:
+          type: array
+          items:
+            $ref: "#/components/schemas/BookmarkExportEntry"
+
+    BookmarkImportError:
+      type: object
+      required:
+        - index
+        - reason
+      properties:
+        index:
+          type: integer
+          minimum: 0
+        url:
+          type: string
+        reason:
+          type: string
+
+    BookmarkImportResult:
+      type: object
+      required:
+        - total
+        - created
+        - merged
+        - skipped
+        - failed
+        - errors
+      properties:
+        total:
+          type: integer
+          minimum: 0
+        created:
+          type: integer
+          minimum: 0
+        merged:
+          type: integer
+          minimum: 0
+        skipped:
+          type: integer
+          minimum: 0
+        failed:
+          type: integer
+          minimum: 0
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/BookmarkImportError"
+
     User:
       type: object
       required:
@@ -1031,15 +1144,27 @@ paths:
 
   /bookmarks/export:
     get:
-      summary: Export bookmarks as a Netscape bookmark HTML file
+      summary: Export bookmarks
       description: >-
-        Returns every bookmark of the authenticated user, oldest first, as a
-        Netscape bookmark file that browsers can import. Tags are written to
-        the TAGS attribute; rating and visibility are not exported.
+        Returns every bookmark of the authenticated user, oldest first, in the
+        requested format: Netscape bookmark HTML (default), JSON (all bookmark
+        and page fields), or CSV (RFC 4180).
       operationId: exportBookmarks
+      parameters:
+        - name: format
+          in: query
+          required: false
+          description: Export format (html, json, or csv). Defaults to html.
+          schema:
+            type: string
+            enum:
+              - html
+              - json
+              - csv
+            default: html
       responses:
         "200":
-          description: A Netscape bookmark file
+          description: Exported bookmarks file
           headers:
             Content-Disposition:
               description: Suggests a file name for the download
@@ -1050,8 +1175,83 @@ paths:
               schema:
                 type: string
                 format: binary
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookmarkExport"
+            text/csv:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /bookmarks/import:
+    post:
+      summary: Import bookmarks from a Netscape HTML or JSON file
+      description: >-
+        Imports bookmarks from an uploaded Netscape bookmark HTML file or a
+        vellichor JSON export file (version 1). Invalid rows are isolated and
+        reported in the response errors array without rolling back valid rows.
+      operationId: importBookmarks
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Netscape HTML or vellichor JSON export file (max 10 MiB).
+                format:
+                  type: string
+                  enum:
+                    - auto
+                    - html
+                    - json
+                  default: auto
+                  description: Input file format. Defaults to auto detection.
+                onDuplicate:
+                  type: string
+                  enum:
+                    - skip
+                    - merge
+                  default: skip
+                  description: Handling strategy for URLs that are already bookmarked.
+      responses:
+        "200":
+          description: Import summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookmarkImportResult"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: Request body or uploaded file exceeds size limit
           content:
             application/json:
               schema:

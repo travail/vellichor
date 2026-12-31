@@ -119,10 +119,20 @@ func writeEntry(sw *stickyWriter, e Entry) {
 // and "a b"), so names are trimmed, blanks dropped, and duplicates dropped,
 // keeping the first occurrence in the given order.
 func exportTags(names []string) []string {
+	replaced := make([]string, len(names))
+	for i, name := range names {
+		replaced[i] = strings.ReplaceAll(name, ",", " ")
+	}
+	return dedupeTags(replaced)
+}
+
+// dedupeTags trims whitespace, drops empty names, and removes duplicates while
+// keeping the order of first occurrence.
+func dedupeTags(names []string) []string {
 	seen := make(map[string]struct{}, len(names))
 	out := make([]string, 0, len(names))
 	for _, name := range names {
-		name = strings.TrimSpace(strings.ReplaceAll(name, ",", " "))
+		name = strings.TrimSpace(name)
 		if name == "" {
 			continue
 		}

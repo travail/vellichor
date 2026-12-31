@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -274,6 +275,7 @@ func TestDefaultRateLimitRules_ExpensiveEndpoints(t *testing.T) {
 		limit  int
 	}{
 		{"export", http.MethodGet, "/api/bookmarks/export", 5},
+		{"import", http.MethodPost, "/api/bookmarks/import", 5},
 		{"refresh-meta", http.MethodPost, "/api/bookmarks/abc-123/refresh-meta", 10},
 		{"update bookmark", http.MethodPut, "/api/bookmarks/abc-123", 30},
 	}
@@ -306,6 +308,48 @@ func TestDefaultRateLimitRules_ExpensiveEndpoints(t *testing.T) {
 				t.Fatalf("request %d status = %d, want 429", tt.limit+1, rec.Code)
 			}
 		})
+	}
+}
+
+func TestImportBodyLimitException(t *testing.T) {
+	readAll := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var maxErr *http.MaxBytesError
+		if _, err := io.ReadAll(r.Body); err != nil {
+			if errors.As(err, &maxErr) {
+				w.WriteHeader(http.StatusRequestEntityTooLarge)
+				return
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	h := newRootHandler(readAll, nil, rootOptions{
+		readyCheck: func(context.Context) error { return nil },
+	})
+
+	// 2 MiB allowed on POST /api/bookmarks/import
+	reqImportOK := httptest.NewRequest(http.MethodPost, "/api/bookmarks/import", bytes.NewReader(make([]byte, 2<<20)))
+	recImportOK := httptest.NewRecorder()
+	h.ServeHTTP(recImportOK, reqImportOK)
+	if recImportOK.Code != http.StatusOK {
+		t.Errorf("POST /api/bookmarks/import with 2 MiB status = %d, want 200", recImportOK.Code)
+	}
+
+	// 12 MiB rejected on POST /api/bookmarks/import
+	reqImportBig := httptest.NewRequest(http.MethodPost, "/api/bookmarks/import", bytes.NewReader(make([]byte, 12<<20)))
+	recImportBig := httptest.NewRecorder()
+	h.ServeHTTP(recImportBig, reqImportBig)
+	if recImportBig.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("POST /api/bookmarks/import with 12 MiB status = %d, want 413", recImportBig.Code)
+	}
+
+	// 2 MiB still rejected on other /api/ endpoints
+	reqOther := httptest.NewRequest(http.MethodPost, "/api/bookmarks", bytes.NewReader(make([]byte, 2<<20)))
+	recOther := httptest.NewRecorder()
+	h.ServeHTTP(recOther, reqOther)
+	if recOther.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("POST /api/bookmarks with 2 MiB status = %d, want 413", recOther.Code)
 	}
 }
 

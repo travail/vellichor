@@ -54,6 +54,15 @@ const cleanupShutdownTimeout = 5 * time.Second
 // maxAPIBodyBytes caps the size of incoming /api/ request bodies.
 const maxAPIBodyBytes = 1 << 20 // 1 MiB
 
+// maxImportBodyBytes caps the size of POST /api/bookmarks/import multipart
+// requests (10 MiB file limit + 1 MiB multipart framing overhead).
+const maxImportBodyBytes = 11 << 20 // 11 MiB
+
+// importDeadlineTimeout extends read/write deadlines only for
+// POST /api/bookmarks/import so 10 MiB uploads and up to 5000-row imports
+// complete without relaxing the global slowloris timeouts.
+const importDeadlineTimeout = 2 * time.Minute
+
 // HTTP server timeouts guard against slowloris and stuck connections.
 const (
 	readHeaderTimeout = 5 * time.Second
@@ -454,11 +463,12 @@ func defaultRateLimitRules() []ratelimit.Rule {
 		{Method: http.MethodPost, Path: "/api/users/me/email-change/confirm", Limiter: ratelimit.New(10, time.Minute)},
 		{Method: http.MethodDelete, Path: "/api/users/me", Limiter: ratelimit.New(5, time.Minute)},
 		{Method: http.MethodGet, Path: "/api/bookmarks/export", Limiter: ratelimit.New(5, time.Minute)},
+		{Method: http.MethodPost, Path: "/api/bookmarks/import", Limiter: ratelimit.New(5, time.Minute)},
 		{Method: http.MethodGet, Path: "/api/bookmarks/@", Prefix: true, Limiter: ratelimit.New(30, time.Minute)},
 		{Method: http.MethodGet, Path: "/api/bookmarks", Limiter: ratelimit.New(60, time.Minute)},
 		{Method: http.MethodPost, Path: "/api/bookmarks", Limiter: ratelimit.New(30, time.Minute)},
 		{Method: http.MethodPut, Path: "/api/bookmarks/", Prefix: true, Limiter: ratelimit.New(30, time.Minute)},
-		// Currently only POST /api/bookmarks/{id}/refresh-meta matches this prefix.
+		// Matches POST /api/bookmarks/{id}/refresh-meta (POST /api/bookmarks/import is matched above).
 		{Method: http.MethodPost, Path: "/api/bookmarks/", Prefix: true, Limiter: ratelimit.New(10, time.Minute)},
 	}
 }
@@ -492,6 +502,23 @@ func newRootHandler(apiHandler http.Handler, staticFS fs.FS, opts rootOptions) h
 	})
 	// Return 404 for bare /api instead of ServeMux's automatic 301 to /api/.
 	mux.HandleFunc("/api", http.NotFound)
+	defaultLimited := httpmw.MaxBodyBytes(maxAPIBodyBytes)(http.StripPrefix("/api", apiHandler))
+	importLimited := httpmw.MaxBodyBytes(maxImportBodyBytes)(http.StripPrefix("/api", apiHandler))
+	apiDispatch := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/bookmarks/import" {
+			rc := http.NewResponseController(w)
+			deadline := time.Now().Add(importDeadlineTimeout)
+			if err := rc.SetReadDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
+				slog.WarnContext(r.Context(), "extend import read deadline failed", "error", err)
+			}
+			if err := rc.SetWriteDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
+				slog.WarnContext(r.Context(), "extend import write deadline failed", "error", err)
+			}
+			importLimited.ServeHTTP(w, r)
+			return
+		}
+		defaultLimited.ServeHTTP(w, r)
+	})
 	wrapped := ratelimit.Middleware(
 		opts.rateLimitRules,
 		opts.trustProxy,
@@ -499,11 +526,7 @@ func newRootHandler(apiHandler http.Handler, staticFS fs.FS, opts rootOptions) h
 		auth.CSRFMiddleware(
 			opts.allowedOrigins,
 			opts.trustProxy,
-			auth.CookieJarMiddleware(
-				httpmw.MaxBodyBytes(maxAPIBodyBytes)(
-					http.StripPrefix("/api", apiHandler),
-				),
-			),
+			auth.CookieJarMiddleware(apiDispatch),
 		),
 	)
 	mux.Handle("/api/", wrapped)
