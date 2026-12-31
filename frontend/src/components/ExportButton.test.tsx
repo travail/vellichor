@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AuthContext, type AuthState } from '../auth/auth-context'
 import { AuthProvider } from '../auth/AuthProvider'
 import { ExportButton } from './ExportButton'
+import { ToastProvider } from './ToastProvider'
 
 const me = () => Response.json({ id: '1', name: 'tester' })
 
@@ -19,7 +21,9 @@ function stubExport(answer: () => Response | Promise<Response>) {
 async function renderSignedIn() {
   render(
     <AuthProvider>
-      <ExportButton />
+      <ToastProvider>
+        <ExportButton />
+      </ToastProvider>
     </AuthProvider>,
   )
   return screen.findByRole('button', { name: 'Export as HTML' })
@@ -52,13 +56,26 @@ describe('ExportButton', () => {
     expect(await (create.mock.calls[0][0] as Blob).text()).toContain('NETSCAPE')
   })
 
-  it('shows a network error and offers to retry', async () => {
-    stubExport(() => Promise.reject(new TypeError('offline')))
+  it('shows a network error toast with retry and dismisses it when retrying', async () => {
+    let calls = 0
+    stubExport(() => {
+      calls += 1
+      if (calls === 1) return Promise.reject(new TypeError('offline'))
+      return new Response('<!DOCTYPE NETSCAPE-Bookmark-file-1>')
+    })
+    URL.createObjectURL = vi.fn().mockReturnValue('blob:export')
+    URL.revokeObjectURL = vi.fn()
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
     fireEvent.click(await renderSignedIn())
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Cannot reach the server')
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Cannot reach the server')
+    expect(alert).toHaveAttribute('aria-live', 'assertive')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(calls).toBe(2)
   })
 
   it('can be dismissed', async () => {
@@ -70,12 +87,48 @@ describe('ExportButton', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('explains the sign-out after a refused session', async () => {
-    stubExport(() => new Response(null, { status: 401 }))
+  it('explains the sign-out after a refused session and clears it on re-sign-in', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 401 })),
+    )
+    const userA: AuthState = {
+      status: 'signed-in',
+      user: { id: 'u1', name: 'alice', createdAt: '', updatedAt: '' },
+    }
+    const userB: AuthState = {
+      status: 'signed-in',
+      user: { id: 'u2', name: 'bob', createdAt: '', updatedAt: '' },
+    }
+    const baseCtx = { signIn: vi.fn(), updateUser: vi.fn(), clearSession: vi.fn(), signOut: vi.fn(), retry: vi.fn() }
 
-    fireEvent.click(await renderSignedIn())
+    const { rerender } = render(
+      <AuthContext.Provider value={{ ...baseCtx, auth: userA }}>
+        <ToastProvider>
+          <ExportButton />
+        </ToastProvider>
+      </AuthContext.Provider>,
+    )
 
+    fireEvent.click(screen.getByRole('button', { name: 'Export as HTML' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Your session has expired')
-    expect(screen.queryByRole('button', { name: 'Export as HTML' })).not.toBeInTheDocument()
+
+    rerender(
+      <AuthContext.Provider value={{ ...baseCtx, auth: { status: 'anonymous' } }}>
+        <ToastProvider>
+          <ExportButton />
+        </ToastProvider>
+      </AuthContext.Provider>,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent('Your session has expired')
+
+    rerender(
+      <AuthContext.Provider value={{ ...baseCtx, auth: userB }}>
+        <ToastProvider>
+          <ExportButton />
+        </ToastProvider>
+      </AuthContext.Provider>,
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })

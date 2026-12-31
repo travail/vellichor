@@ -96,11 +96,33 @@ describe('routes', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it.each(['/tester', '/@', '/users/tester'])('finds no page at %s', (path) => {
+  it.each(['/tester', '/@', '/users/tester'])('finds no page at %s', async (path) => {
     stubSession(() => new Response(null, { status: 401 }))
     renderAt(path)
 
-    expect(screen.getByText('Page not found.')).toBeInTheDocument()
+    expect(await screen.findByText('Page not found.')).toBeInTheDocument()
+  })
+
+  it('updates document.title per route including NotFoundPage', async () => {
+    stubSession(() => new Response(null, { status: 401 }))
+    renderAt('/signin')
+
+    expect(await heading('Sign in')).toBeInTheDocument()
+    expect(document.title).toBe('Sign in — vellichor')
+
+    renderAt('/non-existent-path')
+    expect(await screen.findByText('Page not found.')).toBeInTheDocument()
+    expect(document.title).toBe('Page not found — vellichor')
+  })
+
+  it('provides a skip link and marks the current nav link with aria-current', async () => {
+    stubSession(() => new Response(null, { status: 401 }))
+    renderAt('/signin')
+
+    expect(await heading('Sign in')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Skip to main content' })).toHaveAttribute('href', '#main-content')
+    expect(document.getElementById('main-content')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('aria-current', 'page')
   })
 
   it.each([
@@ -147,6 +169,7 @@ describe('routes', () => {
       )
 
       expect(await screen.findByText('Something went wrong.')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
       expect(screen.getByRole('link', { name: 'vellichor' })).toHaveAttribute('href', '/')
       expect(screen.getByRole('link', { name: 'Back to bookmarks' })).toHaveAttribute('href', '/')
     } finally {

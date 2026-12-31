@@ -1,1 +1,68 @@
 @import "tailwindcss";
+
+@theme {
+  --color-surface: #ffffff;
+  --color-surface-muted: #f3f4f6;
+  --color-surface-subtle: #f9fafb;
+  --color-ink: #111827;
+  --color-ink-secondary: #374151;
+  --color-ink-muted: #6b7280;
+  --color-line: #e5e7eb;
+  --color-line-strong: #d1d5db;
+  --color-accent: #111827;
+  --color-accent-hover: #374151;
+  --color-accent-ink: #ffffff;
+  --color-danger: #b91c1c;
+  --color-danger-hover: #dc2626;
+  --color-danger-ink: #ffffff;
+  --color-danger-surface: #fef2f2;
+  --color-danger-line: #fecaca;
+  --color-danger-text: #991b1b;
+  --color-success-surface: #f0fdf4;
+  --color-success-line: #bbf7d0;
+  --color-success-text: #14532d;
+  --color-focus: #2563eb;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-surface: #0f172a;
+    --color-surface-muted: #1e293b;
+    --color-surface-subtle: #162032;
+    --color-ink: #f1f5f9;
+    --color-ink-secondary: #cbd5e1;
+    --color-ink-muted: #94a3b8;
+    --color-line: #334155;
+    --color-line-strong: #475569;
+    --color-accent: #e2e8f0;
+    --color-accent-hover: #cbd5e1;
+    --color-accent-ink: #0f172a;
+    --color-danger: #dc2626;
+    --color-danger-hover: #ef4444;
+    --color-danger-ink: #ffffff;
+    --color-danger-surface: #3b1219;
+    --color-danger-line: #7f1d1d;
+    --color-danger-text: #fecaca;
+    --color-success-surface: #052e16;
+    --color-success-line: #14532d;
+    --color-success-text: #bbf7d0;
+    --color-focus: #60a5fa;
+  }
+}
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+
+  html,
+  body {
+    background-color: var(--color-surface);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}

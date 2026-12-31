@@ -1,3 +1,6 @@
+import { useDocumentTitle } from '../components/useDocumentTitle'
+
 export function NotFoundPage() {
-  return <p className="text-gray-500">Page not found.</p>
+  useDocumentTitle('Page not found')
+  return <p className="text-ink-muted">Page not found.</p>
 }

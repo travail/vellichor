@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError, getSessionEpoch } from '../api/client'
 import { exportBookmarks } from '../api/export'
 import { useAuth } from '../auth/auth-context'
-import { ErrorNotice } from './ErrorNotice'
+import { useToast } from './toast-context'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -25,26 +25,31 @@ function save(blob: Blob, name: string) {
 
 /**
  * Downloads the bookmarks of the signed-in user. Keep it mounted when signed
- * out: a refused session signs the user out, and the reason is shown here.
+ * out: a refused session signs the user out, and the reason is shown via toast.
  */
 export function ExportButton() {
   const { auth } = useAuth()
+  const { showToast, dismissToast } = useToast()
   const [pending, setPending] = useState(false)
-  const [error, setError] = useState<ApiError>()
+  const errorToastIdRef = useRef<number | undefined>(undefined)
   const prevUserIdRef = useRef<string | undefined>(auth.status === 'signed-in' ? auth.user.id : undefined)
 
   // Clear stale errors when switching to a newly signed-in session, while
-  // preserving a 401 session-expired error when transitioning to anonymous.
+  // preserving a 401 session-expired toast when transitioning to anonymous.
   useEffect(() => {
     const currentUserId = auth.status === 'signed-in' ? auth.user.id : undefined
-    if (currentUserId && currentUserId !== prevUserIdRef.current) {
-      setError(undefined)
+    if (currentUserId && currentUserId !== prevUserIdRef.current && errorToastIdRef.current !== undefined) {
+      dismissToast(errorToastIdRef.current)
+      errorToastIdRef.current = undefined
     }
     prevUserIdRef.current = currentUserId
-  }, [auth])
+  }, [auth, dismissToast])
 
   async function handleClick() {
-    setError(undefined)
+    if (errorToastIdRef.current !== undefined) {
+      dismissToast(errorToastIdRef.current)
+      errorToastIdRef.current = undefined
+    }
     setPending(true)
     const sentEpoch = getSessionEpoch()
     try {
@@ -53,39 +58,27 @@ export function ExportButton() {
       const failure = caught instanceof ApiError ? caught : new ApiError(0, 'Export failed', { cause: caught })
       // Ignore failures from an earlier session generation unless it is a 401.
       if (getSessionEpoch() !== sentEpoch && failure.status !== 401) return
-      setError(
-        failure.status === 401 ? new ApiError(401, 'Your session has expired. Sign in again to export.') : failure,
-      )
+      const isUnauthorized = failure.status === 401
+      const message = isUnauthorized ? 'Your session has expired. Sign in again to export.' : failure.message
+      errorToastIdRef.current = showToast(message, 'error', {
+        persist: true,
+        action: isUnauthorized ? undefined : { label: 'Retry', onClick: () => void handleClick() },
+      })
     } finally {
       setPending(false)
     }
   }
 
+  if (auth.status !== 'signed-in') return null
+
   return (
-    <div className="relative">
-      {auth.status === 'signed-in' && (
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => void handleClick()}
-          className="rounded border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-50"
-        >
-          {pending ? 'Exporting…' : 'Export as HTML'}
-        </button>
-      )}
-      {error && (
-        <div className="absolute top-full right-0 z-10 mt-2 flex w-max max-w-xs items-start gap-1">
-          <ErrorNotice error={error} onRetry={error.status === 401 ? undefined : () => void handleClick()} />
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={() => setError(undefined)}
-            className="rounded border border-gray-300 bg-white px-2 py-1 text-sm hover:bg-gray-50"
-          >
-            ×
-          </button>
-        </div>
-      )}
-    </div>
+    <button
+      type="button"
+      disabled={pending}
+      onClick={() => void handleClick()}
+      className="rounded border border-line-strong bg-surface px-3 py-1 text-sm text-ink hover:bg-surface-subtle disabled:opacity-50"
+    >
+      {pending ? 'Exporting…' : 'Export as HTML'}
+    </button>
   )
 }

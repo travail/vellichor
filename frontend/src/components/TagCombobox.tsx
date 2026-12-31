@@ -20,6 +20,8 @@ export function TagCombobox({
   onComposingChange,
   onUnhandledKeyDown,
   openOnChangeOnlyWhenFocused = false,
+  ariaInvalid,
+  ariaDescribedBy,
 }: {
   id: string
   value: string
@@ -35,6 +37,8 @@ export function TagCombobox({
   onComposingChange?: (composing: boolean) => void
   onUnhandledKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void
   openOnChangeOnlyWhenFocused?: boolean
+  ariaInvalid?: boolean
+  ariaDescribedBy?: string
 }) {
   const listboxId = useId()
   const [composing, setComposing] = useState(false)
@@ -105,6 +109,8 @@ export function TagCombobox({
         aria-controls={listboxId}
         aria-autocomplete="list"
         aria-activedescendant={activeOptionId}
+        aria-invalid={ariaInvalid}
+        aria-describedby={ariaDescribedBy}
         value={value}
         placeholder={placeholder}
         onChange={(event) => {
@@ -133,7 +139,7 @@ export function TagCombobox({
         <ul
           id={listboxId}
           role="listbox"
-          className="absolute z-20 mt-1 max-h-60 w-full overflow-y-auto rounded border border-gray-200 bg-white py-1 text-sm shadow-md"
+          className="absolute z-20 mt-1 max-h-60 w-full overflow-y-auto rounded border border-line bg-surface py-1 text-sm shadow-md"
         >
           {suggestions.map((name, index) => (
             <li
@@ -149,7 +155,7 @@ export function TagCombobox({
               }}
               onMouseEnter={() => setActiveIndex(index)}
               className={`cursor-pointer px-3 py-1.5 break-all ${
-                index === activeIndex ? 'bg-gray-100 text-gray-900' : 'text-gray-700 hover:bg-gray-50'
+                index === activeIndex ? 'bg-surface-muted text-ink' : 'text-ink-secondary hover:bg-surface-subtle'
               }`}
             >
               {name}

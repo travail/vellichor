@@ -32,7 +32,7 @@ export function PasswordResetRequestPage() {
 
       {submitted ? (
         <div className="mt-4 space-y-4">
-          <p className="text-sm text-gray-700">
+          <p className="text-sm text-ink-secondary">
             Request accepted. Email delivery is not configured yet, so no email was sent.
           </p>
           <div className="flex flex-col gap-2 text-sm">
@@ -69,7 +69,7 @@ export function PasswordResetRequestPage() {
             </button>
           </form>
 
-          <p className="mt-4 text-sm text-gray-600">
+          <p className="mt-4 text-sm text-ink-muted">
             <Link to="/signin" className="underline">
               Back to sign in
             </Link>

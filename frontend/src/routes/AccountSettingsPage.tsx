@@ -13,6 +13,7 @@ import {
 } from '../auth/authValidation'
 import { useIsMounted } from '../auth/useIsMounted'
 import { ErrorNotice } from '../components/ErrorNotice'
+import { PageSkeleton } from '../components/Skeleton'
 import { dangerButtonClass, inputClass, primaryButtonClass } from '../components/ui'
 
 export function AccountSettingsPage() {
@@ -128,7 +129,7 @@ export function AccountSettingsPage() {
     return (
       <div className="space-y-4">
         <h1 className="text-xl font-semibold">Account settings</h1>
-        <p className="text-sm text-gray-600">Loading account...</p>
+        <PageSkeleton />
       </div>
     )
   }
@@ -137,30 +138,30 @@ export function AccountSettingsPage() {
     <div className="space-y-8">
       <div>
         <h1 className="text-xl font-semibold">Account settings</h1>
-        <dl className="mt-4 grid grid-cols-1 gap-2 rounded border border-gray-200 p-4 text-sm sm:grid-cols-2">
+        <dl className="mt-4 grid grid-cols-1 gap-2 rounded border border-line p-4 text-sm sm:grid-cols-2">
           <div>
-            <dt className="text-gray-500">Username</dt>
+            <dt className="text-ink-muted">Username</dt>
             <dd className="font-medium">{account.name}</dd>
           </div>
           <div>
-            <dt className="text-gray-500">Email</dt>
+            <dt className="text-ink-muted">Email</dt>
             <dd className="font-medium">{account.email}</dd>
           </div>
           <div>
-            <dt className="text-gray-500">Password sign-in</dt>
+            <dt className="text-ink-muted">Password sign-in</dt>
             <dd>{account.hasPassword ? 'Enabled' : 'Not set'}</dd>
           </div>
           <div>
-            <dt className="text-gray-500">Google sign-in</dt>
+            <dt className="text-ink-muted">Google sign-in</dt>
             <dd>{account.hasGoogle ? 'Connected' : 'Not connected'}</dd>
           </div>
         </dl>
       </div>
 
-      <section className="space-y-3 border-t border-gray-200 pt-6">
+      <section className="space-y-3 border-t border-line pt-6">
         <h2 className="text-lg font-medium">Change username</h2>
         {nameError && <ErrorNotice error={nameError} />}
-        {nameMessage && <p className="text-sm text-green-700">{nameMessage}</p>}
+        {nameMessage && <p className="text-sm text-success-text">{nameMessage}</p>}
         <form className="max-w-sm space-y-3" onSubmit={handleUsernameSubmit} noValidate>
           <div>
             <label className="block text-sm">
@@ -177,7 +178,7 @@ export function AccountSettingsPage() {
                 className={inputClass}
               />
             </label>
-            <p id="username-help" className={`mt-1 text-xs ${nameValidationError ? 'text-red-700' : 'text-gray-600'}`}>
+            <p id="username-help" className={`mt-1 text-xs ${nameValidationError ? 'text-danger-text' : 'text-ink-muted'}`}>
               {nameValidationError ??
                 `${MIN_USERNAME_LENGTH} to ${MAX_USERNAME_LENGTH} lowercase letters, digits, "-" or "_", starting and ending with a letter or a digit.`}
             </p>
@@ -188,10 +189,10 @@ export function AccountSettingsPage() {
         </form>
       </section>
 
-      <section className="space-y-3 border-t border-gray-200 pt-6">
+      <section className="space-y-3 border-t border-line pt-6">
         <h2 className="text-lg font-medium">Change email</h2>
         {emailError && <ErrorNotice error={emailError} />}
-        {emailMessage && <p className="text-sm text-green-700">{emailMessage}</p>}
+        {emailMessage && <p className="text-sm text-success-text">{emailMessage}</p>}
         <form className="max-w-sm space-y-3" onSubmit={handleEmailChangeSubmit}>
           <label className="block text-sm">
             New email
@@ -227,9 +228,9 @@ export function AccountSettingsPage() {
         </form>
       </section>
 
-      <section className="space-y-3 rounded border border-red-200 p-4">
-        <h2 className="text-lg font-medium text-red-700">Delete account</h2>
-        <p className="text-sm text-gray-600">
+      <section className="space-y-3 rounded border border-danger-line p-4">
+        <h2 className="text-lg font-medium text-danger-text">Delete account</h2>
+        <p className="text-sm text-ink-muted">
           This permanently deletes your account, bookmarks, and active sessions. This action cannot be undone.
         </p>
         {deleteError && <ErrorNotice error={deleteError} />}

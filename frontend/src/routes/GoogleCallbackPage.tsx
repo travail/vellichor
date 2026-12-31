@@ -8,6 +8,7 @@ import { clearPendingGoogleSignIn, readPendingGoogleSignIn } from '../auth/googl
 import { returnPath } from '../auth/returnPath'
 import { useIsMounted } from '../auth/useIsMounted'
 import { ErrorNotice } from '../components/ErrorNotice'
+import { PageSkeleton } from '../components/Skeleton'
 
 type Callback = { from: string } & ({ code: string; state: string } | { error: ApiError })
 
@@ -70,7 +71,9 @@ export function GoogleCallbackPage() {
           </Link>
         </div>
       ) : (
-        <p className="mt-4 text-gray-500">Loading…</p>
+        <div className="mt-4">
+          <PageSkeleton />
+        </div>
       )}
     </div>
   )

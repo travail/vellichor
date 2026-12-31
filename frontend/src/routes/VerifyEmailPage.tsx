@@ -16,6 +16,7 @@ import {
   usernameProblem,
 } from '../auth/authValidation'
 import { ErrorNotice } from '../components/ErrorNotice'
+import { PageSkeleton } from '../components/Skeleton'
 import { inputClass, primaryButtonClass } from '../components/ui'
 
 function CompleteForm({ token, email }: { token: string; email: string }) {
@@ -63,7 +64,13 @@ function CompleteForm({ token, email }: { token: string; email: string }) {
       <form className="mt-4 space-y-4" onSubmit={handleSubmit} noValidate>
         <label className="block text-sm">
           Email
-          <input type="email" autoComplete="username" readOnly value={email} className={`${inputClass} bg-gray-50`} />
+          <input
+            type="email"
+            autoComplete="username"
+            readOnly
+            value={email}
+            className={`${inputClass} bg-surface-subtle`}
+          />
         </label>
         <div>
           <label className="block text-sm">
@@ -80,7 +87,7 @@ function CompleteForm({ token, email }: { token: string; email: string }) {
               className={inputClass}
             />
           </label>
-          <p id="name-help" className={`mt-1 text-xs ${nameError ? 'text-red-700' : 'text-gray-600'}`}>
+          <p id="name-help" className={`mt-1 text-xs ${nameError ? 'text-danger-text' : 'text-ink-muted'}`}>
             {nameError ??
               `${MIN_USERNAME_LENGTH} to ${MAX_USERNAME_LENGTH} lowercase letters, digits, "-" or "_", starting and ending with a letter or a digit.`}
           </p>
@@ -98,7 +105,7 @@ function CompleteForm({ token, email }: { token: string; email: string }) {
               className={inputClass}
             />
           </label>
-          <p id="password-help" className={`mt-1 text-xs ${passwordError ? 'text-red-700' : 'text-gray-600'}`}>
+          <p id="password-help" className={`mt-1 text-xs ${passwordError ? 'text-danger-text' : 'text-ink-muted'}`}>
             {passwordError ?? `At least ${MIN_PASSWORD_LENGTH} characters and at most ${MAX_PASSWORD_BYTES} bytes.`}
           </p>
         </div>
@@ -116,7 +123,7 @@ function CompleteForm({ token, email }: { token: string; email: string }) {
             />
           </label>
           {confirmationError && (
-            <p id="confirmation-error" className="mt-1 text-xs text-red-700">
+            <p id="confirmation-error" className="mt-1 text-xs text-danger-text">
               {confirmationError}
             </p>
           )}
@@ -162,7 +169,11 @@ export function VerifyEmailPage() {
           <ErrorNotice error={error} onRetry={() => void refetch()} />
         </div>
       ) : (
-        isLoading && <p className="mt-4 text-gray-500">Loading…</p>
+        isLoading && (
+          <div className="mt-4">
+            <PageSkeleton />
+          </div>
+        )
       )}
     </div>
   )

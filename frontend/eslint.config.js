@@ -1,5 +1,7 @@
+import { fixupConfigRules } from '@eslint/compat'
 import js from '@eslint/js'
 import { globalIgnores } from 'eslint/config'
+import jsxA11y from 'eslint-plugin-jsx-a11y'
 import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import globals from 'globals'
@@ -14,6 +16,7 @@ export default tseslint.config(
       tseslint.configs.recommended,
       reactHooks.configs.flat.recommended,
       reactRefresh.configs.vite,
+      ...fixupConfigRules(jsxA11y.flatConfigs.recommended),
     ],
     languageOptions: {
       ecmaVersion: 2023,

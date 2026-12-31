@@ -6,7 +6,7 @@ import { Rating } from './Rating'
 import { TagList } from './TagList'
 import { isWebURL } from './url'
 
-const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' })
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 /** One bookmark of a list. The memo is shown only when the API returns one. */
 export function BookmarkItem({
@@ -35,19 +35,19 @@ export function BookmarkItem({
             <span>{displayTitle}</span>
           )}
         </h2>
-        {hasTitle && <p className="text-sm break-all text-gray-500">{page.url}</p>}
+        {hasTitle && <p className="text-sm break-all text-ink-muted">{page.url}</p>}
         {displayDescription && (
-          <p className="mt-1 line-clamp-2 text-sm break-words text-gray-600">{displayDescription}</p>
+          <p className="mt-1 line-clamp-2 text-sm break-words text-ink-secondary">{displayDescription}</p>
         )}
         {showMetaStatus && page.metaStatus === 'pending' && (
-          <p className="mt-1 text-xs text-gray-400">Fetching metadata…</p>
+          <p className="mt-1 text-xs text-ink-muted">Fetching metadata…</p>
         )}
       </div>
       <TagList tags={tags} />
-      {note && <p className="text-sm break-words whitespace-pre-wrap text-gray-700">{note}</p>}
-      <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500">
+      {note && <p className="text-sm break-words whitespace-pre-wrap text-ink-secondary">{note}</p>}
+      <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
         <Rating rate={rate} />
-        <span className="rounded border border-gray-300 px-2 py-0.5">{isPublic ? 'Public' : 'Private'}</span>
+        <span className="rounded border border-line-strong px-2 py-0.5">{isPublic ? 'Public' : 'Private'}</span>
         <time dateTime={createdAt}>{dateFormat.format(new Date(createdAt))}</time>
         {actions}
       </div>

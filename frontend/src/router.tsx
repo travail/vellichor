@@ -1,20 +1,37 @@
+/* eslint-disable react-refresh/only-export-components */
+import { lazy } from 'react'
 import { createBrowserRouter, type RouteObject } from 'react-router'
 import { RequireSession } from './auth/RequireSession'
-import { AccountSettingsPage } from './routes/AccountSettingsPage'
 import { BookmarkListPage } from './routes/BookmarkListPage'
-import { BookmarkPage } from './routes/BookmarkPage'
-import { ConfirmEmailChangePage } from './routes/ConfirmEmailChangePage'
 import { ErrorPage } from './routes/ErrorPage'
-import { GoogleCallbackPage } from './routes/GoogleCallbackPage'
-import { NewBookmarkPage } from './routes/NewBookmarkPage'
 import { NotFoundPage } from './routes/NotFoundPage'
-import { PasswordResetConfirmPage } from './routes/PasswordResetConfirmPage'
-import { PasswordResetRequestPage } from './routes/PasswordResetRequestPage'
-import { RootLayout } from './routes/RootLayout'
-import { SignInPage } from './routes/SignInPage'
-import { SignUpPage } from './routes/SignUpPage'
-import { UserBookmarksPage } from './routes/UserBookmarksPage'
-import { VerifyEmailPage } from './routes/VerifyEmailPage'
+import { RootLayout, type RouteHandle } from './routes/RootLayout'
+
+const AccountSettingsPage = lazy(() =>
+  import('./routes/AccountSettingsPage').then((m) => ({ default: m.AccountSettingsPage })),
+)
+const BookmarkPage = lazy(() => import('./routes/BookmarkPage').then((m) => ({ default: m.BookmarkPage })))
+const ConfirmEmailChangePage = lazy(() =>
+  import('./routes/ConfirmEmailChangePage').then((m) => ({ default: m.ConfirmEmailChangePage })),
+)
+const GoogleCallbackPage = lazy(() =>
+  import('./routes/GoogleCallbackPage').then((m) => ({ default: m.GoogleCallbackPage })),
+)
+const NewBookmarkPage = lazy(() => import('./routes/NewBookmarkPage').then((m) => ({ default: m.NewBookmarkPage })))
+const PasswordResetConfirmPage = lazy(() =>
+  import('./routes/PasswordResetConfirmPage').then((m) => ({ default: m.PasswordResetConfirmPage })),
+)
+const PasswordResetRequestPage = lazy(() =>
+  import('./routes/PasswordResetRequestPage').then((m) => ({ default: m.PasswordResetRequestPage })),
+)
+const SignInPage = lazy(() => import('./routes/SignInPage').then((m) => ({ default: m.SignInPage })))
+const SignUpPage = lazy(() => import('./routes/SignUpPage').then((m) => ({ default: m.SignUpPage })))
+const UserBookmarksPage = lazy(() =>
+  import('./routes/UserBookmarksPage').then((m) => ({ default: m.UserBookmarksPage })),
+)
+const VerifyEmailPage = lazy(() => import('./routes/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage })))
+
+const title = (value: string): RouteHandle => ({ title: value })
 
 export const routes: RouteObject[] = [
   {
@@ -28,23 +45,31 @@ export const routes: RouteObject[] = [
           {
             element: <RequireSession />,
             children: [
-              { index: true, element: <BookmarkListPage /> },
-              { path: 'bookmarks/new', element: <NewBookmarkPage /> },
-              { path: 'bookmarks/:id', element: <BookmarkPage /> },
-              { path: 'settings', element: <AccountSettingsPage /> },
-              { path: 'settings/email/confirm', element: <ConfirmEmailChangePage /> },
+              { index: true, element: <BookmarkListPage />, handle: title('Bookmarks') },
+              { path: 'bookmarks/new', element: <NewBookmarkPage />, handle: title('New bookmark') },
+              { path: 'bookmarks/:id', element: <BookmarkPage />, handle: title('Edit bookmark') },
+              { path: 'settings', element: <AccountSettingsPage />, handle: title('Account settings') },
+              {
+                path: 'settings/email/confirm',
+                element: <ConfirmEmailChangePage />,
+                handle: title('Confirm email change'),
+              },
             ],
           },
-          { path: 'signin', element: <SignInPage /> },
-          { path: 'signup', element: <SignUpPage /> },
-          { path: 'signup/verify/:token', element: <VerifyEmailPage /> },
-          { path: 'password-reset', element: <PasswordResetRequestPage /> },
-          { path: 'password-reset/confirm', element: <PasswordResetConfirmPage /> },
+          { path: 'signin', element: <SignInPage />, handle: title('Sign in') },
+          { path: 'signup', element: <SignUpPage />, handle: title('Sign up') },
+          { path: 'signup/verify/:token', element: <VerifyEmailPage />, handle: title('Verify email') },
+          { path: 'password-reset', element: <PasswordResetRequestPage />, handle: title('Reset password') },
+          {
+            path: 'password-reset/confirm',
+            element: <PasswordResetConfirmPage />,
+            handle: title('Set a new password'),
+          },
           // GOOGLE_REDIRECT_URL points here.
-          { path: 'auth/google/callback', element: <GoogleCallbackPage /> },
+          { path: 'auth/google/callback', element: <GoogleCallbackPage />, handle: title('Google sign-in') },
           // /@{username}
           { path: ':handle', element: <UserBookmarksPage /> },
-          { path: '*', element: <NotFoundPage /> },
+          { path: '*', element: <NotFoundPage />, handle: title('Page not found') },
         ],
       },
     ],

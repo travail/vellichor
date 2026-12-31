@@ -14,17 +14,21 @@ export function TagInput({
   draft,
   onDraftChange,
   onComposingChange,
+  externalError,
 }: {
   value: string[]
   onChange: (tags: string[]) => void
   draft: string
   onDraftChange: (draft: string) => void
   onComposingChange?: (composing: boolean) => void
+  externalError?: string
 }) {
   const inputId = useId()
+  const errorId = useId()
   const [open, setOpen] = useState(false)
   const [composing, setComposing] = useState(false)
   const [inlineError, setInlineError] = useState<string>()
+  const displayedError = inlineError ?? externalError
 
   const { suggestions, error, reload } = useTagSuggestions(draft, open && !composing)
   const filteredSuggestions = suggestions.filter((name) => !value.includes(name))
@@ -77,14 +81,14 @@ export function TagInput({
           {value.map((tag) => (
             <li
               key={tag}
-              className="inline-flex items-center gap-1 rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-800"
+              className="inline-flex items-center gap-1 rounded bg-surface-muted px-2 py-0.5 text-xs text-ink"
             >
               <span className="break-all">{tag}</span>
               <button
                 type="button"
                 aria-label={`Remove tag ${tag}`}
                 onClick={() => removeTag(tag)}
-                className="rounded px-0.5 text-gray-500 hover:bg-gray-200 hover:text-gray-800"
+                className="rounded px-0.5 text-ink-muted hover:bg-line hover:text-ink"
               >
                 ×
               </button>
@@ -112,11 +116,13 @@ export function TagInput({
         }}
         onUnhandledKeyDown={handleUnhandledKeyDown}
         openOnChangeOnlyWhenFocused
+        ariaInvalid={displayedError !== undefined}
+        ariaDescribedBy={displayedError ? errorId : undefined}
       />
 
-      {inlineError && (
-        <p role="alert" className="text-xs text-red-700">
-          {inlineError}
+      {displayedError && (
+        <p id={errorId} role="alert" className="text-xs text-danger-text">
+          {displayedError}
         </p>
       )}
       {error && (

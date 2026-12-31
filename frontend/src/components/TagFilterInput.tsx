@@ -69,7 +69,7 @@ export function TagFilterInput({
               aria-label="Clear tag"
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => commit('')}
-              className="absolute top-1/2 right-2 -translate-y-1/2 rounded px-1 text-xs text-gray-500 hover:bg-gray-100 hover:text-gray-800"
+              className="absolute top-1/2 right-2 -translate-y-1/2 rounded px-1 text-xs text-ink-muted hover:bg-surface-muted hover:text-ink"
             >
               ×
             </button>

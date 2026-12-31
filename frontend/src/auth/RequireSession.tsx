@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router'
 import { ErrorNotice } from '../components/ErrorNotice'
+import { PageSkeleton } from '../components/Skeleton'
 import { useAuth, type SignInState } from './auth-context'
 
 /** Layout route for the pages that need a signed-in user. */
@@ -13,7 +14,7 @@ export function RequireSession() {
       return <Navigate to="/signin" replace state={state} />
     }
     case 'loading':
-      return <p className="text-gray-500">Loading…</p>
+      return <PageSkeleton />
     case 'error':
       return <ErrorNotice error={auth.error} onRetry={retry} />
     case 'signed-in':

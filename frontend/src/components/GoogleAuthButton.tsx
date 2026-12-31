@@ -63,7 +63,7 @@ export function GoogleAuthButton({ label, from, disabled, onPendingChange, onErr
         {label}
       </button>
       {unavailable && (
-        <p role="status" className="mt-2 text-sm text-gray-600">
+        <p role="status" className="mt-2 text-sm text-ink-muted">
           Google sign-in is not set up on this server.
         </p>
       )}

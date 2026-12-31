@@ -4,7 +4,7 @@ import type { Bookmark, BookmarkList } from '../api/bookmarks'
 import { BookmarkItem } from './BookmarkItem'
 import { PAGE_SIZE } from './bookmarkPagination'
 
-const linkClass = 'rounded border border-gray-300 px-3 py-1 hover:bg-gray-50'
+const linkClass = 'rounded border border-line-strong bg-surface px-3 py-1 text-ink hover:bg-surface-subtle'
 
 interface PaginatedBookmarkListProps {
   data: BookmarkList
@@ -28,9 +28,9 @@ export function PaginatedBookmarkList({
 
   return (
     <>
-      {data.total === 0 && <p className="text-gray-500">{emptyMessage}</p>}
+      {data.total === 0 && <p className="text-ink-muted">{emptyMessage}</p>}
       {data.total > 0 && data.items.length === 0 && (
-        <p className="text-gray-500">
+        <p className="text-ink-muted">
           There is nothing on this page.{' '}
           <Link to={pageTo(1)} className="underline">
             Go to the first page
@@ -38,7 +38,7 @@ export function PaginatedBookmarkList({
         </p>
       )}
       {data.items.length > 0 && (
-        <ul className="divide-y divide-gray-200">
+        <ul className="divide-y divide-line">
           {data.items.map((bookmark) => (
             <li key={bookmark.id}>
               <BookmarkItem bookmark={bookmark} showMetaStatus={showMetaStatus} actions={renderActions?.(bookmark)} />
@@ -56,7 +56,7 @@ export function PaginatedBookmarkList({
               </Link>
             )}
           </span>
-          <span className="text-gray-500">
+          <span className="text-ink-muted">
             Page {page} of {pageCount}
           </span>
           <span>

@@ -10,6 +10,8 @@ export const MAX_CUSTOM_TITLE_LENGTH = 255
 export const MAX_CUSTOM_DESCRIPTION_LENGTH = 1000
 
 export type BookmarkFieldValues = Omit<BookmarkInput, 'url'>
+export type BookmarkFieldErrorKey = 'url' | 'customTitle' | 'customDescription' | 'tags' | 'note'
+export type BookmarkFieldErrors = Partial<Record<BookmarkFieldErrorKey, string>>
 
 /** Returns true when value contains a C0/C1/DEL control character (code point check avoids no-control-regex). */
 export function hasControlCharacter(value: string): boolean {
@@ -93,28 +95,40 @@ export function readBookmarkFields(data: FormData, tags: string[] = []): Bookmar
   }
 }
 
-// The generated request validation of the backend answers without a message
-// that can be shown, so what it rejects is checked here first.
-export function validateBookmarkFields({
+/** Validates bookmark fields and returns errors keyed by field name. */
+export function validateBookmarkFieldErrors({
   tags,
   note,
   customTitle,
   customDescription,
-}: BookmarkFieldValues): string | undefined {
+}: BookmarkFieldValues): BookmarkFieldErrors {
+  const errors: BookmarkFieldErrors = {}
   if (tags) {
     if (tags.length > MAX_TAGS_PER_BOOKMARK) {
-      return `At most ${MAX_TAGS_PER_BOOKMARK} tags are allowed.`
-    }
-    for (const tag of tags) {
-      const tagError = validateTagName(tag)
-      if (tagError) return tagError
+      errors.tags = `At most ${MAX_TAGS_PER_BOOKMARK} tags are allowed.`
+    } else {
+      for (const tag of tags) {
+        const tagError = validateTagName(tag)
+        if (tagError) {
+          errors.tags = tagError
+          break
+        }
+      }
     }
   }
   if (note && [...note].length > MAX_NOTE_LENGTH) {
-    return `The memo must be at most ${MAX_NOTE_LENGTH} characters.`
+    errors.note = `The memo must be at most ${MAX_NOTE_LENGTH} characters.`
   }
   const titleError = validateCustomTitle(customTitle)
-  if (titleError) return titleError
+  if (titleError) errors.customTitle = titleError
   const descError = validateCustomDescription(customDescription)
-  if (descError) return descError
+  if (descError) errors.customDescription = descError
+  return errors
+}
+
+// The generated request validation of the backend answers without a message
+// that can be shown, so what it rejects is checked here first.
+export function validateBookmarkFields(fields: BookmarkFieldValues): string | undefined {
+  const errors = validateBookmarkFieldErrors(fields)
+  return errors.tags ?? errors.note ?? errors.customTitle ?? errors.customDescription
 }
