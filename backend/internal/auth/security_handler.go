@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/travail/vellichor/backend/internal/api"
+	"github.com/travail/vellichor/backend/internal/httpmw"
 )
 
 // userIDContextKey is the context key under which the authenticated user ID
@@ -63,7 +64,10 @@ func (s *SecurityHandler) HandleCookieAuth(ctx context.Context, _ api.OperationN
 		currentVersion, err := s.versions.GetUserTokenVersion(ctx, claims.UserID)
 		if err != nil {
 			if !errors.Is(err, pgx.ErrNoRows) {
-				slog.ErrorContext(ctx, "failed to check token version", "error", err)
+				slog.ErrorContext(ctx, "failed to check token version",
+					"request_id", httpmw.RequestIDFromContext(ctx),
+					"error", err,
+				)
 			}
 			return ctx, err
 		}

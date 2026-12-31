@@ -267,6 +267,17 @@ func TestEmailChangeFlowAndCrossPurposeProtection(t *testing.T) {
 	if err != nil || reloaded.Email != newEmail {
 		t.Fatalf("reloaded email = %q (err=%v), want %q", reloaded.Email, err, newEmail)
 	}
+	if reloaded.TokenVersion != u.TokenVersion+1 {
+		t.Errorf("token_version after email change = %d, want %d", reloaded.TokenVersion, u.TokenVersion+1)
+	}
+	oldJWT, err := h.tokens.Issue(u.ID, u.TokenVersion)
+	if err != nil {
+		t.Fatalf("Issue old JWT: %v", err)
+	}
+	sec := auth.NewSecurityHandler(h.tokens, auth.WithTokenVersionChecker(h.store))
+	if _, err := sec.HandleCookieAuth(ctx, api.GetMeOperation, api.CookieAuth{APIKey: oldJWT}); err == nil {
+		t.Error("HandleCookieAuth with pre-email-change JWT succeeded, want error")
+	}
 	var tokenCount int
 	if err := h.pool.QueryRow(ctx, "SELECT COUNT(*) FROM verification_tokens WHERE user_id = $1", u.ID).Scan(&tokenCount); err != nil {
 		t.Fatalf("count tokens: %v", err)
@@ -355,6 +366,17 @@ func TestPasswordResetFlow(t *testing.T) {
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(reloaded.PasswordHash.String), []byte("brand-new-password-456")); err != nil {
 		t.Errorf("new password did not match stored hash: %v", err)
+	}
+	if reloaded.TokenVersion != u.TokenVersion+1 {
+		t.Errorf("token_version after password reset = %d, want %d", reloaded.TokenVersion, u.TokenVersion+1)
+	}
+	oldJWT, err := h.tokens.Issue(u.ID, u.TokenVersion)
+	if err != nil {
+		t.Fatalf("Issue old JWT: %v", err)
+	}
+	sec := auth.NewSecurityHandler(h.tokens, auth.WithTokenVersionChecker(h.store))
+	if _, err := sec.HandleCookieAuth(ctx, api.GetMeOperation, api.CookieAuth{APIKey: oldJWT}); err == nil {
+		t.Error("HandleCookieAuth with pre-password-reset JWT succeeded, want error")
 	}
 	var remaining int
 	if err := h.pool.QueryRow(ctx, "SELECT COUNT(*) FROM verification_tokens WHERE user_id = $1", u.ID).Scan(&remaining); err != nil {

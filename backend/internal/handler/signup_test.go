@@ -242,6 +242,30 @@ func TestSignUp(t *testing.T) {
 		}
 	})
 
+	t.Run("repeated signup for the same email replaces pending token case-insensitively", func(t *testing.T) {
+		email := uniqueEmail()
+		upper := "  " + strings.ToUpper(email) + "  "
+
+		for _, input := range []string{email, upper} {
+			res, err := h.SignUp(ctx, &api.SignUpInput{Email: input})
+			if err != nil {
+				t.Fatalf("SignUp(%q): %v", input, err)
+			}
+			if _, ok := res.(*api.SignUpNoContent); !ok {
+				t.Fatalf("SignUp(%q) result = %#v, want *api.SignUpNoContent", input, res)
+			}
+		}
+
+		var count int
+		emailHash := h.emailCipher.HashEmail(email)
+		if err := h.pool.QueryRow(ctx, "SELECT COUNT(*) FROM verification_tokens WHERE purpose = 'signup' AND email_hash = $1", emailHash).Scan(&count); err != nil {
+			t.Fatalf("count signup tokens by email_hash: %v", err)
+		}
+		if count != 1 {
+			t.Errorf("pending signup token count = %d, want 1", count)
+		}
+	})
+
 	t.Run("email already registered returns 204 without creating a verification token", func(t *testing.T) {
 		email := uniqueEmail()
 		cleanupUserByEmail(t, h, email)
