@@ -22,6 +22,32 @@ type TokenVersionChecker interface {
 	GetUserTokenVersion(ctx context.Context, userID uuid.UUID) (int32, error)
 }
 
+// APITokenChecker validates a Personal Access Token against the backing store
+// and enforces the required scope. It must return httpmw.ErrInsufficientScope
+// when the token is valid but lacks requiredScope.
+type APITokenChecker interface {
+	AuthenticateAPIToken(ctx context.Context, rawToken, requiredScope string) (uuid.UUID, error)
+}
+
+const (
+	// ScopeBookmarksRead grants read access to bookmarks and tags.
+	ScopeBookmarksRead = "bookmarks:read"
+	// ScopeBookmarksWrite grants write access to bookmarks.
+	ScopeBookmarksWrite = "bookmarks:write"
+)
+
+var operationScopes = map[api.OperationName]string{
+	api.ListTagsOperation:            ScopeBookmarksRead,
+	api.ListBookmarksOperation:       ScopeBookmarksRead,
+	api.GetBookmarkOperation:         ScopeBookmarksRead,
+	api.ExportBookmarksOperation:     ScopeBookmarksRead,
+	api.CreateBookmarkOperation:      ScopeBookmarksWrite,
+	api.UpdateBookmarkOperation:      ScopeBookmarksWrite,
+	api.DeleteBookmarkOperation:      ScopeBookmarksWrite,
+	api.RefreshBookmarkMetaOperation: ScopeBookmarksWrite,
+	api.ImportBookmarksOperation:     ScopeBookmarksWrite,
+}
+
 // SecurityHandlerOption configures optional SecurityHandler behavior.
 type SecurityHandlerOption func(*SecurityHandler)
 
@@ -33,11 +59,19 @@ func WithTokenVersionChecker(checker TokenVersionChecker) SecurityHandlerOption 
 	}
 }
 
-// SecurityHandler implements api.SecurityHandler's cookieAuth scheme by
-// validating JWTs carried in the vellichor_access HttpOnly cookie.
+// WithAPITokenChecker enables Personal Access Token (Bearer) authentication.
+func WithAPITokenChecker(checker APITokenChecker) SecurityHandlerOption {
+	return func(s *SecurityHandler) {
+		s.apiTokens = checker
+	}
+}
+
+// SecurityHandler implements api.SecurityHandler's cookieAuth and bearerAuth
+// schemes.
 type SecurityHandler struct {
-	tokens   *TokenService
-	versions TokenVersionChecker
+	tokens    *TokenService
+	versions  TokenVersionChecker
+	apiTokens APITokenChecker
 }
 
 // NewSecurityHandler builds a SecurityHandler backed by tokens.
@@ -78,8 +112,26 @@ func (s *SecurityHandler) HandleCookieAuth(ctx context.Context, _ api.OperationN
 	return context.WithValue(ctx, userIDContextKey{}, claims.UserID), nil
 }
 
+// HandleBearerAuth implements api.SecurityHandler. When apiTokens is nil, it
+// fails closed by returning an error. On valid token with missing scope it
+// returns httpmw.ErrInsufficientScope so httpmw.NewErrorHandler responds 403.
+func (s *SecurityHandler) HandleBearerAuth(ctx context.Context, operationName api.OperationName, t api.BearerAuth) (context.Context, error) {
+	if s.apiTokens == nil {
+		return ctx, errors.New("auth: api token authentication not configured")
+	}
+	requiredScope, ok := operationScopes[operationName]
+	if !ok {
+		return ctx, errors.New("auth: bearer auth not permitted for operation")
+	}
+	userID, err := s.apiTokens.AuthenticateAPIToken(ctx, t.Token, requiredScope)
+	if err != nil {
+		return ctx, err
+	}
+	return context.WithValue(ctx, userIDContextKey{}, userID), nil
+}
+
 // UserIDFromContext returns the authenticated user ID stashed into ctx by
-// HandleCookieAuth, if any.
+// HandleCookieAuth or HandleBearerAuth, if any.
 func UserIDFromContext(ctx context.Context) (uuid.UUID, bool) {
 	userID, ok := ctx.Value(userIDContextKey{}).(uuid.UUID)
 	return userID, ok

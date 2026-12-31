@@ -109,6 +109,15 @@ func TestNewErrorHandler(t *testing.T) {
 			wantMessage: "request body too large",
 		},
 		{
+			name: "insufficient scope wrapped by SecurityError",
+			err: &ogenerrors.SecurityError{
+				Err: ErrInsufficientScope,
+			},
+			wantStatus:  http.StatusForbidden,
+			wantCode:    "insufficient_scope",
+			wantMessage: "insufficient scope",
+		},
+		{
 			name:        "internal error hides details",
 			err:         errors.New("pq: secret db detail"),
 			wantStatus:  http.StatusInternalServerError,

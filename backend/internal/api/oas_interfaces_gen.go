@@ -21,6 +21,10 @@ type ConfirmPasswordResetRes interface {
 	confirmPasswordResetRes()
 }
 
+type CreateAPITokenRes interface {
+	createAPITokenRes()
+}
+
 type CreateBookmarkRes interface {
 	createBookmarkRes()
 }
@@ -53,6 +57,10 @@ type ImportBookmarksRes interface {
 	importBookmarksRes()
 }
 
+type ListAPITokensRes interface {
+	listAPITokensRes()
+}
+
 type ListBookmarksRes interface {
 	listBookmarksRes()
 }
@@ -83,6 +91,10 @@ type RequestEmailChangeRes interface {
 
 type RequestPasswordResetRes interface {
 	requestPasswordResetRes()
+}
+
+type RevokeAPITokenRes interface {
+	revokeAPITokenRes()
 }
 
 type SignInRes interface {

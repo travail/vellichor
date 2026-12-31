@@ -19,6 +19,7 @@ type Querier interface {
 	ClaimPendingPages(ctx context.Context, arg ClaimPendingPagesParams) ([]Page, error)
 	ConsumeOAuthState(ctx context.Context, nonceHash string) (string, error)
 	ConsumeRefreshToken(ctx context.Context, id uuid.UUID) (int64, error)
+	CountActiveAPITokensByUserID(ctx context.Context, arg CountActiveAPITokensByUserIDParams) (int64, error)
 	// The filter conditions must stay identical to ListBookmarksWithPageByUserID so
 	// that total matches the listed rows. q is a LIKE pattern (callers escape
 	// \, % and _); every filter is skipped when its parameter is NULL.
@@ -33,6 +34,7 @@ type Querier interface {
 	CountBookmarksByUserID(ctx context.Context, arg CountBookmarksByUserIDParams) (int64, error)
 	CountPagesByMetaStatus(ctx context.Context) ([]CountPagesByMetaStatusRow, error)
 	CountPublicBookmarksByUserID(ctx context.Context, userID uuid.UUID) (int64, error)
+	CreateAPIToken(ctx context.Context, arg CreateAPITokenParams) (ApiToken, error)
 	CreateBookmark(ctx context.Context, arg CreateBookmarkParams) (Bookmark, error)
 	CreateBookmarkTag(ctx context.Context, arg CreateBookmarkTagParams) error
 	CreateBookmarkTags(ctx context.Context, arg CreateBookmarkTagsParams) error
@@ -62,6 +64,7 @@ type Querier interface {
 	DeleteUserVerificationTokens(ctx context.Context, userID pgtype.UUID) error
 	DeleteUserVerificationTokensByPurpose(ctx context.Context, arg DeleteUserVerificationTokensByPurposeParams) error
 	DeleteVerificationToken(ctx context.Context, id uuid.UUID) (int64, error)
+	GetAPITokenByHash(ctx context.Context, tokenHash string) (ApiToken, error)
 	GetBookmarkWithPageByIDAndUserID(ctx context.Context, arg GetBookmarkWithPageByIDAndUserIDParams) (GetBookmarkWithPageByIDAndUserIDRow, error)
 	// Same columns as GetBookmarkWithPageByIDAndUserID. FOR UPDATE OF b locks the
 	// bookmarks row only: pages rows are shared by every user who bookmarked the
@@ -94,6 +97,7 @@ type Querier interface {
 	// Sets google_sub only while it is still unset, so two concurrent callbacks
 	// cannot overwrite each other; no row is returned when it was already set.
 	LinkGoogleSub(ctx context.Context, arg LinkGoogleSubParams) (User, error)
+	ListAPITokensByUserID(ctx context.Context, userID uuid.UUID) ([]ApiToken, error)
 	// id is the tie-breaker so that pages stay stable when created_at collides.
 	// The filter conditions must stay identical to CountBookmarksByUserID.
 	ListBookmarksWithPageByUserID(ctx context.Context, arg ListBookmarksWithPageByUserIDParams) ([]ListBookmarksWithPageByUserIDRow, error)
@@ -106,14 +110,17 @@ type Querier interface {
 	// Same columns as ListBookmarksWithPageByUserID, restricted to public bookmarks.
 	ListPublicBookmarksWithPageByUserID(ctx context.Context, arg ListPublicBookmarksWithPageByUserIDParams) ([]ListPublicBookmarksWithPageByUserIDRow, error)
 	ListTagsByUserID(ctx context.Context, arg ListTagsByUserIDParams) ([]Tag, error)
+	LockUserForAPITokenCreate(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	// Schedules a manual metadata refresh when allowed:
 	//   - fetched/failed pages after a 1-minute cooldown since meta_fetched_at
 	//   - pending pages only when waiting on backoff (meta_attempts > 0 and
 	//     meta_next_retry_at beyond the lease window) after the 1-minute cooldown
 	// Returns no rows when skipped due to cooldown, initial queue wait, or active lease.
 	RequestPageMetaRefresh(ctx context.Context, arg RequestPageMetaRefreshParams) (Page, error)
+	RevokeAPITokenByIDAndUserID(ctx context.Context, arg RevokeAPITokenByIDAndUserIDParams) (int64, error)
 	RevokeRefreshTokenFamily(ctx context.Context, familyID uuid.UUID) error
 	RevokeUserRefreshTokens(ctx context.Context, userID uuid.UUID) error
+	TouchAPITokenLastUsed(ctx context.Context, id uuid.UUID) error
 	// Updates the owner-scoped mutable fields of a bookmark. Tags live in bookmark_tags.
 	UpdateBookmarkRateNoteAndVisibility(ctx context.Context, arg UpdateBookmarkRateNoteAndVisibilityParams) (pgtype.Timestamptz, error)
 	// Records a failed fetch attempt. Transitions to 'failed' immediately when

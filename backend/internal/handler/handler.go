@@ -18,6 +18,7 @@ type Handler struct {
 	bookmarks  *service.BookmarkService
 	auth       *service.AuthService
 	tags       *service.TagService
+	apiTokens  *service.APITokenService
 	sessionCfg auth.SessionCookieConfig
 }
 
@@ -27,6 +28,11 @@ type Option func(*Handler)
 // WithSessionCookieConfig configures session cookie attributes and TTLs.
 func WithSessionCookieConfig(cfg auth.SessionCookieConfig) Option {
 	return func(h *Handler) { h.sessionCfg = cfg }
+}
+
+// WithAPITokenService wires Personal Access Token management operations.
+func WithAPITokenService(svc *service.APITokenService) Option {
+	return func(h *Handler) { h.apiTokens = svc }
 }
 
 // New builds a Handler backed by the application services.
