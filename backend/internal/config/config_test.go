@@ -55,6 +55,9 @@ func TestFromEnv_ReadsAllVariables(t *testing.T) {
 	if cfg.TrustProxy {
 		t.Error("TrustProxy = true, want default false")
 	}
+	if cfg.TrustedProxyHops != 1 {
+		t.Errorf("TrustedProxyHops = %d, want default 1", cfg.TrustedProxyHops)
+	}
 }
 
 func TestFromEnv_JWTSecretIsBase64Decoded(t *testing.T) {
@@ -74,6 +77,7 @@ func TestFromEnv_OptionalSecuritySettings(t *testing.T) {
 	m := validEnv()
 	m[EnvCookieSecure] = "false"
 	m[EnvTrustProxy] = "true"
+	m[EnvTrustedProxyHops] = "2"
 	m[EnvAllowedOrigins] = " https://a.example , https://b.example "
 
 	cfg, err := FromEnv(env(m))
@@ -85,6 +89,9 @@ func TestFromEnv_OptionalSecuritySettings(t *testing.T) {
 	}
 	if !cfg.TrustProxy {
 		t.Error("TrustProxy = false, want true")
+	}
+	if cfg.TrustedProxyHops != 2 {
+		t.Errorf("TrustedProxyHops = %d, want 2", cfg.TrustedProxyHops)
 	}
 	if len(cfg.AllowedOrigins) != 2 || cfg.AllowedOrigins[0] != "https://a.example" || cfg.AllowedOrigins[1] != "https://b.example" {
 		t.Errorf("AllowedOrigins = %v", cfg.AllowedOrigins)
@@ -134,6 +141,9 @@ func TestFromEnv_Faults(t *testing.T) {
 		{"EMAIL_CIPHER_KEY 33 bytes", func(m map[string]string) { m[EnvEmailCipherKey] = keyB64(33) }, "EMAIL_CIPHER_KEY: must decode to 32 bytes, got 33"},
 		{"invalid COOKIE_SECURE", func(m map[string]string) { m[EnvCookieSecure] = "maybe" }, "COOKIE_SECURE: must be a boolean"},
 		{"invalid TRUST_PROXY", func(m map[string]string) { m[EnvTrustProxy] = "nope" }, "TRUST_PROXY: must be a boolean"},
+		{"TRUSTED_PROXY_HOPS zero", func(m map[string]string) { m[EnvTrustedProxyHops] = "0" }, "TRUSTED_PROXY_HOPS: must be a positive integer"},
+		{"TRUSTED_PROXY_HOPS negative", func(m map[string]string) { m[EnvTrustedProxyHops] = "-1" }, "TRUSTED_PROXY_HOPS: must be a positive integer"},
+		{"TRUSTED_PROXY_HOPS non-numeric", func(m map[string]string) { m[EnvTrustedProxyHops] = "abc" }, "TRUSTED_PROXY_HOPS: must be a positive integer"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

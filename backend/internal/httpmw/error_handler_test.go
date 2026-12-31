@@ -100,6 +100,15 @@ func TestNewErrorHandler(t *testing.T) {
 			wantMessage: "not implemented",
 		},
 		{
+			name: "max bytes error wrapped by DecodeRequestError",
+			err: &ogenerrors.DecodeRequestError{
+				Err: &http.MaxBytesError{Limit: 1024},
+			},
+			wantStatus:  http.StatusRequestEntityTooLarge,
+			wantCode:    "payload_too_large",
+			wantMessage: "request body too large",
+		},
+		{
 			name:        "internal error hides details",
 			err:         errors.New("pq: secret db detail"),
 			wantStatus:  http.StatusInternalServerError,

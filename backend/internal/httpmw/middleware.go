@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -75,6 +77,97 @@ func AccessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 				"duration_ms", time.Since(start).Milliseconds(),
 				"request_id", RequestIDFromContext(r.Context()),
 			)
+		})
+	}
+}
+
+// defaultContentSecurityPolicy allows self-hosted assets and external favicon
+// images fetched by BookmarkFavicon while forbidding inline scripts and framing.
+const defaultContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' http: https: data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+
+// SecurityHeaders sets defensive HTTP response headers on every response.
+// Strict-Transport-Security is emitted only when the request arrived over HTTPS
+// (either directly via TLS or, when trustProxy is true, via X-Forwarded-Proto).
+func SecurityHeaders(trustProxy bool) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			h := w.Header()
+			h.Set("X-Content-Type-Options", "nosniff")
+			h.Set("X-Frame-Options", "DENY")
+			h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+			h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+			h.Set("Content-Security-Policy", defaultContentSecurityPolicy)
+			if isHTTPSRequest(r, trustProxy) {
+				h.Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// isHTTPSRequest reports whether r was received over HTTPS, matching the
+// X-Forwarded-Proto parsing rules in internal/auth/csrf.go. Multi-proxy
+// deployments are expected to normalize X-Forwarded-Proto at the trusted proxy.
+func isHTTPSRequest(r *http.Request, trustProxy bool) bool {
+	if r.TLS != nil {
+		return true
+	}
+	if !trustProxy {
+		return false
+	}
+	if proto := r.Header.Get("X-Forwarded-Proto"); proto != "" {
+		first, _, _ := strings.Cut(proto, ",")
+		return strings.EqualFold(strings.TrimSpace(first), "https")
+	}
+	return false
+}
+
+// MaxBodyBytes wraps r.Body with http.MaxBytesReader so handlers reject
+// oversized payloads before buffering them into memory.
+func MaxBodyBytes(limit int64) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Body != nil {
+				r.Body = http.MaxBytesReader(w, r.Body, limit)
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// Recover catches panics from downstream handlers, logs them with a stack
+// trace, and writes a 500 JSON error response when headers have not yet been
+// sent. http.ErrAbortHandler is re-panicked as required by net/http.
+func Recover(logger *slog.Logger) func(http.Handler) http.Handler {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			rw, ok := w.(*responseWriter)
+			if !ok {
+				rw = &responseWriter{ResponseWriter: w}
+			}
+			defer func() {
+				rec := recover()
+				if rec == nil {
+					return
+				}
+				if rec == http.ErrAbortHandler {
+					panic(rec)
+				}
+				logger.ErrorContext(r.Context(), "panic recovered",
+					"request_id", RequestIDFromContext(r.Context()),
+					"method", r.Method,
+					"path", r.URL.Path,
+					"panic", rec,
+					"stack", string(debug.Stack()),
+				)
+				if !rw.wroteHeader {
+					WriteError(r.Context(), rw, http.StatusInternalServerError, "internal_error", "internal server error")
+				}
+			}()
+			next.ServeHTTP(rw, r)
 		})
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -40,6 +41,13 @@ import (
 // shutdownTimeout is how long in-flight requests get to finish once a
 // shutdown signal arrives before the server is closed forcibly.
 const shutdownTimeout = 10 * time.Second
+
+// cleanupShutdownTimeout bounds how long shutdown waits for background
+// workers and cleanup goroutines to exit.
+const cleanupShutdownTimeout = 5 * time.Second
+
+// maxAPIBodyBytes caps the size of incoming /api/ request bodies.
+const maxAPIBodyBytes = 1 << 20 // 1 MiB
 
 // HTTP server timeouts guard against slowloris and stuck connections.
 const (
@@ -154,15 +162,21 @@ func run(logger *slog.Logger) error {
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		metaWorker.Run(cleanupCtx)
+		runSafe(logger, "pagemeta-worker", func() {
+			metaWorker.Run(cleanupCtx)
+		})
 	}()
 	go func() {
 		defer wg.Done()
-		cleanup.RunVerificationTokens(cleanupCtx, store, verificationTokenCleanupInterval)
+		runSafe(logger, "cleanup-verification-tokens", func() {
+			cleanup.RunVerificationTokens(cleanupCtx, store, verificationTokenCleanupInterval)
+		})
 	}()
 	go func() {
 		defer wg.Done()
-		cleanup.RunAuthRecords(cleanupCtx, store, authRecordCleanupInterval)
+		runSafe(logger, "cleanup-auth-records", func() {
+			cleanup.RunAuthRecords(cleanupCtx, store, authRecordCleanupInterval)
+		})
 	}()
 
 	rules := defaultRateLimitRules()
@@ -170,21 +184,31 @@ func run(logger *slog.Logger) error {
 		wg.Add(1)
 		go func(l *ratelimit.Limiter) {
 			defer wg.Done()
-			l.RunCleanup(cleanupCtx, authRecordCleanupInterval, rateLimitMaxIdle)
+			runSafe(logger, "cleanup-ratelimit", func() {
+				l.RunCleanup(cleanupCtx, authRecordCleanupInterval, rateLimitMaxIdle)
+			})
 		}(r.Limiter)
 	}
-	// Defers run LIFO, so cancelCleanup and wg.Wait finish before pool.Close.
-	defer wg.Wait()
+	// Defers run LIFO, so cancelCleanup and waitWithTimeout finish before pool.Close.
+	defer waitWithTimeout(logger, &wg, cleanupShutdownTimeout)
 	defer cancelCleanup()
 
 	opts := rootOptions{
-		rateLimitRules: rules,
-		allowedOrigins: cfg.AllowedOrigins,
-		trustProxy:     cfg.TrustProxy,
-		readyCheck:     pool.Ping,
+		rateLimitRules:   rules,
+		allowedOrigins:   cfg.AllowedOrigins,
+		trustProxy:       cfg.TrustProxy,
+		trustedProxyHops: cfg.TrustedProxyHops,
+		readyCheck:       pool.Ping,
 	}
 	root := newRootHandler(server, staticFS, opts)
-	return serve(ctx, cfg.ServerAddr, httpmw.RequestID(httpmw.AccessLog(logger)(root)))
+	handlerChain := httpmw.RequestID(
+		httpmw.AccessLog(logger)(
+			httpmw.Recover(logger)(
+				httpmw.SecurityHeaders(cfg.TrustProxy)(root),
+			),
+		),
+	)
+	return serve(ctx, cfg.ServerAddr, handlerChain)
 }
 
 // validateStaticDir checks that dir exists and contains an index.html file so
@@ -209,10 +233,11 @@ func validateStaticDir(dir string) error {
 }
 
 type rootOptions struct {
-	rateLimitRules []ratelimit.Rule
-	allowedOrigins []string
-	trustProxy     bool
-	readyCheck     func(context.Context) error
+	rateLimitRules   []ratelimit.Rule
+	allowedOrigins   []string
+	trustProxy       bool
+	trustedProxyHops int
+	readyCheck       func(context.Context) error
 }
 
 func defaultRateLimitRules() []ratelimit.Rule {
@@ -230,6 +255,13 @@ func defaultRateLimitRules() []ratelimit.Rule {
 		{Method: http.MethodPost, Path: "/api/users/me/email-change", Limiter: ratelimit.New(5, time.Minute)},
 		{Method: http.MethodPost, Path: "/api/users/me/email-change/confirm", Limiter: ratelimit.New(10, time.Minute)},
 		{Method: http.MethodDelete, Path: "/api/users/me", Limiter: ratelimit.New(5, time.Minute)},
+		{Method: http.MethodGet, Path: "/api/bookmarks/export", Limiter: ratelimit.New(5, time.Minute)},
+		{Method: http.MethodGet, Path: "/api/bookmarks/@", Prefix: true, Limiter: ratelimit.New(30, time.Minute)},
+		{Method: http.MethodGet, Path: "/api/bookmarks", Limiter: ratelimit.New(60, time.Minute)},
+		{Method: http.MethodPost, Path: "/api/bookmarks", Limiter: ratelimit.New(30, time.Minute)},
+		{Method: http.MethodPut, Path: "/api/bookmarks/", Prefix: true, Limiter: ratelimit.New(30, time.Minute)},
+		// Currently only POST /api/bookmarks/{id}/refresh-meta matches this prefix.
+		{Method: http.MethodPost, Path: "/api/bookmarks/", Prefix: true, Limiter: ratelimit.New(10, time.Minute)},
 	}
 }
 
@@ -265,10 +297,15 @@ func newRootHandler(apiHandler http.Handler, staticFS fs.FS, opts rootOptions) h
 	wrapped := ratelimit.Middleware(
 		opts.rateLimitRules,
 		opts.trustProxy,
+		opts.trustedProxyHops,
 		auth.CSRFMiddleware(
 			opts.allowedOrigins,
 			opts.trustProxy,
-			auth.CookieJarMiddleware(http.StripPrefix("/api", apiHandler)),
+			auth.CookieJarMiddleware(
+				httpmw.MaxBodyBytes(maxAPIBodyBytes)(
+					http.StripPrefix("/api", apiHandler),
+				),
+			),
 		),
 	)
 	mux.Handle("/api/", wrapped)
@@ -344,6 +381,44 @@ func newHTTPServer(addr string, handler http.Handler) *http.Server {
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
 		IdleTimeout:       idleTimeout,
+	}
+}
+
+// runSafe executes fn and recovers any panic, logging it with a stack trace so
+// a single background worker failure does not crash the server process.
+func runSafe(logger *slog.Logger, name string, fn func()) {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	defer func() {
+		if rec := recover(); rec != nil {
+			logger.Error("background worker panicked",
+				"worker", name,
+				"panic", rec,
+				"stack", string(debug.Stack()),
+			)
+		}
+	}()
+	fn()
+}
+
+// waitWithTimeout waits for wg to finish up to timeout and logs a warning if
+// the deadline expires.
+func waitWithTimeout(logger *slog.Logger, wg *sync.WaitGroup, timeout time.Duration) {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		logger.Warn("background workers did not stop before timeout", "timeout", timeout)
 	}
 }
 

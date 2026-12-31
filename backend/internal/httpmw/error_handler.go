@@ -37,6 +37,13 @@ func WriteError(ctx context.Context, w http.ResponseWriter, status int, code, me
 // unified Error schema without exposing internal operation details.
 func NewErrorHandler() ogenerrors.ErrorHandler {
 	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, err error) {
+		// Check *http.MaxBytesError before ogenerrors.ErrorCode because ogen wraps
+		// body-read errors in DecodeRequestError whose Code() is 400.
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			WriteError(ctx, w, http.StatusRequestEntityTooLarge, "payload_too_large", "request body too large")
+			return
+		}
 		status := ogenerrors.ErrorCode(err)
 		switch status {
 		case http.StatusBadRequest:
