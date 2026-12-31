@@ -1,9 +1,12 @@
 package auth
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/travail/vellichor/backend/internal/httpmw"
 )
 
 func TestCSRFMiddleware(t *testing.T) {
@@ -36,6 +39,7 @@ func TestCSRFMiddleware(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(tt.method, "http://"+tt.host+"/api/bookmarks", nil)
+			req = req.WithContext(httpmw.WithRequestID(req.Context(), "req-csrf-123"))
 			req.Host = tt.host
 			for k, v := range tt.headers {
 				req.Header.Set(k, v)
@@ -44,6 +48,24 @@ func TestCSRFMiddleware(t *testing.T) {
 			CSRFMiddleware(tt.allowedOrigins, tt.trustProxy, okHandler).ServeHTTP(rec, req)
 			if rec.Code != tt.wantCode {
 				t.Errorf("status = %d, want %d", rec.Code, tt.wantCode)
+			}
+			if tt.wantCode == http.StatusForbidden {
+				if ct := rec.Header().Get("Content-Type"); ct != "application/json; charset=utf-8" {
+					t.Errorf("Content-Type = %q, want application/json; charset=utf-8", ct)
+				}
+				var body httpmw.ErrorResponse
+				if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+					t.Fatalf("failed to decode body: %v", err)
+				}
+				if body.Message != "cross-site request forbidden" {
+					t.Errorf("message = %q, want %q", body.Message, "cross-site request forbidden")
+				}
+				if body.Code != "csrf_forbidden" {
+					t.Errorf("code = %q, want %q", body.Code, "csrf_forbidden")
+				}
+				if body.RequestID != "req-csrf-123" {
+					t.Errorf("requestId = %q, want %q", body.RequestID, "req-csrf-123")
+				}
 			}
 		})
 	}

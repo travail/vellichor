@@ -1,10 +1,13 @@
 package ratelimit
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/travail/vellichor/backend/internal/httpmw"
 )
 
 func TestLimiter_AllowAndRefill(t *testing.T) {
@@ -63,16 +66,30 @@ func TestMiddleware_429Response(t *testing.T) {
 	}
 
 	req2 := httptest.NewRequest(http.MethodPost, "/api/signin", nil)
+	req2 = req2.WithContext(httpmw.WithRequestID(req2.Context(), "req-rl-456"))
 	req2.RemoteAddr = "127.0.0.1:2222"
 	rec2 := httptest.NewRecorder()
 	h.ServeHTTP(rec2, req2)
 	if rec2.Code != http.StatusTooManyRequests {
 		t.Fatalf("second status = %d, want 429", rec2.Code)
 	}
-	if ct := rec2.Header().Get("Content-Type"); ct != "application/json" {
-		t.Errorf("Content-Type = %q, want application/json", ct)
+	if ct := rec2.Header().Get("Content-Type"); ct != "application/json; charset=utf-8" {
+		t.Errorf("Content-Type = %q, want application/json; charset=utf-8", ct)
 	}
 	if ra := rec2.Header().Get("Retry-After"); ra == "" {
 		t.Error("Retry-After header is empty")
+	}
+	var body httpmw.ErrorResponse
+	if err := json.NewDecoder(rec2.Body).Decode(&body); err != nil {
+		t.Fatalf("failed to decode body: %v", err)
+	}
+	if body.Message != "too many requests" {
+		t.Errorf("message = %q, want %q", body.Message, "too many requests")
+	}
+	if body.Code != "rate_limited" {
+		t.Errorf("code = %q, want %q", body.Code, "rate_limited")
+	}
+	if body.RequestID != "req-rl-456" {
+		t.Errorf("requestId = %q, want %q", body.RequestID, "req-rl-456")
 	}
 }
