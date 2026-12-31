@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/travail/vellichor/backend/internal/httpmw"
 )
 
 type bucket struct {
@@ -117,16 +119,14 @@ func ClientIP(r *http.Request, trustProxy bool) string {
 }
 
 // WriteTooManyRequests writes a 429 JSON response with Retry-After set to at
-// least 1 second.
-func WriteTooManyRequests(w http.ResponseWriter, retryAfter time.Duration) {
+// least 1 second using the unified error schema.
+func WriteTooManyRequests(ctx context.Context, w http.ResponseWriter, retryAfter time.Duration) {
 	secs := int(math.Ceil(retryAfter.Seconds()))
 	if secs < 1 {
 		secs = 1
 	}
-	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Retry-After", strconv.Itoa(secs))
-	w.WriteHeader(http.StatusTooManyRequests)
-	_, _ = w.Write([]byte(`{"message":"too many requests"}`))
+	httpmw.WriteError(ctx, w, http.StatusTooManyRequests, "rate_limited", "too many requests")
 }
 
 // Rule describes a single endpoint rate limit rule.
@@ -153,7 +153,7 @@ func Middleware(rules []Rule, trustProxy bool, next http.Handler) http.Handler {
 			}
 			ip := ClientIP(r, trustProxy)
 			if allowed, retryAfter := rule.Limiter.Allow(ip); !allowed {
-				WriteTooManyRequests(w, retryAfter)
+				WriteTooManyRequests(r.Context(), w, retryAfter)
 				return
 			}
 			break

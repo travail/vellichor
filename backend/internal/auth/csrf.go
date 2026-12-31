@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/travail/vellichor/backend/internal/httpmw"
 )
 
 // CSRFMiddleware rejects cross-site state-changing requests (POST, PUT, PATCH,
@@ -26,19 +28,19 @@ func CSRFMiddleware(allowedOrigins []string, trustProxy bool, next http.Handler)
 		}
 
 		if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") {
-			writeForbidden(w)
+			writeForbidden(w, r)
 			return
 		}
 
 		originHeader := strings.TrimSpace(r.Header.Get("Origin"))
 		if originHeader != "" {
 			if strings.EqualFold(originHeader, "null") {
-				writeForbidden(w)
+				writeForbidden(w, r)
 				return
 			}
 			origin := normalizeOrigin(originHeader)
 			if origin == "" || !isAllowedOrigin(origin, allowed, r, trustProxy) {
-				writeForbidden(w)
+				writeForbidden(w, r)
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -49,7 +51,7 @@ func CSRFMiddleware(allowedOrigins []string, trustProxy bool, next http.Handler)
 		if refererHeader != "" {
 			origin := normalizeOrigin(refererHeader)
 			if origin == "" || !isAllowedOrigin(origin, allowed, r, trustProxy) {
-				writeForbidden(w)
+				writeForbidden(w, r)
 				return
 			}
 		}
@@ -102,8 +104,6 @@ func normalizeOrigin(raw string) string {
 	return scheme + "://" + strings.ToLower(u.Host)
 }
 
-func writeForbidden(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusForbidden)
-	_, _ = w.Write([]byte(`{"message":"cross-site request forbidden"}`))
+func writeForbidden(w http.ResponseWriter, r *http.Request) {
+	httpmw.WriteError(r.Context(), w, http.StatusForbidden, "csrf_forbidden", "cross-site request forbidden")
 }
