@@ -225,12 +225,7 @@ func upsertAndLinkBookmarkTags(ctx context.Context, q db.Querier, bookmarkID uui
 	tags := make([]db.Tag, len(rows))
 	for i, r := range rows {
 		tagIDs[i] = r.ID
-		tags[i] = db.Tag{
-			ID:        r.ID,
-			Name:      r.Name,
-			CreatedAt: r.CreatedAt,
-			UpdatedAt: r.UpdatedAt,
-		}
+		tags[i] = db.Tag(r)
 	}
 	if err := q.CreateBookmarkTags(ctx, db.CreateBookmarkTagsParams{BookmarkID: bookmarkID, TagIds: tagIDs}); err != nil {
 		return nil, err
