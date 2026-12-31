@@ -13,7 +13,7 @@ import (
 func (h *Handler) RequestPasswordReset(ctx context.Context, req *api.PasswordResetRequestInput) (api.RequestPasswordResetRes, error) {
 	if err := h.auth.RequestPasswordReset(ctx, req.Email); err != nil {
 		if errors.Is(err, service.ErrInvalidInput) {
-			return &api.RequestPasswordResetBadRequest{Message: err.Error()}, nil
+			return apiError[api.RequestPasswordResetBadRequest](ctx, errCodeInvalidRequest, err.Error()), nil
 		}
 		return nil, err
 	}
@@ -25,7 +25,7 @@ func (h *Handler) RequestPasswordReset(ctx context.Context, req *api.PasswordRes
 func (h *Handler) ConfirmPasswordReset(ctx context.Context, req *api.PasswordResetConfirmInput) (api.ConfirmPasswordResetRes, error) {
 	if err := h.auth.ConfirmPasswordReset(ctx, req.Token, req.Password); err != nil {
 		if errors.Is(err, service.ErrInvalidToken) || errors.Is(err, service.ErrInvalidInput) {
-			return &api.ConfirmPasswordResetBadRequest{Message: err.Error()}, nil
+			return apiError[api.ConfirmPasswordResetBadRequest](ctx, errCodeInvalidRequest, err.Error()), nil
 		}
 		return nil, err
 	}

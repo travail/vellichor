@@ -135,8 +135,12 @@ func TestGetMyAccountAndUpdateMe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UpdateMe conflict: %v", err)
 	}
-	if _, ok := conflictRes.(*api.UpdateMeConflict); !ok {
+	conflictGot, ok := conflictRes.(*api.UpdateMeConflict)
+	if !ok {
 		t.Fatalf("UpdateMe conflict = %#v, want *api.UpdateMeConflict", conflictRes)
+	}
+	if !conflictGot.Code.Set || conflictGot.Code.Value != errCodeConflict {
+		t.Errorf("UpdateMe conflict code = %+v, want %q", conflictGot.Code, errCodeConflict)
 	}
 
 	// Valid new name updates DB and updatedAt.
@@ -419,8 +423,12 @@ func TestDeleteMeCascadesAndGuards(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DeleteMe wrong pw: %v", err)
 	}
-	if _, ok := forbRes.(*api.DeleteMeForbidden); !ok {
+	forbGot, ok := forbRes.(*api.DeleteMeForbidden)
+	if !ok {
 		t.Fatalf("got %#v, want *api.DeleteMeForbidden", forbRes)
+	}
+	if !forbGot.Code.Set || forbGot.Code.Value != errCodeForbidden {
+		t.Errorf("DeleteMe forbidden code = %+v, want %q", forbGot.Code, errCodeForbidden)
 	}
 
 	// Valid password deletes user and cascades related records; shared page and other user's bookmark remain.

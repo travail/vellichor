@@ -15,6 +15,7 @@ import (
 	"github.com/travail/vellichor/backend/internal/api"
 	"github.com/travail/vellichor/backend/internal/auth"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
+	"github.com/travail/vellichor/backend/internal/httpmw"
 )
 
 // seedMeUser inserts a user directly and registers its cleanup.
@@ -100,7 +101,7 @@ func TestGetMeThroughServer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}
-	ts := httptest.NewServer(srv)
+	ts := httptest.NewServer(httpmw.RequestID(srv))
 	t.Cleanup(ts.Close)
 
 	get := func(t *testing.T, token string) *http.Response {
@@ -165,8 +166,20 @@ func TestGetMeThroughServer(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Issue: %v", err)
 		}
-		if got := get(t, token).StatusCode; got != http.StatusUnauthorized {
-			t.Errorf("status = %d, want 401", got)
+		resp := get(t, token)
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("status = %d, want 401", resp.StatusCode)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		wantReqID := resp.Header.Get(httpmw.RequestIDHeader)
+		if wantReqID == "" {
+			t.Fatalf("missing %s header", httpmw.RequestIDHeader)
+		}
+		if body["message"] != meUnauthorizedMessage || body["code"] != errCodeUnauthorized || body["requestId"] != wantReqID {
+			t.Errorf("body = %v, want message=%q code=%q requestId=%q", body, meUnauthorizedMessage, errCodeUnauthorized, wantReqID)
 		}
 	})
 }

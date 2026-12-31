@@ -5,15 +5,14 @@ import (
 	"errors"
 
 	"github.com/travail/vellichor/backend/internal/api"
-	"github.com/travail/vellichor/backend/internal/auth"
 	"github.com/travail/vellichor/backend/internal/service"
 )
 
 // ListBookmarks returns one page of the authenticated user's bookmarks.
 func (h *Handler) ListBookmarks(ctx context.Context, params api.ListBookmarksParams) (api.ListBookmarksRes, error) {
-	userID, ok := auth.UserIDFromContext(ctx)
-	if !ok {
-		return nil, errors.New("handler: authenticated user ID missing from context")
+	userID, err := requireUserID(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	req := service.ListBookmarksParams{
@@ -36,7 +35,7 @@ func (h *Handler) ListBookmarks(ctx context.Context, params api.ListBookmarksPar
 	list, err := h.bookmarks.List(ctx, userID, req)
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidInput) {
-			return &api.ListBookmarksBadRequest{Message: err.Error()}, nil
+			return apiError[api.ListBookmarksBadRequest](ctx, errCodeInvalidRequest, err.Error()), nil
 		}
 		return nil, err
 	}
@@ -45,15 +44,15 @@ func (h *Handler) ListBookmarks(ctx context.Context, params api.ListBookmarksPar
 
 // GetBookmark returns one bookmark of the authenticated user.
 func (h *Handler) GetBookmark(ctx context.Context, params api.GetBookmarkParams) (api.GetBookmarkRes, error) {
-	userID, ok := auth.UserIDFromContext(ctx)
-	if !ok {
-		return nil, errors.New("handler: authenticated user ID missing from context")
+	userID, err := requireUserID(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	item, err := h.bookmarks.Get(ctx, userID, params.ID)
 	if err != nil {
 		if errors.Is(err, service.ErrBookmarkNotFound) {
-			return &api.GetBookmarkNotFound{Message: err.Error()}, nil
+			return apiError[api.GetBookmarkNotFound](ctx, errCodeNotFound, err.Error()), nil
 		}
 		return nil, err
 	}

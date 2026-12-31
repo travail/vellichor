@@ -16,7 +16,7 @@ func (h *Handler) unauthorizedAndClearCookies(ctx context.Context) (api.RefreshS
 	if err := auth.ClearSessionCookies(ctx, h.sessionCfg); err != nil {
 		return nil, err
 	}
-	return &api.RefreshSessionUnauthorized{Message: invalidSessionMessage}, nil
+	return apiError[api.RefreshSessionUnauthorized](ctx, errCodeUnauthorized, invalidSessionMessage), nil
 }
 
 // RefreshSession validates and rotates the refresh token cookie.
@@ -34,7 +34,7 @@ func (h *Handler) RefreshSession(ctx context.Context) (api.RefreshSessionRes, er
 		}
 		return userToAPI(result.User), nil
 	case service.RefreshUnauthorizedKeep:
-		return &api.RefreshSessionUnauthorized{Message: invalidSessionMessage}, nil
+		return apiError[api.RefreshSessionUnauthorized](ctx, errCodeUnauthorized, invalidSessionMessage), nil
 	default:
 		return h.unauthorizedAndClearCookies(ctx)
 	}

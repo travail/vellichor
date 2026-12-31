@@ -13,7 +13,7 @@ import (
 func (h *Handler) SignUp(ctx context.Context, req *api.SignUpInput) (api.SignUpRes, error) {
 	if err := h.auth.SignUp(ctx, req.Email); err != nil {
 		if errors.Is(err, service.ErrInvalidInput) {
-			return &api.SignUpBadRequest{Message: err.Error()}, nil
+			return apiError[api.SignUpBadRequest](ctx, errCodeInvalidRequest, err.Error()), nil
 		}
 		return nil, err
 	}
@@ -25,7 +25,7 @@ func (h *Handler) VerifyEmail(ctx context.Context, params api.VerifyEmailParams)
 	email, err := h.auth.VerifyEmail(ctx, params.Token)
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidToken) {
-			return &api.VerifyEmailBadRequest{Message: err.Error()}, nil
+			return apiError[api.VerifyEmailBadRequest](ctx, errCodeInvalidRequest, err.Error()), nil
 		}
 		return nil, err
 	}
@@ -38,9 +38,9 @@ func (h *Handler) CompleteSignUp(ctx context.Context, req *api.CompleteSignUpInp
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrInvalidToken), errors.Is(err, service.ErrInvalidInput):
-			return &api.CompleteSignUpBadRequest{Message: err.Error()}, nil
+			return apiError[api.CompleteSignUpBadRequest](ctx, errCodeInvalidRequest, err.Error()), nil
 		case errors.Is(err, service.ErrConflict):
-			return &api.CompleteSignUpConflict{Message: err.Error()}, nil
+			return apiError[api.CompleteSignUpConflict](ctx, errCodeConflict, err.Error()), nil
 		default:
 			return nil, err
 		}

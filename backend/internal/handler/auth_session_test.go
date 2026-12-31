@@ -54,8 +54,12 @@ func TestRefreshSessionRotationAndReuseDetection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RefreshSession(reuse): %v", err)
 	}
-	if _, ok := reuseRes.(*api.RefreshSessionUnauthorized); !ok {
+	reuseGot, ok := reuseRes.(*api.RefreshSessionUnauthorized)
+	if !ok {
 		t.Fatalf("RefreshSession(reuse) = %T, want *api.RefreshSessionUnauthorized", reuseRes)
+	}
+	if !reuseGot.Code.Set || reuseGot.Code.Value != errCodeUnauthorized {
+		t.Errorf("RefreshSession(reuse) code = %+v, want %q", reuseGot.Code, errCodeUnauthorized)
 	}
 	if len(reuseJar.Cookies()) != 2 {
 		t.Fatalf("expected cleared cookies on reuse, got %d", len(reuseJar.Cookies()))
