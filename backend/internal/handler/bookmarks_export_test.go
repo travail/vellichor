@@ -108,7 +108,7 @@ func TestExportBookmarksHTTP(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GET /bookmarks/export: %v", err)
 		}
-		t.Cleanup(func() { resp.Body.Close() })
+		t.Cleanup(func() { _ = resp.Body.Close() })
 		return resp
 	}
 

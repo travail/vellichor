@@ -34,7 +34,7 @@ func htmlServer(t *testing.T, body string) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprint(w, body)
+		_, _ = fmt.Fprint(w, body)
 	}))
 	t.Cleanup(srv.Close)
 	return srv
@@ -52,7 +52,7 @@ func TestFetchSuccess(t *testing.T) {
 		gotAccept.Store(r.Header.Get("Accept"))
 		gotEncoding.Store(r.Header.Get("Accept-Encoding"))
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprint(w, fullPage)
+		_, _ = fmt.Fprint(w, fullPage)
 	}))
 	t.Cleanup(srv.Close)
 
@@ -80,23 +80,23 @@ func TestFetchRejectsUnsuccessfulResponses(t *testing.T) {
 		{"404", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/html")
 			w.WriteHeader(http.StatusNotFound)
-			fmt.Fprint(w, fullPage)
+			_, _ = fmt.Fprint(w, fullPage)
 		}},
 		{"500", func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusInternalServerError)
 		}},
 		{"not HTML", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, fullPage)
+			_, _ = fmt.Fprint(w, fullPage)
 		}},
 		{"no content type", func(w http.ResponseWriter, r *http.Request) {
 			w.Header()["Content-Type"] = nil
-			fmt.Fprint(w, fullPage)
+			_, _ = fmt.Fprint(w, fullPage)
 		}},
 		{"content encoding", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/html")
 			w.Header().Set("Content-Encoding", "gzip")
-			fmt.Fprint(w, "\x1f\x8b not really gzip")
+			_, _ = fmt.Fprint(w, "\x1f\x8b not really gzip")
 		}},
 	}
 	for _, tt := range tests {
@@ -176,7 +176,7 @@ func newRedirectChain(t *testing.T, last int) *redirectChain {
 		var n int
 		if _, err := fmt.Sscanf(r.URL.Path, "/hop/%d", &n); err != nil || n >= last {
 			w.Header().Set("Content-Type", "text/html")
-			fmt.Fprint(w, fullPage)
+			_, _ = fmt.Fprint(w, fullPage)
 			return
 		}
 		http.Redirect(w, r, fmt.Sprintf("/hop/%d", n+1), http.StatusFound)
@@ -296,7 +296,7 @@ func TestFetchRevalidatesRedirectTargets(t *testing.T) {
 	forbidden := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		forbiddenHits.Add(1)
 		w.Header().Set("Content-Type", "text/html")
-		fmt.Fprint(w, fullPage)
+		_, _ = fmt.Fprint(w, fullPage)
 	}))
 	t.Cleanup(forbidden.Close)
 	forbiddenPort := mustParseURL(t, forbidden.URL).Port()
@@ -334,7 +334,7 @@ func TestFetchConcurrencyLimit(t *testing.T) {
 		arrived <- struct{}{}
 		<-release
 		w.Header().Set("Content-Type", "text/html")
-		fmt.Fprint(w, fullPage)
+		_, _ = fmt.Fprint(w, fullPage)
 	}))
 	t.Cleanup(srv.Close)
 	var releaseOnce sync.Once
@@ -387,7 +387,7 @@ func TestDefaultFetcherRejectsLoopback(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		w.Header().Set("Content-Type", "text/html")
-		fmt.Fprint(w, fullPage)
+		_, _ = fmt.Fprint(w, fullPage)
 	}))
 	t.Cleanup(srv.Close)
 	port := mustParseURL(t, srv.URL).Port()
