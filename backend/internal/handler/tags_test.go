@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -574,6 +575,31 @@ func TestManageTags(t *testing.T) {
 		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusBadRequest {
 			t.Errorf("DELETE /tags/not-a-uuid = %d, want 400", resp.StatusCode)
+		}
+
+		// POST /tags/merge does not collide with /tags/{id}: unauth -> 401, unused -> 404
+		mergeBody := `{"sourceTagIds":["` + uuid.New().String() + `"],"targetName":"target"}`
+		req, _ = http.NewRequest(http.MethodPost, ts.URL+"/tags/merge", bytes.NewReader([]byte(mergeBody)))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err = http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("POST /tags/merge unauth: %v", err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("unauth POST /tags/merge = %d, want 401", resp.StatusCode)
+		}
+
+		req, _ = http.NewRequest(http.MethodPost, ts.URL+"/tags/merge", bytes.NewReader([]byte(mergeBody)))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(&http.Cookie{Name: auth.AccessCookieName, Value: token})
+		resp, err = http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("POST /tags/merge authed: %v", err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("authed POST /tags/merge (unused) = %d, want 404", resp.StatusCode)
 		}
 	})
 }

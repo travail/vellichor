@@ -439,4 +439,30 @@ describe('BookmarkListPage', () => {
       )
     })
   })
+
+  it('resets selection and bulk error when navigating to another page', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.startsWith('/api/tags')) return tagList([])
+      if (url.includes('page=2')) return Response.json({ items: [item(2)], total: 25 })
+      return Response.json({ items: [item(1)], total: 25 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderAt('/')
+    await screen.findByRole('link', { name: 'Title 1' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select all on page' }))
+    expect(screen.getByText('1 selected')).toBeInTheDocument()
+
+    // Trigger a client-side bulk error
+    fireEvent.click(screen.getByRole('button', { name: 'Apply tags' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Specify at least one tag')
+
+    // Move to page 2: selection and bulk error reset
+    fireEvent.click(screen.getByRole('link', { name: 'Next' }))
+    await screen.findByRole('link', { name: 'Title 2' })
+    expect(screen.getByText('0 selected')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
 })

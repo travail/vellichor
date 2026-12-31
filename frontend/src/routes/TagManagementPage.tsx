@@ -24,6 +24,13 @@ export function TagManagementPage() {
   const [actionError, setActionError] = useState<ApiError>()
 
   const trimmedQ = q.trim()
+  const [selectionScope, setSelectionScope] = useState(trimmedQ)
+  if (selectionScope !== trimmedQ) {
+    setSelectionScope(trimmedQ)
+    setSelectedIds(new Set())
+    setActionError(undefined)
+  }
+
   const query = useQuery({
     queryKey: tagKeys.manage({ q: trimmedQ, sort }),
     queryFn: ({ signal }) => listManagedTags({ q: trimmedQ || undefined, sort }, signal),

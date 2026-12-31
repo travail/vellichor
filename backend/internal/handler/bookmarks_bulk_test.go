@@ -236,5 +236,37 @@ func TestBulkBookmarkOperations(t *testing.T) {
 		if resp.StatusCode != http.StatusBadRequest {
 			t.Errorf("bad json POST /bookmarks/bulk/delete = %d, want 400", resp.StatusCode)
 		}
+
+		// Verify /bookmarks/bulk/tags and /bookmarks/bulk/visibility routes
+		for _, tc := range []struct {
+			path string
+			body string
+		}{
+			{"/bookmarks/bulk/tags", `{"bookmarkIds":["` + uuid.New().String() + `"],"addTags":["go"]}`},
+			{"/bookmarks/bulk/visibility", `{"bookmarkIds":["` + uuid.New().String() + `"],"isPublic":true}`},
+		} {
+			req, _ = http.NewRequest(http.MethodPost, ts.URL+tc.path, bytes.NewReader([]byte(tc.body)))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err = http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatalf("POST %s unauth: %v", tc.path, err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusUnauthorized {
+				t.Errorf("unauth POST %s = %d, want 401", tc.path, resp.StatusCode)
+			}
+
+			req, _ = http.NewRequest(http.MethodPost, ts.URL+tc.path, bytes.NewReader([]byte(`{bad`)))
+			req.Header.Set("Content-Type", "application/json")
+			req.AddCookie(&http.Cookie{Name: auth.AccessCookieName, Value: token})
+			resp, err = http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatalf("POST %s bad json: %v", tc.path, err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusBadRequest {
+				t.Errorf("bad json POST %s = %d, want 400", tc.path, resp.StatusCode)
+			}
+		}
 	})
 }

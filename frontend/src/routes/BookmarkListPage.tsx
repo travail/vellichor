@@ -13,7 +13,7 @@ import {
 import { ApiError } from '../api/client'
 import { bookmarkKeys, invalidateBookmarksQueries } from '../api/queryKeys'
 import { hasFilters, parseFilters, toListSearch, validateFilters } from '../components/bookmarkFilters'
-import { mergeDraftTag } from '../components/bookmarkForm'
+import { MAX_TAGS_PER_BOOKMARK, mergeDraftTag, validateTagName } from '../components/bookmarkForm'
 import { BookmarkSearch } from '../components/BookmarkSearch'
 import { ErrorNotice } from '../components/ErrorNotice'
 import { PAGE_SIZE, parsePage } from '../components/bookmarkPagination'
@@ -48,6 +48,7 @@ export function BookmarkListPage() {
     setSelectionScope(resetKey)
     setSelectedIds(new Set())
     setConfirmingDelete(false)
+    setBulkError(undefined)
   }
 
   const { refetchInterval } = useMetaRefetchInterval<BookmarkList>({
@@ -145,6 +146,19 @@ export function BookmarkListPage() {
     if (finalAdd.length === 0 && finalRemove.length === 0) {
       setBulkError(new ApiError(400, 'Specify at least one tag to add or remove.'))
       return
+    }
+    for (const tags of [finalAdd, finalRemove]) {
+      if (tags.length > MAX_TAGS_PER_BOOKMARK) {
+        setBulkError(new ApiError(400, `At most ${MAX_TAGS_PER_BOOKMARK} tags are allowed.`))
+        return
+      }
+      for (const tag of tags) {
+        const validationError = validateTagName(tag)
+        if (validationError) {
+          setBulkError(new ApiError(400, validationError))
+          return
+        }
+      }
     }
     setBulkError(undefined)
     bulkTagsMutation.mutate({
