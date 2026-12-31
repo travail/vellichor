@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/go-faster/errors"
 	"github.com/google/uuid"
 )
 
@@ -126,10 +127,17 @@ type Bookmark struct {
 	Rate OptNilInt `json:"rate"`
 	// The owner's private memo. Null when there is none. It is never returned by the public list of a
 	// user's bookmarks, even for a public bookmark.
-	Note      OptNilString `json:"note"`
-	IsPublic  bool         `json:"isPublic"`
-	CreatedAt time.Time    `json:"createdAt"`
-	UpdatedAt time.Time    `json:"updatedAt"`
+	Note OptNilString `json:"note"`
+	// User-specific title override for this bookmark. Null when not set (display falls back to
+	// page.title). Unlike note, this is also returned by the public list (GET /bookmarks/@{username}).
+	CustomTitle OptNilString `json:"customTitle"`
+	// User-specific description override for this bookmark. Null when not set (display falls back to
+	// page.description). Unlike note, this is also returned by the public list (GET
+	// /bookmarks/@{username}).
+	CustomDescription OptNilString `json:"customDescription"`
+	IsPublic          bool         `json:"isPublic"`
+	CreatedAt         time.Time    `json:"createdAt"`
+	UpdatedAt         time.Time    `json:"updatedAt"`
 }
 
 // GetID returns the value of ID.
@@ -155,6 +163,16 @@ func (s *Bookmark) GetRate() OptNilInt {
 // GetNote returns the value of Note.
 func (s *Bookmark) GetNote() OptNilString {
 	return s.Note
+}
+
+// GetCustomTitle returns the value of CustomTitle.
+func (s *Bookmark) GetCustomTitle() OptNilString {
+	return s.CustomTitle
+}
+
+// GetCustomDescription returns the value of CustomDescription.
+func (s *Bookmark) GetCustomDescription() OptNilString {
+	return s.CustomDescription
 }
 
 // GetIsPublic returns the value of IsPublic.
@@ -197,6 +215,16 @@ func (s *Bookmark) SetNote(val OptNilString) {
 	s.Note = val
 }
 
+// SetCustomTitle sets the value of CustomTitle.
+func (s *Bookmark) SetCustomTitle(val OptNilString) {
+	s.CustomTitle = val
+}
+
+// SetCustomDescription sets the value of CustomDescription.
+func (s *Bookmark) SetCustomDescription(val OptNilString) {
+	s.CustomDescription = val
+}
+
 // SetIsPublic sets the value of IsPublic.
 func (s *Bookmark) SetIsPublic(val bool) {
 	s.IsPublic = val
@@ -212,9 +240,10 @@ func (s *Bookmark) SetUpdatedAt(val time.Time) {
 	s.UpdatedAt = val
 }
 
-func (*Bookmark) createBookmarkRes() {}
-func (*Bookmark) getBookmarkRes()    {}
-func (*Bookmark) updateBookmarkRes() {}
+func (*Bookmark) createBookmarkRes()      {}
+func (*Bookmark) getBookmarkRes()         {}
+func (*Bookmark) refreshBookmarkMetaRes() {}
+func (*Bookmark) updateBookmarkRes()      {}
 
 // Ref: #/components/schemas/BookmarkInput
 type BookmarkInput struct {
@@ -226,8 +255,15 @@ type BookmarkInput struct {
 	// A private memo of at most 2000 characters. Surrounding whitespace is removed, and a blank memo is
 	// stored as none. Control characters other than newline and tab are rejected. Omitted or null means no
 	// memo; on update it clears the memo.
-	Note     OptNilString `json:"note"`
-	IsPublic OptBool      `json:"isPublic"`
+	Note OptNilString `json:"note"`
+	// Optional user-specific title override of at most 255 characters. Surrounding whitespace is removed,
+	// and a blank value is stored as null. Control characters are rejected.
+	CustomTitle OptNilString `json:"customTitle"`
+	// Optional user-specific description override of at most 1000 characters. Surrounding whitespace is
+	// removed, and a blank value is stored as null. Control characters other than newline and tab are
+	// rejected.
+	CustomDescription OptNilString `json:"customDescription"`
+	IsPublic          OptBool      `json:"isPublic"`
 }
 
 // GetURL returns the value of URL.
@@ -248,6 +284,16 @@ func (s *BookmarkInput) GetRate() OptNilInt {
 // GetNote returns the value of Note.
 func (s *BookmarkInput) GetNote() OptNilString {
 	return s.Note
+}
+
+// GetCustomTitle returns the value of CustomTitle.
+func (s *BookmarkInput) GetCustomTitle() OptNilString {
+	return s.CustomTitle
+}
+
+// GetCustomDescription returns the value of CustomDescription.
+func (s *BookmarkInput) GetCustomDescription() OptNilString {
+	return s.CustomDescription
 }
 
 // GetIsPublic returns the value of IsPublic.
@@ -273,6 +319,16 @@ func (s *BookmarkInput) SetRate(val OptNilInt) {
 // SetNote sets the value of Note.
 func (s *BookmarkInput) SetNote(val OptNilString) {
 	s.Note = val
+}
+
+// SetCustomTitle sets the value of CustomTitle.
+func (s *BookmarkInput) SetCustomTitle(val OptNilString) {
+	s.CustomTitle = val
+}
+
+// SetCustomDescription sets the value of CustomDescription.
+func (s *BookmarkInput) SetCustomDescription(val OptNilString) {
+	s.CustomDescription = val
 }
 
 // SetIsPublic sets the value of IsPublic.
@@ -983,6 +1039,52 @@ func (o OptNilURI) Or(d url.URL) url.URL {
 	return d
 }
 
+// NewOptPageMetaStatus returns new OptPageMetaStatus with value set to v.
+func NewOptPageMetaStatus(v PageMetaStatus) OptPageMetaStatus {
+	return OptPageMetaStatus{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptPageMetaStatus is optional PageMetaStatus.
+type OptPageMetaStatus struct {
+	Value PageMetaStatus
+	Set   bool
+}
+
+// IsSet returns true if OptPageMetaStatus was set.
+func (o OptPageMetaStatus) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptPageMetaStatus) Reset() {
+	var v PageMetaStatus
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptPageMetaStatus) SetTo(v PageMetaStatus) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptPageMetaStatus) Get() (v PageMetaStatus, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptPageMetaStatus) Or(d PageMetaStatus) PageMetaStatus {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewOptString returns new OptString with value set to v.
 func NewOptString(v string) OptString {
 	return OptString{
@@ -1036,6 +1138,8 @@ type Page struct {
 	Title       OptNilString `json:"title"`
 	Description OptNilString `json:"description"`
 	FaviconUrl  OptNilURI    `json:"faviconUrl"`
+	// Asynchronous metadata fetch status for the page.
+	MetaStatus OptPageMetaStatus `json:"metaStatus"`
 }
 
 // GetID returns the value of ID.
@@ -1063,6 +1167,11 @@ func (s *Page) GetFaviconUrl() OptNilURI {
 	return s.FaviconUrl
 }
 
+// GetMetaStatus returns the value of MetaStatus.
+func (s *Page) GetMetaStatus() OptPageMetaStatus {
+	return s.MetaStatus
+}
+
 // SetID sets the value of ID.
 func (s *Page) SetID(val uuid.UUID) {
 	s.ID = val
@@ -1086,6 +1195,60 @@ func (s *Page) SetDescription(val OptNilString) {
 // SetFaviconUrl sets the value of FaviconUrl.
 func (s *Page) SetFaviconUrl(val OptNilURI) {
 	s.FaviconUrl = val
+}
+
+// SetMetaStatus sets the value of MetaStatus.
+func (s *Page) SetMetaStatus(val OptPageMetaStatus) {
+	s.MetaStatus = val
+}
+
+// Asynchronous metadata fetch status for the page.
+type PageMetaStatus string
+
+const (
+	PageMetaStatusPending PageMetaStatus = "pending"
+	PageMetaStatusFetched PageMetaStatus = "fetched"
+	PageMetaStatusFailed  PageMetaStatus = "failed"
+)
+
+// AllValues returns all PageMetaStatus values.
+func (PageMetaStatus) AllValues() []PageMetaStatus {
+	return []PageMetaStatus{
+		PageMetaStatusPending,
+		PageMetaStatusFetched,
+		PageMetaStatusFailed,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s PageMetaStatus) MarshalText() ([]byte, error) {
+	switch s {
+	case PageMetaStatusPending:
+		return []byte(s), nil
+	case PageMetaStatusFetched:
+		return []byte(s), nil
+	case PageMetaStatusFailed:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *PageMetaStatus) UnmarshalText(data []byte) error {
+	switch PageMetaStatus(data) {
+	case PageMetaStatusPending:
+		*s = PageMetaStatusPending
+		return nil
+	case PageMetaStatusFetched:
+		*s = PageMetaStatusFetched
+		return nil
+	case PageMetaStatusFailed:
+		*s = PageMetaStatusFailed
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
 }
 
 // Ref: #/components/schemas/PasswordResetConfirmInput
@@ -1130,6 +1293,14 @@ func (s *PasswordResetRequestInput) GetEmail() string {
 func (s *PasswordResetRequestInput) SetEmail(val string) {
 	s.Email = val
 }
+
+type RefreshBookmarkMetaNotFound Error
+
+func (*RefreshBookmarkMetaNotFound) refreshBookmarkMetaRes() {}
+
+type RefreshBookmarkMetaUnauthorized Error
+
+func (*RefreshBookmarkMetaUnauthorized) refreshBookmarkMetaRes() {}
 
 type RefreshSessionTooManyRequests Error
 

@@ -16,21 +16,36 @@ import (
 
 // BookmarkService implements bookmark creation, updates, deletion, listing, and export.
 type BookmarkService struct {
-	repo repository.BookmarkRepository
-	meta pagemeta.Fetcher
+	repo         repository.BookmarkRepository
+	metaNotifier func()
+	leaseSeconds int
 }
 
 // BookmarkOption configures optional behavior of BookmarkService.
 type BookmarkOption func(*BookmarkService)
 
-// WithPageMetaFetcher enables fetching title, description and favicon for new pages.
-func WithPageMetaFetcher(f pagemeta.Fetcher) BookmarkOption {
-	return func(s *BookmarkService) { s.meta = f }
+// WithPageMetaNotifier registers a non-blocking callback invoked after a
+// pending page is created or scheduled for refresh.
+func WithPageMetaNotifier(fn func()) BookmarkOption {
+	return func(s *BookmarkService) { s.metaNotifier = fn }
+}
+
+// WithPageMetaLeaseSeconds configures the lease window used when checking
+// whether a pending page is actively leased during manual refresh requests.
+func WithPageMetaLeaseSeconds(secs int) BookmarkOption {
+	return func(s *BookmarkService) {
+		if secs > 0 {
+			s.leaseSeconds = secs
+		}
+	}
 }
 
 // NewBookmarkService creates a BookmarkService.
 func NewBookmarkService(repo repository.BookmarkRepository, opts ...BookmarkOption) *BookmarkService {
-	s := &BookmarkService{repo: repo}
+	s := &BookmarkService{
+		repo:         repo,
+		leaseSeconds: pagemeta.DefaultLeaseSeconds,
+	}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -38,19 +53,23 @@ func NewBookmarkService(repo repository.BookmarkRepository, opts ...BookmarkOpti
 }
 
 type bookmarkRow struct {
-	bookmarkID uuid.UUID
-	rate       pgtype.Int2
-	note       pgtype.Text
-	isPublic   bool
-	createdAt  pgtype.Timestamptz
-	updatedAt  pgtype.Timestamptz
-	page       db.Page
+	bookmarkID        uuid.UUID
+	rate              pgtype.Int2
+	note              pgtype.Text
+	customTitle       pgtype.Text
+	customDescription pgtype.Text
+	isPublic          bool
+	createdAt         pgtype.Timestamptz
+	updatedAt         pgtype.Timestamptz
+	page              db.Page
 }
 
 type parsedBookmarkInput struct {
-	tagNames []string
-	note     pgtype.Text
-	rate     pgtype.Int2
+	tagNames          []string
+	note              pgtype.Text
+	customTitle       pgtype.Text
+	customDescription pgtype.Text
+	rate              pgtype.Int2
 }
 
 func parseBookmarkInput(req BookmarkInput) (parsedBookmarkInput, error) {
@@ -65,14 +84,24 @@ func parseBookmarkInput(req BookmarkInput) (parsedBookmarkInput, error) {
 	if err != nil {
 		return parsedBookmarkInput{}, err
 	}
+	customTitle, err := normalizeCustomTitle(req.CustomTitle)
+	if err != nil {
+		return parsedBookmarkInput{}, err
+	}
+	customDescription, err := normalizeCustomDescription(req.CustomDescription)
+	if err != nil {
+		return parsedBookmarkInput{}, err
+	}
 	var rate pgtype.Int2
 	if req.Rate != nil {
 		rate = pgtype.Int2{Int16: int16(*req.Rate), Valid: true}
 	}
 	return parsedBookmarkInput{
-		tagNames: tagNames,
-		note:     note,
-		rate:     rate,
+		tagNames:          tagNames,
+		note:              note,
+		customTitle:       customTitle,
+		customDescription: customDescription,
+		rate:              rate,
 	}, nil
 }
 
@@ -150,18 +179,21 @@ func tagsToDomain(tags []db.Tag) []Tag {
 
 func rowToDomain(r db.ListBookmarksWithPageByUserIDRow, tags []Tag) (Bookmark, error) {
 	return bookmarkToDomain(bookmarkRow{
-		bookmarkID: r.BookmarkID,
-		rate:       r.Rate,
-		note:       r.Note,
-		isPublic:   r.IsPublic,
-		createdAt:  r.BookmarkCreatedAt,
-		updatedAt:  r.BookmarkUpdatedAt,
+		bookmarkID:        r.BookmarkID,
+		rate:              r.Rate,
+		note:              r.Note,
+		customTitle:       r.CustomTitle,
+		customDescription: r.CustomDescription,
+		isPublic:          r.IsPublic,
+		createdAt:         r.BookmarkCreatedAt,
+		updatedAt:         r.BookmarkUpdatedAt,
 		page: db.Page{
 			ID:          r.PageID,
 			Url:         r.PageUrl,
 			Title:       r.PageTitle,
 			Description: r.PageDescription,
 			FaviconUrl:  r.PageFaviconUrl,
+			MetaStatus:  r.PageMetaStatus,
 		},
 	}, tags)
 }
@@ -187,6 +219,8 @@ func bookmarkToDomain(r bookmarkRow, tags []Tag) (Bookmark, error) {
 		res.Rate = &v
 	}
 	res.Note = textPtr(r.note)
+	res.CustomTitle = textPtr(r.customTitle)
+	res.CustomDescription = textPtr(r.customDescription)
 	return res, nil
 }
 
@@ -196,6 +230,7 @@ func pageToDomain(page db.Page, pageURL url.URL) Page {
 		URL:         pageURL,
 		Title:       textPtr(page.Title),
 		Description: textPtr(page.Description),
+		MetaStatus:  page.MetaStatus,
 	}
 	if page.FaviconUrl.Valid {
 		if u, err := url.Parse(page.FaviconUrl.String); err == nil {

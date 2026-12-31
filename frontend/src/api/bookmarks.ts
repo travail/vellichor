@@ -40,3 +40,7 @@ export function deleteBookmark(id: string): Promise<void> {
 export function createBookmark(input: BookmarkInput): Promise<Bookmark> {
   return apiFetch<Bookmark>('/bookmarks', { method: 'POST', json: input })
 }
+
+export function refreshBookmarkMeta(id: string): Promise<Bookmark> {
+  return apiFetch<Bookmark>(`${bookmarkPath(id)}/refresh-meta`, { method: 'POST' })
+}

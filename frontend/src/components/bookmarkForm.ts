@@ -6,6 +6,8 @@ import type { BookmarkInput } from '../api/bookmarks'
 export const MAX_TAG_LENGTH = 100
 export const MAX_TAGS_PER_BOOKMARK = 50
 export const MAX_NOTE_LENGTH = 2000
+export const MAX_CUSTOM_TITLE_LENGTH = 255
+export const MAX_CUSTOM_DESCRIPTION_LENGTH = 1000
 
 export type BookmarkFieldValues = Omit<BookmarkInput, 'url'>
 
@@ -18,6 +20,47 @@ export function hasControlCharacter(value: string): boolean {
     }
   }
   return false
+}
+
+/** Returns true when value contains a control character other than newline, carriage return, or tab. */
+export function hasDisallowedMultilineControlCharacter(value: string): boolean {
+  for (const ch of value) {
+    const code = ch.codePointAt(0)
+    if (
+      code !== undefined &&
+      code !== 0x09 &&
+      code !== 0x0a &&
+      code !== 0x0d &&
+      (code <= 0x1f || (code >= 0x7f && code <= 0x9f))
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+/** Validates customTitle against backend rules. */
+export function validateCustomTitle(title: string | null | undefined): string | undefined {
+  if (!title) return undefined
+  if ([...title].length > MAX_CUSTOM_TITLE_LENGTH) {
+    return `The title must be at most ${MAX_CUSTOM_TITLE_LENGTH} characters.`
+  }
+  if (hasControlCharacter(title)) {
+    return 'The title must not contain control characters.'
+  }
+  return undefined
+}
+
+/** Validates customDescription against backend rules (allows newlines and tabs). */
+export function validateCustomDescription(description: string | null | undefined): string | undefined {
+  if (!description) return undefined
+  if ([...description].length > MAX_CUSTOM_DESCRIPTION_LENGTH) {
+    return `The description must be at most ${MAX_CUSTOM_DESCRIPTION_LENGTH} characters.`
+  }
+  if (hasDisallowedMultilineControlCharacter(description)) {
+    return 'The description must not contain control characters.'
+  }
+  return undefined
 }
 
 /** Validates a single tag name against the backend rules. */
@@ -52,7 +95,12 @@ export function readBookmarkFields(data: FormData, tags: string[] = []): Bookmar
 
 // The generated request validation of the backend answers without a message
 // that can be shown, so what it rejects is checked here first.
-export function validateBookmarkFields({ tags, note }: BookmarkFieldValues): string | undefined {
+export function validateBookmarkFields({
+  tags,
+  note,
+  customTitle,
+  customDescription,
+}: BookmarkFieldValues): string | undefined {
   if (tags) {
     if (tags.length > MAX_TAGS_PER_BOOKMARK) {
       return `At most ${MAX_TAGS_PER_BOOKMARK} tags are allowed.`
@@ -65,4 +113,8 @@ export function validateBookmarkFields({ tags, note }: BookmarkFieldValues): str
   if (note && [...note].length > MAX_NOTE_LENGTH) {
     return `The memo must be at most ${MAX_NOTE_LENGTH} characters.`
   }
+  const titleError = validateCustomTitle(customTitle)
+  if (titleError) return titleError
+  const descError = validateCustomDescription(customDescription)
+  if (descError) return descError
 }

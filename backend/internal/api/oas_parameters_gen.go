@@ -150,9 +150,9 @@ type ListBookmarksParams struct {
 	Page  OptInt `json:",omitempty,omitzero"`
 	Limit OptInt `json:",omitempty,omitzero"`
 	// Case-insensitive (ASCII; other characters depend on the database locale) substring search over the
-	// page title, description and URL and the bookmark note. Leading and trailing whitespace is ignored
-	// and a blank value is the same as omitting it. A value containing invalid UTF-8 or a NUL character is
-	// rejected with 400.
+	// page title, description and URL, the bookmark customTitle and customDescription, and the bookmark
+	// note. Leading and trailing whitespace is ignored and a blank value is the same as omitting it. A
+	// value containing invalid UTF-8 or a NUL character is rejected with 400.
 	Q OptString `json:",omitempty,omitzero"`
 	// Exact tag name (case-sensitive). Leading and trailing whitespace is ignored and a blank value is the
 	// same as omitting it. A value containing invalid UTF-8 or a control character is rejected with 400.
@@ -847,6 +847,71 @@ func decodeListUserBookmarksParams(args [1]string, argsEscaped bool, r *http.Req
 	}(); err != nil {
 		return params, &ogenerrors.DecodeParamError{
 			Name: "username",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
+// RefreshBookmarkMetaParams is parameters of refreshBookmarkMeta operation.
+type RefreshBookmarkMetaParams struct {
+	ID uuid.UUID
+}
+
+func unpackRefreshBookmarkMetaParams(packed middleware.Parameters) (params RefreshBookmarkMetaParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "id",
+			In:   "path",
+		}
+		params.ID = packed[key].(uuid.UUID)
+	}
+	return params
+}
+
+func decodeRefreshBookmarkMetaParams(args [1]string, argsEscaped bool, r *http.Request) (params RefreshBookmarkMetaParams, _ error) {
+	// Decode path: id.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "id",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToUUID(val)
+				if err != nil {
+					return err
+				}
+
+				params.ID = c
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "id",
 			In:   "path",
 			Err:  err,
 		}

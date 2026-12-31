@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { asApiError } from '../api/asApiError'
-import { deleteBookmark, getBookmark, updateBookmark, type Bookmark } from '../api/bookmarks'
+import { deleteBookmark, getBookmark, refreshBookmarkMeta, updateBookmark, type Bookmark } from '../api/bookmarks'
 import { ApiError } from '../api/client'
 import {
   bookmarkDetailCacheKey,
@@ -16,7 +16,10 @@ import { mergeDraftTag, readBookmarkFields, validateBookmarkFields } from '../co
 import { ErrorNotice } from '../components/ErrorNotice'
 import { PublicHint } from '../components/PublicHint'
 import { useToast } from '../components/toast-context'
-import { dangerButtonClass, primaryButtonClass, secondaryButtonClass } from '../components/ui'
+import { dangerButtonClass, inputClass, primaryButtonClass, secondaryButtonClass } from '../components/ui'
+
+const META_POLL_INTERVAL_MS = 3_000
+const META_POLL_MAX_ATTEMPTS = 10
 
 // The list passes its query string in the location state, so that leaving this
 // page returns to the page of the list the user came from.
@@ -61,7 +64,13 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
     event.preventDefault()
     const nextTags = tagComposing ? tags : mergeDraftTag(tags, tagDraft)
     const data = new FormData(event.currentTarget)
-    const fields = readBookmarkFields(data, nextTags)
+    const customTitle = String(data.get('customTitle') ?? '').trim() || null
+    const customDescription = String(data.get('customDescription') ?? '').trim() || null
+    const fields = {
+      ...readBookmarkFields(data, nextTags),
+      customTitle,
+      customDescription,
+    }
     const message = validateBookmarkFields(fields)
     if (message) {
       setError(new ApiError(400, message))
@@ -86,6 +95,32 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
     <div className="space-y-4">
       {error && <ErrorNotice error={error} />}
       <form noValidate onSubmit={handleSubmit} className="space-y-4">
+        <label className="block text-sm">
+          Title
+          <input
+            type="text"
+            name="customTitle"
+            defaultValue={bookmark.customTitle ?? ''}
+            placeholder={bookmark.page.title ?? bookmark.page.url}
+            className={inputClass}
+          />
+          <span className="mt-1 block text-xs text-gray-500">
+            Leave blank to use the fetched page title.
+          </span>
+        </label>
+        <label className="block text-sm">
+          Description
+          <textarea
+            name="customDescription"
+            rows={3}
+            defaultValue={bookmark.customDescription ?? ''}
+            placeholder={bookmark.page.description ?? ''}
+            className={inputClass}
+          />
+          <span className="mt-1 block text-xs text-gray-500">
+            Leave blank to use the fetched page description.
+          </span>
+        </label>
         <BookmarkFields
           bookmark={bookmark}
           tags={tags}
@@ -171,13 +206,70 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
 export function BookmarkPage() {
   const { id = '' } = useParams()
   const listPath = useListPath()
-  const { data, error, loading, reload } = useApiResource(
+  const { showToast } = useToast()
+  const isMounted = useIsMounted()
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshError, setRefreshError] = useState<ApiError>()
+  const [failedFaviconUrl, setFailedFaviconUrl] = useState<string>()
+  const { data, error, loading, reload, silentReload, setData } = useApiResource(
     (signal) => getBookmark(id, signal),
     [id],
     { cacheKey: bookmarkDetailCacheKey(id) },
   )
   // An id that is not a UUID is answered with 400, and names no bookmark either.
   const loadError = error?.status === 400 ? new ApiError(404, 'bookmark not found') : error
+
+  const isPendingMeta = data?.page.metaStatus === 'pending'
+  const pollCountRef = useRef(0)
+
+  useEffect(() => {
+    pollCountRef.current = 0
+  }, [id])
+
+  // Note: silentReload swallows transient errors without changing `data`, so
+  // polling intentionally stops after a failed poll until the next manual load.
+  useEffect(() => {
+    if (!isPendingMeta) {
+      pollCountRef.current = 0
+      return
+    }
+    if (pollCountRef.current >= META_POLL_MAX_ATTEMPTS) return
+    const timer = window.setTimeout(() => {
+      pollCountRef.current += 1
+      silentReload()
+    }, META_POLL_INTERVAL_MS)
+    return () => window.clearTimeout(timer)
+  }, [isPendingMeta, data, silentReload])
+
+  async function handleRefreshMeta() {
+    if (!data) return
+    setRefreshError(undefined)
+    setRefreshing(true)
+    try {
+      const updated = await refreshBookmarkMeta(data.id)
+      invalidateBookmarksCache()
+      pollCountRef.current = 0
+      showToast(
+        updated.page.metaStatus === 'pending'
+          ? 'Metadata refresh scheduled.'
+          : 'Metadata refresh is temporarily skipped due to cooldown.',
+      )
+      if (isMounted()) {
+        setData(updated)
+      } else {
+        setCachedResource(bookmarkDetailCacheKey(data.id), updated)
+      }
+    } catch (caught) {
+      if (!isMounted()) return
+      setRefreshError(asApiError(caught))
+    } finally {
+      if (isMounted()) setRefreshing(false)
+    }
+  }
+
+  const displayTitle = data ? data.customTitle || data.page.title || data.page.url : ''
+  const displayDescription = data ? data.customDescription || data.page.description : null
+  const showFavicon = Boolean(data?.page.faviconUrl) && failedFaviconUrl !== data?.page.faviconUrl
 
   return (
     <div className="space-y-4">
@@ -192,17 +284,52 @@ export function BookmarkPage() {
       )}
       {data && (
         <>
-          {/* The title and the URL come from the page and cannot be edited. */}
-          <div>
-            <h2 className="font-medium break-words">{data.page.title || data.page.url}</h2>
+          <div className="space-y-2">
+            <h2 className="flex items-start gap-2 font-medium break-words">
+              {showFavicon && (
+                <img
+                  src={data.page.faviconUrl ?? undefined}
+                  alt=""
+                  width={16}
+                  height={16}
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  onError={() => setFailedFaviconUrl(data.page.faviconUrl ?? undefined)}
+                  className="mt-1 h-4 w-4 shrink-0"
+                />
+              )}
+              <span>{displayTitle}</span>
+            </h2>
             <a
               href={data.page.url}
               target="_blank"
               rel="noreferrer"
-              className="text-sm break-all text-gray-500 hover:underline"
+              className="block text-sm break-all text-gray-500 hover:underline"
             >
               {data.page.url}
             </a>
+            {displayDescription && <p className="text-sm break-words text-gray-600">{displayDescription}</p>}
+            <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500">
+              {data.page.metaStatus && (
+                <span>
+                  Metadata status:{' '}
+                  {data.page.metaStatus === 'pending'
+                    ? 'Fetching metadata…'
+                    : data.page.metaStatus === 'failed'
+                      ? 'Failed'
+                      : 'Fetched'}
+                </span>
+              )}
+              <button
+                type="button"
+                disabled={refreshing}
+                onClick={() => void handleRefreshMeta()}
+                className={secondaryButtonClass}
+              >
+                {refreshing ? 'Refreshing…' : 'Refresh metadata'}
+              </button>
+            </div>
+            {refreshError && <ErrorNotice error={refreshError} />}
           </div>
           <EditForm key={data.id} bookmark={data} />
         </>

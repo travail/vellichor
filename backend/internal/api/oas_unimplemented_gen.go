@@ -158,6 +158,15 @@ func (UnimplementedHandler) Logout(ctx context.Context) (r LogoutRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
+// RefreshBookmarkMeta implements refreshBookmarkMeta operation.
+//
+// Schedule an asynchronous metadata refresh for the bookmark's page.
+//
+// POST /bookmarks/{id}/refresh-meta
+func (UnimplementedHandler) RefreshBookmarkMeta(ctx context.Context, params RefreshBookmarkMetaParams) (r RefreshBookmarkMetaRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // RefreshSession implements refreshSession operation.
 //
 // Rotate refresh token and issue new session cookies.

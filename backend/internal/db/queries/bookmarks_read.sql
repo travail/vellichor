@@ -5,6 +5,9 @@
 --
 -- The q predicate is split per table so PostgreSQL can combine the pg_trgm GIN
 -- indexes on pages(title, description, url) and bookmarks(note) via BitmapOr.
+-- custom_title and custom_description are evaluated after filtering by user_id
+-- without dedicated pg_trgm indexes, which is acceptable for typical per-user
+-- bookmark counts and avoids extra write overhead on bookmarks.
 -- For very short patterns (< 3 trigrams) or low selectivity, PostgreSQL may
 -- still choose a B-tree or sequential scan.
 SELECT count(*)
@@ -12,7 +15,9 @@ FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
 WHERE b.user_id = @user_id
   AND (sqlc.narg('q')::text IS NULL OR (
-        b.note ILIKE '%' || sqlc.narg('q') || '%'
+        b.note               ILIKE '%' || sqlc.narg('q') || '%'
+     OR b.custom_title       ILIKE '%' || sqlc.narg('q') || '%'
+     OR b.custom_description ILIKE '%' || sqlc.narg('q') || '%'
      OR b.page_id IN (
           SELECT p2.id
           FROM pages p2
@@ -29,22 +34,27 @@ WHERE b.user_id = @user_id
 -- id is the tie-breaker so that pages stay stable when created_at collides.
 -- The filter conditions must stay identical to CountBookmarksByUserID.
 SELECT
-    b.id          AS bookmark_id,
+    b.id                 AS bookmark_id,
     b.rate,
     b.note,
+    b.custom_title,
+    b.custom_description,
     b.is_public,
-    b.created_at  AS bookmark_created_at,
-    b.updated_at  AS bookmark_updated_at,
-    p.id          AS page_id,
-    p.url         AS page_url,
-    p.title       AS page_title,
-    p.description AS page_description,
-    p.favicon_url AS page_favicon_url
+    b.created_at         AS bookmark_created_at,
+    b.updated_at         AS bookmark_updated_at,
+    p.id                 AS page_id,
+    p.url                AS page_url,
+    p.title              AS page_title,
+    p.description        AS page_description,
+    p.favicon_url        AS page_favicon_url,
+    p.meta_status        AS page_meta_status
 FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
 WHERE b.user_id = @user_id
   AND (sqlc.narg('q')::text IS NULL OR (
-        b.note ILIKE '%' || sqlc.narg('q') || '%'
+        b.note               ILIKE '%' || sqlc.narg('q') || '%'
+     OR b.custom_title       ILIKE '%' || sqlc.narg('q') || '%'
+     OR b.custom_description ILIKE '%' || sqlc.narg('q') || '%'
      OR b.page_id IN (
           SELECT p2.id
           FROM pages p2
@@ -61,17 +71,20 @@ LIMIT @row_limit OFFSET @row_offset;
 
 -- name: GetBookmarkWithPageByIDAndUserID :one
 SELECT
-    b.id          AS bookmark_id,
+    b.id                 AS bookmark_id,
     b.rate,
     b.note,
+    b.custom_title,
+    b.custom_description,
     b.is_public,
-    b.created_at  AS bookmark_created_at,
-    b.updated_at  AS bookmark_updated_at,
-    p.id          AS page_id,
-    p.url         AS page_url,
-    p.title       AS page_title,
-    p.description AS page_description,
-    p.favicon_url AS page_favicon_url
+    b.created_at         AS bookmark_created_at,
+    b.updated_at         AS bookmark_updated_at,
+    p.id                 AS page_id,
+    p.url                AS page_url,
+    p.title              AS page_title,
+    p.description        AS page_description,
+    p.favicon_url        AS page_favicon_url,
+    p.meta_status        AS page_meta_status
 FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
 WHERE b.id = @id AND b.user_id = @user_id;
@@ -82,17 +95,20 @@ SELECT count(*) FROM bookmarks WHERE user_id = $1 AND is_public;
 -- name: ListPublicBookmarksWithPageByUserID :many
 -- Same columns as ListBookmarksWithPageByUserID, restricted to public bookmarks.
 SELECT
-    b.id          AS bookmark_id,
+    b.id                 AS bookmark_id,
     b.rate,
     b.note,
+    b.custom_title,
+    b.custom_description,
     b.is_public,
-    b.created_at  AS bookmark_created_at,
-    b.updated_at  AS bookmark_updated_at,
-    p.id          AS page_id,
-    p.url         AS page_url,
-    p.title       AS page_title,
-    p.description AS page_description,
-    p.favicon_url AS page_favicon_url
+    b.created_at         AS bookmark_created_at,
+    b.updated_at         AS bookmark_updated_at,
+    p.id                 AS page_id,
+    p.url                AS page_url,
+    p.title              AS page_title,
+    p.description        AS page_description,
+    p.favicon_url        AS page_favicon_url,
+    p.meta_status        AS page_meta_status
 FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
 WHERE b.user_id = @user_id AND b.is_public

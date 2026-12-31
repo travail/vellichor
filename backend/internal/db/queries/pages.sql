@@ -2,18 +2,93 @@
 SELECT * FROM pages WHERE url = $1;
 
 -- name: GetOrCreatePage :one
--- Keeps an existing page's metadata (title, description, favicon_url). The
--- no-op DO UPDATE is needed so RETURNING yields the row.
+-- Keeps an existing page's metadata (title, description, favicon_url, meta_status).
+-- The no-op DO UPDATE is needed so RETURNING yields the row.
 INSERT INTO pages (id, url)
 VALUES ($1, $2)
 ON CONFLICT (url) DO UPDATE SET url = EXCLUDED.url
 RETURNING *;
 
+-- name: ClaimPendingPages :many
+-- Atomically leases up to @row_limit pending pages whose retry time has arrived
+-- by setting meta_next_retry_at to NOW() + lease_seconds, so concurrent
+-- workers and polls never fetch the same page twice and crashed leases expire
+-- automatically.
+WITH candidates AS (
+    SELECT id
+    FROM pages
+    WHERE meta_status = 'pending'
+      AND (meta_next_retry_at IS NULL OR meta_next_retry_at <= NOW())
+    ORDER BY meta_next_retry_at NULLS FIRST, created_at ASC
+    LIMIT @row_limit
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE pages p
+SET meta_next_retry_at = NOW() + make_interval(secs => @lease_seconds::double precision),
+    updated_at         = NOW()
+FROM candidates c
+WHERE p.id = c.id
+RETURNING p.*;
+
+-- name: UpdatePageMetaSucceeded :one
+-- Updates metadata columns with newly fetched non-NULL values while preserving
+-- existing values when a fetched field is NULL. Marks the page as fetched.
+-- Pass NULL, not an empty string, for a value that was not found.
+UPDATE pages
+SET title              = COALESCE(sqlc.narg('title'), title),
+    description        = COALESCE(sqlc.narg('description'), description),
+    favicon_url        = COALESCE(sqlc.narg('favicon_url'), favicon_url),
+    meta_status        = 'fetched',
+    meta_attempts      = 0,
+    meta_next_retry_at = NULL,
+    meta_fetched_at    = NOW(),
+    updated_at         = NOW()
+WHERE id = sqlc.arg('id')
+RETURNING *;
+
+-- name: UpdatePageMetaFailed :one
+-- Records a failed fetch attempt. Transitions to 'failed' once attempts reach
+-- @max_attempts, otherwise keeps 'pending' with the next retry timestamp.
+UPDATE pages
+SET meta_attempts      = meta_attempts + 1,
+    meta_status        = CASE
+        WHEN meta_attempts + 1 >= @max_attempts::smallint THEN 'failed'
+        ELSE 'pending'
+    END,
+    meta_next_retry_at = CASE
+        WHEN meta_attempts + 1 >= @max_attempts::smallint THEN NULL
+        ELSE sqlc.narg('next_retry_at')::timestamptz
+    END,
+    meta_fetched_at    = NOW(),
+    updated_at         = NOW()
+WHERE id = sqlc.arg('id')
+RETURNING *;
+
+-- name: RequestPageMetaRefresh :one
+-- Schedules a manual metadata refresh when allowed:
+--   - fetched/failed pages after a 1-minute cooldown since meta_fetched_at
+--   - pending pages only when waiting on backoff (meta_attempts > 0 and
+--     meta_next_retry_at beyond the lease window) after the 1-minute cooldown
+-- Returns no rows when skipped due to cooldown, initial queue wait, or active lease.
+UPDATE pages
+SET meta_status        = 'pending',
+    meta_attempts      = 0,
+    meta_next_retry_at = NULL,
+    updated_at         = NOW()
+WHERE id = sqlc.arg('id')
+  AND (
+        (meta_status IN ('fetched', 'failed')
+            AND (meta_fetched_at IS NULL OR meta_fetched_at < NOW() - INTERVAL '1 minute'))
+     OR (meta_status = 'pending'
+            AND meta_attempts > 0
+            AND meta_next_retry_at > NOW() + make_interval(secs => @lease_seconds::double precision)
+            AND (meta_fetched_at IS NULL OR meta_fetched_at < NOW() - INTERVAL '1 minute'))
+  )
+RETURNING *;
+
 -- name: UpdatePageMetaIfEmpty :one
--- Fills only the metadata columns that are still NULL, so a page shared by
--- many users never has a stored value overwritten. Pass NULL, not an empty
--- string, for a value that was not found: COALESCE would store '' and the
--- column would no longer count as empty.
+-- Fills only the metadata columns that are still NULL. Used by test fixtures
+-- and kept for callers that must not overwrite existing values.
 UPDATE pages
 SET title       = COALESCE(title, sqlc.narg('title')),
     description = COALESCE(description, sqlc.narg('description')),

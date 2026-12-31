@@ -18,7 +18,9 @@ FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
 WHERE b.user_id = $1
   AND ($2::text IS NULL OR (
-        b.note ILIKE '%' || $2 || '%'
+        b.note               ILIKE '%' || $2 || '%'
+     OR b.custom_title       ILIKE '%' || $2 || '%'
+     OR b.custom_description ILIKE '%' || $2 || '%'
      OR b.page_id IN (
           SELECT p2.id
           FROM pages p2
@@ -45,6 +47,9 @@ type CountBookmarksByUserIDParams struct {
 //
 // The q predicate is split per table so PostgreSQL can combine the pg_trgm GIN
 // indexes on pages(title, description, url) and bookmarks(note) via BitmapOr.
+// custom_title and custom_description are evaluated after filtering by user_id
+// without dedicated pg_trgm indexes, which is acceptable for typical per-user
+// bookmark counts and avoids extra write overhead on bookmarks.
 // For very short patterns (< 3 trigrams) or low selectivity, PostgreSQL may
 // still choose a B-tree or sequential scan.
 func (q *Queries) CountBookmarksByUserID(ctx context.Context, arg CountBookmarksByUserIDParams) (int64, error) {
@@ -72,17 +77,20 @@ func (q *Queries) CountPublicBookmarksByUserID(ctx context.Context, userID uuid.
 
 const getBookmarkWithPageByIDAndUserID = `-- name: GetBookmarkWithPageByIDAndUserID :one
 SELECT
-    b.id          AS bookmark_id,
+    b.id                 AS bookmark_id,
     b.rate,
     b.note,
+    b.custom_title,
+    b.custom_description,
     b.is_public,
-    b.created_at  AS bookmark_created_at,
-    b.updated_at  AS bookmark_updated_at,
-    p.id          AS page_id,
-    p.url         AS page_url,
-    p.title       AS page_title,
-    p.description AS page_description,
-    p.favicon_url AS page_favicon_url
+    b.created_at         AS bookmark_created_at,
+    b.updated_at         AS bookmark_updated_at,
+    p.id                 AS page_id,
+    p.url                AS page_url,
+    p.title              AS page_title,
+    p.description        AS page_description,
+    p.favicon_url        AS page_favicon_url,
+    p.meta_status        AS page_meta_status
 FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
 WHERE b.id = $1 AND b.user_id = $2
@@ -97,6 +105,8 @@ type GetBookmarkWithPageByIDAndUserIDRow struct {
 	BookmarkID        uuid.UUID          `json:"bookmark_id"`
 	Rate              pgtype.Int2        `json:"rate"`
 	Note              pgtype.Text        `json:"note"`
+	CustomTitle       pgtype.Text        `json:"custom_title"`
+	CustomDescription pgtype.Text        `json:"custom_description"`
 	IsPublic          bool               `json:"is_public"`
 	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
 	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
@@ -105,6 +115,7 @@ type GetBookmarkWithPageByIDAndUserIDRow struct {
 	PageTitle         pgtype.Text        `json:"page_title"`
 	PageDescription   pgtype.Text        `json:"page_description"`
 	PageFaviconUrl    pgtype.Text        `json:"page_favicon_url"`
+	PageMetaStatus    string             `json:"page_meta_status"`
 }
 
 func (q *Queries) GetBookmarkWithPageByIDAndUserID(ctx context.Context, arg GetBookmarkWithPageByIDAndUserIDParams) (GetBookmarkWithPageByIDAndUserIDRow, error) {
@@ -114,6 +125,8 @@ func (q *Queries) GetBookmarkWithPageByIDAndUserID(ctx context.Context, arg GetB
 		&i.BookmarkID,
 		&i.Rate,
 		&i.Note,
+		&i.CustomTitle,
+		&i.CustomDescription,
 		&i.IsPublic,
 		&i.BookmarkCreatedAt,
 		&i.BookmarkUpdatedAt,
@@ -122,6 +135,7 @@ func (q *Queries) GetBookmarkWithPageByIDAndUserID(ctx context.Context, arg GetB
 		&i.PageTitle,
 		&i.PageDescription,
 		&i.PageFaviconUrl,
+		&i.PageMetaStatus,
 	)
 	return i, err
 }
@@ -170,22 +184,27 @@ func (q *Queries) GetTagsByBookmarkIDs(ctx context.Context, bookmarkIds []uuid.U
 
 const listBookmarksWithPageByUserID = `-- name: ListBookmarksWithPageByUserID :many
 SELECT
-    b.id          AS bookmark_id,
+    b.id                 AS bookmark_id,
     b.rate,
     b.note,
+    b.custom_title,
+    b.custom_description,
     b.is_public,
-    b.created_at  AS bookmark_created_at,
-    b.updated_at  AS bookmark_updated_at,
-    p.id          AS page_id,
-    p.url         AS page_url,
-    p.title       AS page_title,
-    p.description AS page_description,
-    p.favicon_url AS page_favicon_url
+    b.created_at         AS bookmark_created_at,
+    b.updated_at         AS bookmark_updated_at,
+    p.id                 AS page_id,
+    p.url                AS page_url,
+    p.title              AS page_title,
+    p.description        AS page_description,
+    p.favicon_url        AS page_favicon_url,
+    p.meta_status        AS page_meta_status
 FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
 WHERE b.user_id = $1
   AND ($2::text IS NULL OR (
-        b.note ILIKE '%' || $2 || '%'
+        b.note               ILIKE '%' || $2 || '%'
+     OR b.custom_title       ILIKE '%' || $2 || '%'
+     OR b.custom_description ILIKE '%' || $2 || '%'
      OR b.page_id IN (
           SELECT p2.id
           FROM pages p2
@@ -214,6 +233,8 @@ type ListBookmarksWithPageByUserIDRow struct {
 	BookmarkID        uuid.UUID          `json:"bookmark_id"`
 	Rate              pgtype.Int2        `json:"rate"`
 	Note              pgtype.Text        `json:"note"`
+	CustomTitle       pgtype.Text        `json:"custom_title"`
+	CustomDescription pgtype.Text        `json:"custom_description"`
 	IsPublic          bool               `json:"is_public"`
 	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
 	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
@@ -222,6 +243,7 @@ type ListBookmarksWithPageByUserIDRow struct {
 	PageTitle         pgtype.Text        `json:"page_title"`
 	PageDescription   pgtype.Text        `json:"page_description"`
 	PageFaviconUrl    pgtype.Text        `json:"page_favicon_url"`
+	PageMetaStatus    string             `json:"page_meta_status"`
 }
 
 // id is the tie-breaker so that pages stay stable when created_at collides.
@@ -246,6 +268,8 @@ func (q *Queries) ListBookmarksWithPageByUserID(ctx context.Context, arg ListBoo
 			&i.BookmarkID,
 			&i.Rate,
 			&i.Note,
+			&i.CustomTitle,
+			&i.CustomDescription,
 			&i.IsPublic,
 			&i.BookmarkCreatedAt,
 			&i.BookmarkUpdatedAt,
@@ -254,6 +278,7 @@ func (q *Queries) ListBookmarksWithPageByUserID(ctx context.Context, arg ListBoo
 			&i.PageTitle,
 			&i.PageDescription,
 			&i.PageFaviconUrl,
+			&i.PageMetaStatus,
 		); err != nil {
 			return nil, err
 		}
@@ -267,17 +292,20 @@ func (q *Queries) ListBookmarksWithPageByUserID(ctx context.Context, arg ListBoo
 
 const listPublicBookmarksWithPageByUserID = `-- name: ListPublicBookmarksWithPageByUserID :many
 SELECT
-    b.id          AS bookmark_id,
+    b.id                 AS bookmark_id,
     b.rate,
     b.note,
+    b.custom_title,
+    b.custom_description,
     b.is_public,
-    b.created_at  AS bookmark_created_at,
-    b.updated_at  AS bookmark_updated_at,
-    p.id          AS page_id,
-    p.url         AS page_url,
-    p.title       AS page_title,
-    p.description AS page_description,
-    p.favicon_url AS page_favicon_url
+    b.created_at         AS bookmark_created_at,
+    b.updated_at         AS bookmark_updated_at,
+    p.id                 AS page_id,
+    p.url                AS page_url,
+    p.title              AS page_title,
+    p.description        AS page_description,
+    p.favicon_url        AS page_favicon_url,
+    p.meta_status        AS page_meta_status
 FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
 WHERE b.user_id = $1 AND b.is_public
@@ -295,6 +323,8 @@ type ListPublicBookmarksWithPageByUserIDRow struct {
 	BookmarkID        uuid.UUID          `json:"bookmark_id"`
 	Rate              pgtype.Int2        `json:"rate"`
 	Note              pgtype.Text        `json:"note"`
+	CustomTitle       pgtype.Text        `json:"custom_title"`
+	CustomDescription pgtype.Text        `json:"custom_description"`
 	IsPublic          bool               `json:"is_public"`
 	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
 	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
@@ -303,6 +333,7 @@ type ListPublicBookmarksWithPageByUserIDRow struct {
 	PageTitle         pgtype.Text        `json:"page_title"`
 	PageDescription   pgtype.Text        `json:"page_description"`
 	PageFaviconUrl    pgtype.Text        `json:"page_favicon_url"`
+	PageMetaStatus    string             `json:"page_meta_status"`
 }
 
 // Same columns as ListBookmarksWithPageByUserID, restricted to public bookmarks.
@@ -319,6 +350,8 @@ func (q *Queries) ListPublicBookmarksWithPageByUserID(ctx context.Context, arg L
 			&i.BookmarkID,
 			&i.Rate,
 			&i.Note,
+			&i.CustomTitle,
+			&i.CustomDescription,
 			&i.IsPublic,
 			&i.BookmarkCreatedAt,
 			&i.BookmarkUpdatedAt,
@@ -327,6 +360,7 @@ func (q *Queries) ListPublicBookmarksWithPageByUserID(ctx context.Context, arg L
 			&i.PageTitle,
 			&i.PageDescription,
 			&i.PageFaviconUrl,
+			&i.PageMetaStatus,
 		); err != nil {
 			return nil, err
 		}

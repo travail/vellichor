@@ -421,6 +421,18 @@ func (s *Bookmark) encodeFields(e *jx.Encoder) {
 		}
 	}
 	{
+		if s.CustomTitle.Set {
+			e.FieldStart("customTitle")
+			s.CustomTitle.Encode(e)
+		}
+	}
+	{
+		if s.CustomDescription.Set {
+			e.FieldStart("customDescription")
+			s.CustomDescription.Encode(e)
+		}
+	}
+	{
 		e.FieldStart("isPublic")
 		e.Bool(s.IsPublic)
 	}
@@ -434,15 +446,17 @@ func (s *Bookmark) encodeFields(e *jx.Encoder) {
 	}
 }
 
-var jsonFieldsNameOfBookmark = [8]string{
+var jsonFieldsNameOfBookmark = [10]string{
 	0: "id",
 	1: "page",
 	2: "tags",
 	3: "rate",
 	4: "note",
-	5: "isPublic",
-	6: "createdAt",
-	7: "updatedAt",
+	5: "customTitle",
+	6: "customDescription",
+	7: "isPublic",
+	8: "createdAt",
+	9: "updatedAt",
 }
 
 // Decode decodes Bookmark from json.
@@ -450,7 +464,7 @@ func (s *Bookmark) Decode(d *jx.Decoder) error {
 	if s == nil {
 		return errors.New("invalid: unable to decode Bookmark to nil")
 	}
-	var requiredBitSet [1]uint8
+	var requiredBitSet [2]uint8
 
 	if err := d.ObjBytes(func(d *jx.Decoder, k []byte) error {
 		switch string(k) {
@@ -514,8 +528,28 @@ func (s *Bookmark) Decode(d *jx.Decoder) error {
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"note\"")
 			}
+		case "customTitle":
+			if err := func() error {
+				s.CustomTitle.Reset()
+				if err := s.CustomTitle.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"customTitle\"")
+			}
+		case "customDescription":
+			if err := func() error {
+				s.CustomDescription.Reset()
+				if err := s.CustomDescription.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"customDescription\"")
+			}
 		case "isPublic":
-			requiredBitSet[0] |= 1 << 5
+			requiredBitSet[0] |= 1 << 7
 			if err := func() error {
 				v, err := d.Bool()
 				s.IsPublic = bool(v)
@@ -527,7 +561,7 @@ func (s *Bookmark) Decode(d *jx.Decoder) error {
 				return errors.Wrap(err, "decode field \"isPublic\"")
 			}
 		case "createdAt":
-			requiredBitSet[0] |= 1 << 6
+			requiredBitSet[1] |= 1 << 0
 			if err := func() error {
 				v, err := json.DecodeDateTime(d)
 				s.CreatedAt = v
@@ -539,7 +573,7 @@ func (s *Bookmark) Decode(d *jx.Decoder) error {
 				return errors.Wrap(err, "decode field \"createdAt\"")
 			}
 		case "updatedAt":
-			requiredBitSet[0] |= 1 << 7
+			requiredBitSet[1] |= 1 << 1
 			if err := func() error {
 				v, err := json.DecodeDateTime(d)
 				s.UpdatedAt = v
@@ -559,8 +593,9 @@ func (s *Bookmark) Decode(d *jx.Decoder) error {
 	}
 	// Validate required fields.
 	var failures []validate.FieldError
-	for i, mask := range [1]uint8{
-		0b11100111,
+	for i, mask := range [2]uint8{
+		0b10000111,
+		0b00000011,
 	} {
 		if result := (requiredBitSet[i] & mask) ^ mask; result != 0 {
 			// Mask only required fields and check equality to mask using XOR.
@@ -642,6 +677,18 @@ func (s *BookmarkInput) encodeFields(e *jx.Encoder) {
 		}
 	}
 	{
+		if s.CustomTitle.Set {
+			e.FieldStart("customTitle")
+			s.CustomTitle.Encode(e)
+		}
+	}
+	{
+		if s.CustomDescription.Set {
+			e.FieldStart("customDescription")
+			s.CustomDescription.Encode(e)
+		}
+	}
+	{
 		if s.IsPublic.Set {
 			e.FieldStart("isPublic")
 			s.IsPublic.Encode(e)
@@ -649,12 +696,14 @@ func (s *BookmarkInput) encodeFields(e *jx.Encoder) {
 	}
 }
 
-var jsonFieldsNameOfBookmarkInput = [5]string{
+var jsonFieldsNameOfBookmarkInput = [7]string{
 	0: "url",
 	1: "tags",
 	2: "rate",
 	3: "note",
-	4: "isPublic",
+	4: "customTitle",
+	5: "customDescription",
+	6: "isPublic",
 }
 
 // Decode decodes BookmarkInput from json.
@@ -717,6 +766,26 @@ func (s *BookmarkInput) Decode(d *jx.Decoder) error {
 				return nil
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"note\"")
+			}
+		case "customTitle":
+			if err := func() error {
+				s.CustomTitle.Reset()
+				if err := s.CustomTitle.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"customTitle\"")
+			}
+		case "customDescription":
+			if err := func() error {
+				s.CustomDescription.Reset()
+				if err := s.CustomDescription.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"customDescription\"")
 			}
 		case "isPublic":
 			if err := func() error {
@@ -2745,6 +2814,39 @@ func (s *OptNilURI) UnmarshalJSON(data []byte) error {
 	return s.Decode(d)
 }
 
+// Encode encodes PageMetaStatus as json.
+func (o OptPageMetaStatus) Encode(e *jx.Encoder) {
+	if !o.Set {
+		return
+	}
+	e.Str(string(o.Value))
+}
+
+// Decode decodes PageMetaStatus from json.
+func (o *OptPageMetaStatus) Decode(d *jx.Decoder) error {
+	if o == nil {
+		return errors.New("invalid: unable to decode OptPageMetaStatus to nil")
+	}
+	o.Set = true
+	if err := o.Value.Decode(d); err != nil {
+		return err
+	}
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s OptPageMetaStatus) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *OptPageMetaStatus) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
 // Encode encodes string as json.
 func (o OptString) Encode(e *jx.Encoder) {
 	if !o.Set {
@@ -2815,14 +2917,21 @@ func (s *Page) encodeFields(e *jx.Encoder) {
 			s.FaviconUrl.Encode(e)
 		}
 	}
+	{
+		if s.MetaStatus.Set {
+			e.FieldStart("metaStatus")
+			s.MetaStatus.Encode(e)
+		}
+	}
 }
 
-var jsonFieldsNameOfPage = [5]string{
+var jsonFieldsNameOfPage = [6]string{
 	0: "id",
 	1: "url",
 	2: "title",
 	3: "description",
 	4: "faviconUrl",
+	5: "metaStatus",
 }
 
 // Decode decodes Page from json.
@@ -2888,6 +2997,16 @@ func (s *Page) Decode(d *jx.Decoder) error {
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"faviconUrl\"")
 			}
+		case "metaStatus":
+			if err := func() error {
+				s.MetaStatus.Reset()
+				if err := s.MetaStatus.Decode(d); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return errors.Wrap(err, "decode field \"metaStatus\"")
+			}
 		default:
 			return d.Skip()
 		}
@@ -2940,6 +3059,48 @@ func (s *Page) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON implements stdjson.Unmarshaler.
 func (s *Page) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
+// Encode encodes PageMetaStatus as json.
+func (s PageMetaStatus) Encode(e *jx.Encoder) {
+	e.Str(string(s))
+}
+
+// Decode decodes PageMetaStatus from json.
+func (s *PageMetaStatus) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode PageMetaStatus to nil")
+	}
+	v, err := d.StrBytes()
+	if err != nil {
+		return err
+	}
+	// Try to use constant string.
+	switch PageMetaStatus(v) {
+	case PageMetaStatusPending:
+		*s = PageMetaStatusPending
+	case PageMetaStatusFetched:
+		*s = PageMetaStatusFetched
+	case PageMetaStatusFailed:
+		*s = PageMetaStatusFailed
+	default:
+		*s = PageMetaStatus(v)
+	}
+
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s PageMetaStatus) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *PageMetaStatus) UnmarshalJSON(data []byte) error {
 	d := jx.DecodeBytes(data)
 	return s.Decode(d)
 }
@@ -3149,6 +3310,82 @@ func (s *PasswordResetRequestInput) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON implements stdjson.Unmarshaler.
 func (s *PasswordResetRequestInput) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
+// Encode encodes RefreshBookmarkMetaNotFound as json.
+func (s *RefreshBookmarkMetaNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*Error)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes RefreshBookmarkMetaNotFound from json.
+func (s *RefreshBookmarkMetaNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode RefreshBookmarkMetaNotFound to nil")
+	}
+	var unwrapped Error
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = RefreshBookmarkMetaNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *RefreshBookmarkMetaNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *RefreshBookmarkMetaNotFound) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
+// Encode encodes RefreshBookmarkMetaUnauthorized as json.
+func (s *RefreshBookmarkMetaUnauthorized) Encode(e *jx.Encoder) {
+	unwrapped := (*Error)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes RefreshBookmarkMetaUnauthorized from json.
+func (s *RefreshBookmarkMetaUnauthorized) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode RefreshBookmarkMetaUnauthorized to nil")
+	}
+	var unwrapped Error
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = RefreshBookmarkMetaUnauthorized(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *RefreshBookmarkMetaUnauthorized) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *RefreshBookmarkMetaUnauthorized) UnmarshalJSON(data []byte) error {
 	d := jx.DecodeBytes(data)
 	return s.Decode(d)
 }

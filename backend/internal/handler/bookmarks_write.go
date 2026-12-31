@@ -31,7 +31,8 @@ func (h *Handler) CreateBookmark(ctx context.Context, req *api.BookmarkInput) (a
 	return &res, nil
 }
 
-// UpdateBookmark replaces the tags, rate, note and visibility of one bookmark.
+// UpdateBookmark replaces the tags, rate, note, customTitle, customDescription
+// and visibility of one bookmark.
 func (h *Handler) UpdateBookmark(ctx context.Context, req *api.BookmarkInput, params api.UpdateBookmarkParams) (api.UpdateBookmarkRes, error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
@@ -48,6 +49,24 @@ func (h *Handler) UpdateBookmark(ctx context.Context, req *api.BookmarkInput, pa
 		default:
 			return nil, err
 		}
+	}
+	res := bookmarkToAPI(item)
+	return &res, nil
+}
+
+// RefreshBookmarkMeta schedules an asynchronous metadata refresh for one bookmark.
+func (h *Handler) RefreshBookmarkMeta(ctx context.Context, params api.RefreshBookmarkMetaParams) (api.RefreshBookmarkMetaRes, error) {
+	userID, ok := auth.UserIDFromContext(ctx)
+	if !ok {
+		return nil, errors.New("handler: authenticated user ID missing from context")
+	}
+
+	item, err := h.bookmarks.RefreshMeta(ctx, userID, params.ID)
+	if err != nil {
+		if errors.Is(err, service.ErrBookmarkNotFound) {
+			return &api.RefreshBookmarkMetaNotFound{Message: err.Error()}, nil
+		}
+		return nil, err
 	}
 	res := bookmarkToAPI(item)
 	return &res, nil

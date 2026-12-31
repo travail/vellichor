@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { listBookmarks, type BookmarkFilters } from '../api/bookmarks'
 import { ApiError } from '../api/client'
@@ -9,6 +10,9 @@ import { ErrorNotice } from '../components/ErrorNotice'
 import { PAGE_SIZE, parsePage } from '../components/bookmarkPagination'
 import { PaginatedBookmarkList } from '../components/PaginatedBookmarkList'
 
+const META_POLL_INTERVAL_MS = 3_000
+const META_POLL_MAX_ATTEMPTS = 10
+
 export function BookmarkListPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const page = parsePage(searchParams.get('page'))
@@ -17,7 +21,7 @@ export function BookmarkListPage() {
   const cacheKey = problem
     ? undefined
     : `${BOOKMARKS_LIST_CACHE_PREFIX}${JSON.stringify([page, PAGE_SIZE, filters.q, filters.tag, filters.rate ?? null])}`
-  const { data, error, loading, reload } = useApiResource(
+  const { data, error, loading, reload, silentReload } = useApiResource(
     (signal) =>
       problem
         ? Promise.reject(new ApiError(400, problem))
@@ -25,6 +29,24 @@ export function BookmarkListPage() {
     [page, filters.q, filters.tag, filters.rate],
     { cacheKey },
   )
+  const hasPendingMeta = Boolean(data?.items.some((item) => item.page.metaStatus === 'pending'))
+  const pollCountRef = useRef(0)
+
+  // Note: silentReload swallows transient errors without changing `data`, so
+  // polling intentionally stops after a failed poll until the next load.
+  useEffect(() => {
+    if (!hasPendingMeta) {
+      pollCountRef.current = 0
+      return
+    }
+    if (pollCountRef.current >= META_POLL_MAX_ATTEMPTS) return
+    const timer = window.setTimeout(() => {
+      pollCountRef.current += 1
+      silentReload()
+    }, META_POLL_INTERVAL_MS)
+    return () => window.clearTimeout(timer)
+  }, [hasPendingMeta, data, silentReload])
+
   const listPath = (toPage: number) => `/${toListSearch(filters, toPage)}`
   // A changed condition starts again from the first page.
   const changeFilters = (changed: BookmarkFilters, replace?: boolean) =>
@@ -50,12 +72,13 @@ export function BookmarkListPage() {
           data={data}
           page={page}
           pageTo={listPath}
+          showMetaStatus
           emptyMessage={hasFilters(filters) ? 'No bookmarks match.' : 'No bookmarks yet.'}
           renderActions={(bookmark) => (
             <Link
               to={`/bookmarks/${bookmark.id}`}
               state={{ listSearch: toListSearch(filters, page) }}
-              aria-label={`Edit ${bookmark.page.title || bookmark.page.url}`}
+              aria-label={`Edit ${bookmark.customTitle || bookmark.page.title || bookmark.page.url}`}
               className="underline"
             >
               Edit

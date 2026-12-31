@@ -11,6 +11,7 @@ interface PaginatedBookmarkListProps {
   page: number
   pageTo: (page: number) => To
   emptyMessage: string
+  showMetaStatus?: boolean
   renderActions?: (bookmark: Bookmark) => ReactNode
 }
 
@@ -20,6 +21,7 @@ export function PaginatedBookmarkList({
   page,
   pageTo,
   emptyMessage,
+  showMetaStatus = false,
   renderActions,
 }: PaginatedBookmarkListProps) {
   const pageCount = Math.max(1, Math.ceil(data.total / PAGE_SIZE))
@@ -39,7 +41,7 @@ export function PaginatedBookmarkList({
         <ul className="divide-y divide-gray-200">
           {data.items.map((bookmark) => (
             <li key={bookmark.id}>
-              <BookmarkItem bookmark={bookmark} actions={renderActions?.(bookmark)} />
+              <BookmarkItem bookmark={bookmark} showMetaStatus={showMetaStatus} actions={renderActions?.(bookmark)} />
             </li>
           ))}
         </ul>

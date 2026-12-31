@@ -31,6 +31,10 @@ const (
 	maxTagNameLength = 100
 	// maxNoteLength is the length limit of bookmarks.note, counted in runes.
 	maxNoteLength = 2000
+	// maxCustomTitleLength is the length limit of bookmarks.custom_title, counted in runes.
+	maxCustomTitleLength = 255
+	// maxCustomDescriptionLength is the length limit of bookmarks.custom_description, counted in runes.
+	maxCustomDescriptionLength = 1000
 	// maxURLLength is the byte length limit of pages.url.
 	maxURLLength = 2048
 	// maxTagsPerBookmark is the maximum number of tags allowed on a bookmark.
@@ -157,18 +161,44 @@ func textOrNull(s string) pgtype.Text {
 // normalizeNote converts the note of a request to the value stored in
 // bookmarks.note.
 func normalizeNote(note *string) (pgtype.Text, error) {
-	if note == nil {
+	return normalizeMultilineText("note", note, maxNoteLength)
+}
+
+// normalizeCustomTitle converts a customTitle override to the value stored in
+// bookmarks.custom_title. Control characters (including newlines and tabs) are rejected.
+func normalizeCustomTitle(title *string) (pgtype.Text, error) {
+	if title == nil {
 		return pgtype.Text{}, nil
 	}
-	s := strings.TrimSpace(*note)
-	if utf8.RuneCountInString(s) > maxNoteLength {
-		return pgtype.Text{}, errors.New("note must be at most 2000 characters")
+	s := strings.TrimSpace(*title)
+	if utf8.RuneCountInString(s) > maxCustomTitleLength {
+		return pgtype.Text{}, fmt.Errorf("customTitle must be at most %d characters", maxCustomTitleLength)
+	}
+	if strings.IndexFunc(s, unicode.IsControl) >= 0 {
+		return pgtype.Text{}, errors.New("customTitle must not contain control characters")
+	}
+	return textOrNull(s), nil
+}
+
+// normalizeCustomDescription converts a customDescription override to the value
+// stored in bookmarks.custom_description. Newlines and tabs are allowed.
+func normalizeCustomDescription(desc *string) (pgtype.Text, error) {
+	return normalizeMultilineText("customDescription", desc, maxCustomDescriptionLength)
+}
+
+func normalizeMultilineText(field string, value *string, maxLen int) (pgtype.Text, error) {
+	if value == nil {
+		return pgtype.Text{}, nil
+	}
+	s := strings.TrimSpace(*value)
+	if utf8.RuneCountInString(s) > maxLen {
+		return pgtype.Text{}, fmt.Errorf("%s must be at most %d characters", field, maxLen)
 	}
 	isForbidden := func(r rune) bool {
 		return unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t'
 	}
 	if strings.IndexFunc(s, isForbidden) >= 0 {
-		return pgtype.Text{}, errors.New("note must not contain control characters")
+		return pgtype.Text{}, fmt.Errorf("%s must not contain control characters", field)
 	}
 	return textOrNull(s), nil
 }

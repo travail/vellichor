@@ -12,6 +12,11 @@ import (
 )
 
 type Querier interface {
+	// Atomically leases up to @row_limit pending pages whose retry time has arrived
+	// by setting meta_next_retry_at to NOW() + lease_seconds, so concurrent
+	// workers and polls never fetch the same page twice and crashed leases expire
+	// automatically.
+	ClaimPendingPages(ctx context.Context, arg ClaimPendingPagesParams) ([]Page, error)
 	ConsumeOAuthState(ctx context.Context, nonceHash string) (string, error)
 	ConsumeRefreshToken(ctx context.Context, id uuid.UUID) (int64, error)
 	// The filter conditions must stay identical to ListBookmarksWithPageByUserID so
@@ -20,6 +25,9 @@ type Querier interface {
 	//
 	// The q predicate is split per table so PostgreSQL can combine the pg_trgm GIN
 	// indexes on pages(title, description, url) and bookmarks(note) via BitmapOr.
+	// custom_title and custom_description are evaluated after filtering by user_id
+	// without dedicated pg_trgm indexes, which is acceptable for typical per-user
+	// bookmark counts and avoids extra write overhead on bookmarks.
 	// For very short patterns (< 3 trigrams) or low selectivity, PostgreSQL may
 	// still choose a B-tree or sequential scan.
 	CountBookmarksByUserID(ctx context.Context, arg CountBookmarksByUserIDParams) (int64, error)
@@ -44,8 +52,8 @@ type Querier interface {
 	// bookmarks row only: pages rows are shared by every user who bookmarked the
 	// same URL, and locking them would make unrelated requests wait.
 	GetBookmarkWithPageByIDAndUserIDForUpdate(ctx context.Context, arg GetBookmarkWithPageByIDAndUserIDForUpdateParams) (GetBookmarkWithPageByIDAndUserIDForUpdateRow, error)
-	// Keeps an existing page's metadata (title, description, favicon_url). The
-	// no-op DO UPDATE is needed so RETURNING yields the row.
+	// Keeps an existing page's metadata (title, description, favicon_url, meta_status).
+	// The no-op DO UPDATE is needed so RETURNING yields the row.
 	GetOrCreatePage(ctx context.Context, arg GetOrCreatePageParams) (Page, error)
 	GetOrCreateTag(ctx context.Context, arg GetOrCreateTagParams) (Tag, error)
 	GetPageByURL(ctx context.Context, url string) (Page, error)
@@ -70,15 +78,26 @@ type Querier interface {
 	// Same columns as ListBookmarksWithPageByUserID, restricted to public bookmarks.
 	ListPublicBookmarksWithPageByUserID(ctx context.Context, arg ListPublicBookmarksWithPageByUserIDParams) ([]ListPublicBookmarksWithPageByUserIDRow, error)
 	ListTagsByUserID(ctx context.Context, arg ListTagsByUserIDParams) ([]Tag, error)
+	// Schedules a manual metadata refresh when allowed:
+	//   - fetched/failed pages after a 1-minute cooldown since meta_fetched_at
+	//   - pending pages only when waiting on backoff (meta_attempts > 0 and
+	//     meta_next_retry_at beyond the lease window) after the 1-minute cooldown
+	// Returns no rows when skipped due to cooldown, initial queue wait, or active lease.
+	RequestPageMetaRefresh(ctx context.Context, arg RequestPageMetaRefreshParams) (Page, error)
 	RevokeRefreshTokenFamily(ctx context.Context, familyID uuid.UUID) error
 	RevokeUserRefreshTokens(ctx context.Context, userID uuid.UUID) error
 	// Updates the owner-scoped mutable fields of a bookmark. Tags live in bookmark_tags.
 	UpdateBookmarkRateNoteAndVisibility(ctx context.Context, arg UpdateBookmarkRateNoteAndVisibilityParams) (pgtype.Timestamptz, error)
-	// Fills only the metadata columns that are still NULL, so a page shared by
-	// many users never has a stored value overwritten. Pass NULL, not an empty
-	// string, for a value that was not found: COALESCE would store '' and the
-	// column would no longer count as empty.
+	// Records a failed fetch attempt. Transitions to 'failed' once attempts reach
+	// @max_attempts, otherwise keeps 'pending' with the next retry timestamp.
+	UpdatePageMetaFailed(ctx context.Context, arg UpdatePageMetaFailedParams) (Page, error)
+	// Fills only the metadata columns that are still NULL. Used by test fixtures
+	// and kept for callers that must not overwrite existing values.
 	UpdatePageMetaIfEmpty(ctx context.Context, arg UpdatePageMetaIfEmptyParams) (Page, error)
+	// Updates metadata columns with newly fetched non-NULL values while preserving
+	// existing values when a fetched field is NULL. Marks the page as fetched.
+	// Pass NULL, not an empty string, for a value that was not found.
+	UpdatePageMetaSucceeded(ctx context.Context, arg UpdatePageMetaSucceededParams) (Page, error)
 	UpdateUserEmail(ctx context.Context, arg UpdateUserEmailParams) (User, error)
 	UpdateUserName(ctx context.Context, arg UpdateUserNameParams) (User, error)
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (User, error)

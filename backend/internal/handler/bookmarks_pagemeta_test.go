@@ -3,8 +3,10 @@ package handler
 import (
 	"context"
 	"errors"
+	"io"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 
@@ -109,138 +111,86 @@ func assertStoredPageMeta(t *testing.T, page db.Page, want pagemeta.Meta) {
 	}
 }
 
-func newPageMetaHandler(t *testing.T) (*testHandler, *stubFetcher) {
+func newPageMetaHandler(t *testing.T) (*testHandler, *stubFetcher, *pagemeta.Worker) {
 	t.Helper()
 	h := newTestHandler(t)
 	stub := &stubFetcher{}
-	h.setPageMetaFetcher(stub)
-	return h, stub
+	w := h.setPageMetaFetcher(stub)
+	return h, stub, w
 }
 
-func TestCreateBookmarkPageMeta(t *testing.T) {
-	t.Run("stores the fetched metadata and returns it", func(t *testing.T) {
-		h, stub := newPageMetaHandler(t)
+func TestCreateBookmarkPageMetaAsync(t *testing.T) {
+	t.Run("creates bookmark immediately as pending and worker fills metadata", func(t *testing.T) {
+		h, stub, w := newPageMetaHandler(t)
 		f := newBookmarksFixture(t, h)
 		user := f.newUser(t)
 		stub.set(fullMeta, nil)
-		pageURL := f.url("full")
+		pageURL := f.url("async-full")
 
 		b := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, pageURL)))
 
-		assertAPIPageMeta(t, b.Page, fullMeta)
-		assertStoredPageMeta(t, storedPage(t, h, pageURL), fullMeta)
-		if n := stub.callCount(); n != 1 {
-			t.Errorf("fetch calls = %d, want 1", n)
+		if got, ok := b.Page.MetaStatus.Get(); !ok || got != api.PageMetaStatusPending {
+			t.Errorf("api page.metaStatus = %+v, want pending", b.Page.MetaStatus)
 		}
-		if got := stub.calls[0]; got != pageURL {
-			t.Errorf("fetched %q, want %q", got, pageURL)
+		if n := stub.callCount(); n != 0 {
+			t.Errorf("fetch calls immediately after CreateBookmark = %d, want 0", n)
 		}
+		assertAPIPageMeta(t, b.Page, pagemeta.Meta{})
+
+		w.ProcessOnce(context.Background())
+
+		page := storedPage(t, h, pageURL)
+		if page.MetaStatus != "fetched" {
+			t.Errorf("stored meta_status = %q, want fetched", page.MetaStatus)
+		}
+		assertStoredPageMeta(t, page, fullMeta)
 	})
 
-	t.Run("a failed fetch still registers the bookmark and leaves NULLs", func(t *testing.T) {
-		h, stub := newPageMetaHandler(t)
+	t.Run("a failed fetch keeps bookmark and leaves NULLs while backing off", func(t *testing.T) {
+		h, stub, w := newPageMetaHandler(t)
 		f := newBookmarksFixture(t, h)
 		user := f.newUser(t)
 		stub.set(pagemeta.Meta{}, errors.New("unreachable"))
-		pageURL := f.url("failed")
+		pageURL := f.url("async-failed")
 
-		b := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, pageURL)))
+		createAs(t, h, user, bookmarkInput(t, pageURL))
+		w.ProcessOnce(context.Background())
 
-		assertAPIPageMeta(t, b.Page, pagemeta.Meta{})
-		assertStoredPageMeta(t, storedPage(t, h, pageURL), pagemeta.Meta{})
+		page := storedPage(t, h, pageURL)
+		if page.MetaStatus != "pending" {
+			t.Errorf("stored meta_status = %q, want pending", page.MetaStatus)
+		}
+		if page.MetaAttempts != 1 {
+			t.Errorf("stored meta_attempts = %d, want 1", page.MetaAttempts)
+		}
+		if !page.MetaFetchedAt.Valid {
+			t.Errorf("expected meta_fetched_at to be set after failed attempt")
+		}
+		assertStoredPageMeta(t, page, pagemeta.Meta{})
 		if n := f.count(t, "SELECT count(*) FROM bookmarks WHERE user_id = $1", user); n != 1 {
 			t.Errorf("bookmarks = %d, want 1", n)
 		}
 	})
 
-	t.Run("a partial result leaves the other columns NULL, not empty", func(t *testing.T) {
-		h, stub := newPageMetaHandler(t)
-		f := newBookmarksFixture(t, h)
-		user := f.newUser(t)
-		want := pagemeta.Meta{Title: "Only a title"}
-		stub.set(want, nil)
-		pageURL := f.url("partial")
-
-		b := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, pageURL)))
-
-		assertAPIPageMeta(t, b.Page, want)
-		assertStoredPageMeta(t, storedPage(t, h, pageURL), want)
-	})
-
-	t.Run("an empty result stores nothing", func(t *testing.T) {
-		h, stub := newPageMetaHandler(t)
+	t.Run("an empty result marks the page fetched", func(t *testing.T) {
+		h, stub, w := newPageMetaHandler(t)
 		f := newBookmarksFixture(t, h)
 		user := f.newUser(t)
 		stub.set(pagemeta.Meta{}, nil)
-		pageURL := f.url("empty")
+		pageURL := f.url("async-empty")
 
 		createAs(t, h, user, bookmarkInput(t, pageURL))
+		w.ProcessOnce(context.Background())
 
 		page := storedPage(t, h, pageURL)
+		if page.MetaStatus != "fetched" {
+			t.Errorf("stored meta_status = %q, want fetched", page.MetaStatus)
+		}
 		assertStoredPageMeta(t, page, pagemeta.Meta{})
-		// UpdatePageMetaIfEmpty was not called, so the row was not touched.
-		if !page.UpdatedAt.Time.Equal(page.CreatedAt.Time) {
-			t.Errorf("updated_at = %v, want it unchanged from created_at %v", page.UpdatedAt.Time, page.CreatedAt.Time)
-		}
 	})
 
-	t.Run("a page that already has metadata is neither fetched nor changed", func(t *testing.T) {
-		h, stub := newPageMetaHandler(t)
-		f := newBookmarksFixture(t, h)
-		first, second := f.newUser(t), f.newUser(t)
-		stub.set(fullMeta, nil)
-		pageURL := f.url("known")
-		createAs(t, h, first, bookmarkInput(t, pageURL))
-
-		stub.set(pagemeta.Meta{Title: "Another", Description: "Another", FaviconURL: "https://example.com/other.png"}, nil)
-		b := mustBookmark(t, createAs(t, h, second, bookmarkInput(t, pageURL)))
-
-		if n := stub.callCount(); n != 1 {
-			t.Errorf("fetch calls = %d, want 1 (only for the first registration)", n)
-		}
-		assertAPIPageMeta(t, b.Page, fullMeta)
-		assertStoredPageMeta(t, storedPage(t, h, pageURL), fullMeta)
-	})
-
-	t.Run("a page with some metadata is not fetched again", func(t *testing.T) {
-		h, stub := newPageMetaHandler(t)
-		f := newBookmarksFixture(t, h)
-		first, second := f.newUser(t), f.newUser(t)
-		stub.set(pagemeta.Meta{Title: "Title only"}, nil)
-		pageURL := f.url("somemeta")
-		createAs(t, h, first, bookmarkInput(t, pageURL))
-
-		stub.set(fullMeta, nil)
-		createAs(t, h, second, bookmarkInput(t, pageURL))
-
-		if n := stub.callCount(); n != 1 {
-			t.Errorf("fetch calls = %d, want 1", n)
-		}
-		assertStoredPageMeta(t, storedPage(t, h, pageURL), pagemeta.Meta{Title: "Title only"})
-	})
-
-	t.Run("a page whose columns are all NULL is fetched again and filled", func(t *testing.T) {
-		h, stub := newPageMetaHandler(t)
-		f := newBookmarksFixture(t, h)
-		first, second := f.newUser(t), f.newUser(t)
-		stub.set(pagemeta.Meta{}, errors.New("unreachable"))
-		pageURL := f.url("retry")
-		createAs(t, h, first, bookmarkInput(t, pageURL))
-
-		stub.set(fullMeta, nil)
-		b := mustBookmark(t, createAs(t, h, second, bookmarkInput(t, pageURL)))
-
-		if n := stub.callCount(); n != 2 {
-			t.Errorf("fetch calls = %d, want 2", n)
-		}
-		assertAPIPageMeta(t, b.Page, fullMeta)
-		assertStoredPageMeta(t, storedPage(t, h, pageURL), fullMeta)
-	})
-
-	t.Run("only the empty columns of a page are filled", func(t *testing.T) {
-		// Reaches UpdatePageMetaIfEmpty with a row that gained a value between the
-		// check and the update, as a concurrent registration would cause.
-		h, _ := newPageMetaHandler(t)
+	t.Run("UpdatePageMetaSucceeded overwrites with non-NULL values and keeps existing when NULL", func(t *testing.T) {
+		h, _, _ := newPageMetaHandler(t)
 		f := newBookmarksFixture(t, h)
 		pageURL := f.url("coalesce")
 		page, err := h.queries.GetOrCreatePage(context.Background(), db.GetOrCreatePageParams{ID: uuid.New(), Url: pageURL})
@@ -248,67 +198,269 @@ func TestCreateBookmarkPageMeta(t *testing.T) {
 			t.Fatal(err)
 		}
 		textOrNull := func(s string) pgtype.Text { return pgtype.Text{String: s, Valid: s != ""} }
-		if _, err := h.queries.UpdatePageMetaIfEmpty(context.Background(), db.UpdatePageMetaIfEmptyParams{
-			ID: page.ID, Title: textOrNull("Winner"),
+		if _, err := h.queries.UpdatePageMetaSucceeded(context.Background(), db.UpdatePageMetaSucceededParams{
+			ID: page.ID, Title: textOrNull("Old"), Description: textOrNull("OldDesc"),
 		}); err != nil {
 			t.Fatal(err)
 		}
 
-		got, err := h.queries.UpdatePageMetaIfEmpty(context.Background(), db.UpdatePageMetaIfEmptyParams{
-			ID: page.ID, Title: textOrNull("Loser"), Description: textOrNull("Filled"), FaviconUrl: textOrNull(""),
+		got, err := h.queries.UpdatePageMetaSucceeded(context.Background(), db.UpdatePageMetaSucceededParams{
+			ID: page.ID, Title: textOrNull("New"), Description: textOrNull(""), FaviconUrl: textOrNull("https://example.com/fav.ico"),
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		assertStoredPageMeta(t, got, pagemeta.Meta{Title: "Winner", Description: "Filled"})
+		assertStoredPageMeta(t, got, pagemeta.Meta{
+			Title:       "New",
+			Description: "OldDesc",
+			FaviconURL:  "https://example.com/fav.ico",
+		})
 	})
 
-	t.Run("a duplicate registration answers 409 and leaves the page alone", func(t *testing.T) {
-		h, stub := newPageMetaHandler(t)
-		f := newBookmarksFixture(t, h)
-		user := f.newUser(t)
-		stub.set(pagemeta.Meta{}, errors.New("unreachable"))
-		pageURL := f.url("conflict")
-		createAs(t, h, user, bookmarkInput(t, pageURL))
-
-		// The page has no metadata, so the fetch runs before the conflict is
-		// found; its result must not be stored.
-		stub.set(fullMeta, nil)
-		res := createAs(t, h, user, bookmarkInput(t, pageURL))
-
-		if _, ok := res.(*api.CreateBookmarkConflict); !ok {
-			t.Fatalf("result = %#v, want *api.CreateBookmarkConflict", res)
-		}
-		assertStoredPageMeta(t, storedPage(t, h, pageURL), pagemeta.Meta{})
-	})
-
-	t.Run("an invalid URL is rejected without a fetch", func(t *testing.T) {
-		h, stub := newPageMetaHandler(t)
+	t.Run("an invalid URL is rejected without creating a page", func(t *testing.T) {
+		h, _, _ := newPageMetaHandler(t)
 		f := newBookmarksFixture(t, h)
 		user := f.newUser(t)
 
 		res := createAs(t, h, user, bookmarkInput(t, "ftp://example.com/"+f.prefix))
-
 		if _, ok := res.(*api.CreateBookmarkBadRequest); !ok {
 			t.Fatalf("result = %#v, want *api.CreateBookmarkBadRequest", res)
-		}
-		if n := stub.callCount(); n != 0 {
-			t.Errorf("fetch calls = %d, want 0", n)
 		}
 	})
 }
 
-// TestCreateBookmarkLive runs CreateBookmark with the production fetcher
-// against the real network. It only runs when PAGEMETA_LIVE=1 (and TEST_DATABASE_URL
-// is set). The page must be a real one, so it is outside the fixture's URL
-// prefix and removed separately; that cleanup is registered first so it runs
-// after the fixture deleted the user's bookmark.
+func TestRefreshBookmarkMeta(t *testing.T) {
+	h, stub, w := newPageMetaHandler(t)
+	f := newBookmarksFixture(t, h)
+	owner := f.newUser(t)
+	other := f.newUser(t)
+	stub.set(fullMeta, nil)
+	pageURL := f.url("refresh")
+
+	b := mustBookmark(t, createAs(t, h, owner, bookmarkInput(t, pageURL)))
+	w.ProcessOnce(context.Background())
+
+	// Another user gets 404.
+	otherCtx := bookmarksAuthedContext(t, h, other)
+	res, err := h.RefreshBookmarkMeta(otherCtx, api.RefreshBookmarkMetaParams{ID: b.ID})
+	if err != nil {
+		t.Fatalf("RefreshBookmarkMeta(other): %v", err)
+	}
+	if _, ok := res.(*api.RefreshBookmarkMetaNotFound); !ok {
+		t.Fatalf("result = %#v, want *api.RefreshBookmarkMetaNotFound", res)
+	}
+
+	// Within the 1-minute cooldown, returns 202 with actual status 'fetched'.
+	ownerCtx := bookmarksAuthedContext(t, h, owner)
+	res, err = h.RefreshBookmarkMeta(ownerCtx, api.RefreshBookmarkMetaParams{ID: b.ID})
+	if err != nil {
+		t.Fatalf("RefreshBookmarkMeta(cooldown): %v", err)
+	}
+	got, ok := res.(*api.Bookmark)
+	if !ok {
+		t.Fatalf("result = %#v, want *api.Bookmark", res)
+	}
+	if s, _ := got.Page.MetaStatus.Get(); s != api.PageMetaStatusFetched {
+		t.Errorf("cooldown metaStatus = %q, want fetched", s)
+	}
+
+	// After cooldown expires, transitions back to 'pending' and worker refreshes.
+	if _, err := h.pool.Exec(context.Background(),
+		"UPDATE pages SET meta_fetched_at = NOW() - INTERVAL '2 minutes' WHERE id = $1",
+		b.Page.ID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	res, err = h.RefreshBookmarkMeta(ownerCtx, api.RefreshBookmarkMetaParams{ID: b.ID})
+	if err != nil {
+		t.Fatalf("RefreshBookmarkMeta(after cooldown): %v", err)
+	}
+	got, ok = res.(*api.Bookmark)
+	if !ok {
+		t.Fatalf("result = %#v, want *api.Bookmark", res)
+	}
+	if s, _ := got.Page.MetaStatus.Get(); s != api.PageMetaStatusPending {
+		t.Errorf("after cooldown metaStatus = %q, want pending", s)
+	}
+
+	stub.set(pagemeta.Meta{Title: "Refreshed title"}, nil)
+	w.ProcessOnce(context.Background())
+
+	page := storedPage(t, h, pageURL)
+	if page.MetaStatus != "fetched" || page.Title.String != "Refreshed title" {
+		t.Errorf("after refresh worker: status=%q title=%q, want fetched / Refreshed title", page.MetaStatus, page.Title.String)
+	}
+
+	// Edge cases for pending pages:
+	// (a) Initial pending wait (meta_attempts=0, meta_next_retry_at=NULL) is skipped.
+	if _, err := h.pool.Exec(context.Background(),
+		"UPDATE pages SET meta_status = 'pending', meta_attempts = 0, meta_next_retry_at = NULL, meta_fetched_at = NULL WHERE id = $1",
+		b.Page.ID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	res, err = h.RefreshBookmarkMeta(ownerCtx, api.RefreshBookmarkMetaParams{ID: b.ID})
+	if err != nil {
+		t.Fatalf("RefreshBookmarkMeta(initial pending): %v", err)
+	}
+	if got := res.(*api.Bookmark); got.Page.MetaStatus.Value != api.PageMetaStatusPending {
+		t.Errorf("initial pending metaStatus = %q, want pending", got.Page.MetaStatus.Value)
+	}
+
+	// (b) 3rd attempt active lease right after 10m backoff expires must NOT be reset.
+	if _, err := h.pool.Exec(context.Background(),
+		"UPDATE pages SET meta_status = 'pending', meta_attempts = 2, meta_next_retry_at = NOW() + INTERVAL '55 seconds', meta_fetched_at = NOW() - INTERVAL '10 minutes' WHERE id = $1",
+		b.Page.ID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	res, err = h.RefreshBookmarkMeta(ownerCtx, api.RefreshBookmarkMetaParams{ID: b.ID})
+	if err != nil {
+		t.Fatalf("RefreshBookmarkMeta(active lease): %v", err)
+	}
+	_ = res
+	page = storedPage(t, h, pageURL)
+	if page.MetaAttempts != 2 || !page.MetaNextRetryAt.Valid {
+		t.Errorf("active lease page was unexpectedly reset: attempts=%d next_retry_at_valid=%v", page.MetaAttempts, page.MetaNextRetryAt.Valid)
+	}
+
+	// (c) Backoff wait beyond lease window after cooldown IS reset to immediate retry.
+	if _, err := h.pool.Exec(context.Background(),
+		"UPDATE pages SET meta_status = 'pending', meta_attempts = 2, meta_next_retry_at = NOW() + INTERVAL '10 minutes', meta_fetched_at = NOW() - INTERVAL '2 minutes' WHERE id = $1",
+		b.Page.ID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	res, err = h.RefreshBookmarkMeta(ownerCtx, api.RefreshBookmarkMetaParams{ID: b.ID})
+	if err != nil {
+		t.Fatalf("RefreshBookmarkMeta(backoff wait): %v", err)
+	}
+	if got := res.(*api.Bookmark); got.Page.MetaStatus.Value != api.PageMetaStatusPending {
+		t.Errorf("backoff wait metaStatus = %q, want pending", got.Page.MetaStatus.Value)
+	}
+	page = storedPage(t, h, pageURL)
+	if page.MetaAttempts != 0 || page.MetaNextRetryAt.Valid {
+		t.Errorf("backoff wait page was not reset: attempts=%d next_retry_at_valid=%v", page.MetaAttempts, page.MetaNextRetryAt.Valid)
+	}
+}
+
+func TestBookmarkCustomTitleAndDescription(t *testing.T) {
+	h, _, _ := newPageMetaHandler(t)
+	f := newBookmarksFixture(t, h)
+	alice := f.newUser(t)
+	bob := f.newUser(t)
+	pageURL := f.url("custom-meta")
+
+	seedPageWithMeta(t, h.queries, pageURL,
+		pgtype.Text{String: "Original Title", Valid: true},
+		pgtype.Text{String: "Original Desc", Valid: true},
+	)
+
+	aliceB := mustBookmark(t, createAs(t, h, alice, bookmarkInput(t, pageURL)))
+	bobB := mustBookmark(t, createAs(t, h, bob, bookmarkInput(t, pageURL)))
+
+	in := bookmarkInput(t, pageURL)
+	in.CustomTitle = api.NewOptNilString("Alice Custom Title")
+	in.CustomDescription = api.NewOptNilString("Alice\nCustom Desc")
+	in.IsPublic = api.NewOptBool(true)
+
+	ctx := bookmarksAuthedContext(t, h, alice)
+	res, err := h.UpdateBookmark(ctx, in, api.UpdateBookmarkParams{ID: aliceB.ID})
+	if err != nil {
+		t.Fatalf("UpdateBookmark: %v", err)
+	}
+	updated, ok := res.(*api.Bookmark)
+	if !ok {
+		t.Fatalf("result = %#v, want *api.Bookmark", res)
+	}
+	if v, _ := updated.CustomTitle.Get(); v != "Alice Custom Title" {
+		t.Errorf("customTitle = %q, want Alice Custom Title", v)
+	}
+	if v, _ := updated.CustomDescription.Get(); v != "Alice\nCustom Desc" {
+		t.Errorf("customDescription = %q, want Alice\\nCustom Desc", v)
+	}
+
+	// Bob's bookmark and shared page remain unchanged.
+	bobCtx := bookmarksAuthedContext(t, h, bob)
+	bobRes, err := h.GetBookmark(bobCtx, api.GetBookmarkParams{ID: bobB.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobGot := bobRes.(*api.Bookmark)
+	if !bobGot.CustomTitle.IsNull() || !bobGot.CustomDescription.IsNull() {
+		t.Errorf("bob overrides modified unexpectedly: title=%+v desc=%+v", bobGot.CustomTitle, bobGot.CustomDescription)
+	}
+	if v, _ := bobGot.Page.Title.Get(); v != "Original Title" {
+		t.Errorf("shared page.title = %q, want Original Title", v)
+	}
+
+	// Search hits customTitle and customDescription.
+	for _, query := range []string{"Alice Custom", "Custom Desc"} {
+		listRes, err := h.ListBookmarks(ctx, api.ListBookmarksParams{Q: api.NewOptString(query)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		list := listRes.(*api.BookmarkList)
+		if list.Total != 1 || list.Items[0].ID != aliceB.ID {
+			t.Errorf("search by %q got total=%d items=%v, want 1 (%s)", query, list.Total, list.Items, aliceB.ID)
+		}
+	}
+
+	// Export uses customTitle / customDescription overrides.
+	expRes, err := h.ExportBookmarks(ctx)
+	if err != nil {
+		t.Fatalf("ExportBookmarks: %v", err)
+	}
+	expBody, err := io.ReadAll(expRes.(*api.ExportBookmarksOKHeaders).Response.Data)
+	if err != nil {
+		t.Fatalf("ReadAll export: %v", err)
+	}
+	expHTML := string(expBody)
+	if !strings.Contains(expHTML, "Alice Custom Title") || !strings.Contains(expHTML, "Alice") {
+		t.Errorf("export HTML missing overrides: %s", expHTML)
+	}
+
+	// Public list exposes customTitle / customDescription while omitting note.
+	aliceUser, err := h.queries.GetUserByID(context.Background(), alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubRes, err := h.ListUserBookmarks(context.Background(), api.ListUserBookmarksParams{Username: aliceUser.Name})
+	if err != nil {
+		t.Fatalf("ListUserBookmarks: %v", err)
+	}
+	pubList := pubRes.(*api.BookmarkList)
+	if pubList.Total != 1 || pubList.Items[0].CustomTitle.Value != "Alice Custom Title" {
+		t.Errorf("public list missing customTitle: %+v", pubList.Items)
+	}
+	if pubList.Items[0].CustomDescription.Value != "Alice\nCustom Desc" {
+		t.Errorf("public list missing customDescription: %+v", pubList.Items)
+	}
+	if pubList.Items[0].Note.IsSet() && !pubList.Items[0].Note.IsNull() {
+		t.Errorf("public list must omit note, got %+v", pubList.Items[0].Note)
+	}
+
+	// Clearing with blank strings stores NULL.
+	in.CustomTitle = api.NewOptNilString("   ")
+	in.CustomDescription = api.NewOptNilString("")
+	clearedRes, err := h.UpdateBookmark(ctx, in, api.UpdateBookmarkParams{ID: aliceB.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleared := clearedRes.(*api.Bookmark)
+	if !cleared.CustomTitle.IsNull() || !cleared.CustomDescription.IsNull() {
+		t.Errorf("expected cleared overrides to be null, got title=%+v desc=%+v", cleared.CustomTitle, cleared.CustomDescription)
+	}
+}
+
+// TestCreateBookmarkLive runs CreateBookmark and Worker.ProcessOnce against the
+// real network when PAGEMETA_LIVE=1 (and TEST_DATABASE_URL is set).
 func TestCreateBookmarkLive(t *testing.T) {
 	if os.Getenv("PAGEMETA_LIVE") != "1" {
 		t.Skip("set PAGEMETA_LIVE=1 to fetch a real site")
 	}
 	h := newTestHandler(t)
-	h.setPageMetaFetcher(pagemeta.NewHTTPFetcher())
+	w := h.setPageMetaFetcher(pagemeta.NewHTTPFetcher())
 	const pageURL = "https://go.dev/"
 	t.Cleanup(func() {
 		if _, err := h.pool.Exec(context.Background(), "DELETE FROM pages WHERE url = $1", pageURL); err != nil {
@@ -319,30 +471,31 @@ func TestCreateBookmarkLive(t *testing.T) {
 	user := f.newUser(t)
 
 	b := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, pageURL)))
+	if s, ok := b.Page.MetaStatus.Get(); !ok || s != api.PageMetaStatusPending {
+		t.Fatalf("api page.metaStatus = %+v, want pending", b.Page.MetaStatus)
+	}
 
-	t.Logf("api page: title=%+v description=%+v favicon=%+v", b.Page.Title, b.Page.Description, b.Page.FaviconUrl)
+	w.ProcessOnce(context.Background())
+
 	page := storedPage(t, h, pageURL)
-	t.Logf("stored page: title=%+v description=%+v favicon=%+v", page.Title, page.Description, page.FaviconUrl)
-
-	// The content of the site changes, so it is not compared; but a fetch that
-	// silently stored nothing must fail the test.
+	t.Logf("stored page: status=%s title=%+v description=%+v favicon=%+v", page.MetaStatus, page.Title, page.Description, page.FaviconUrl)
+	if page.MetaStatus != "fetched" {
+		t.Errorf("stored meta_status = %q, want fetched", page.MetaStatus)
+	}
 	if !page.Title.Valid && !page.Description.Valid && !page.FaviconUrl.Valid {
 		t.Error("no metadata was stored for a real page")
 	}
-	if b.Page.Title.IsNull() && b.Page.Description.IsNull() && b.Page.FaviconUrl.IsNull() {
-		t.Error("the response carries no metadata for a real page")
-	}
 }
 
-func TestCreateBookmarkWithoutFetcherDoesNotFetch(t *testing.T) {
+func TestCreateBookmarkWithoutWorkerStaysPending(t *testing.T) {
 	h := newTestHandler(t)
-	if h.meta != nil {
-		t.Fatal("newTestHandler configured a fetcher; New must not fetch unless asked to")
-	}
 	f := newBookmarksFixture(t, h)
 	user := f.newUser(t)
 
 	b := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, f.url("nofetch"))))
 
+	if s, ok := b.Page.MetaStatus.Get(); !ok || s != api.PageMetaStatusPending {
+		t.Errorf("api page.metaStatus = %+v, want pending", b.Page.MetaStatus)
+	}
 	assertAPIPageMeta(t, b.Page, pagemeta.Meta{})
 }
