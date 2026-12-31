@@ -477,7 +477,7 @@ func (s *AuthService) issueSession(ctx context.Context, user db.User) (SessionRe
 		FamilyID:  uuid.New(),
 		UserID:    user.ID,
 		TokenHash: crypto.HashToken(refreshToken),
-		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(s.refreshTTL), Valid: true},
+		ExpiresAt: pgtype.Timestamptz{Time: s.now().Add(s.refreshTTL), Valid: true},
 	}); err != nil {
 		return SessionResult{}, err
 	}

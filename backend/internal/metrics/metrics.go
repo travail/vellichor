@@ -175,7 +175,7 @@ func (r *Registry) Render(ctx context.Context) string {
 			b.WriteString("# HELP vellichor_pagemeta_pages Number of pages grouped by metadata fetch status.\n")
 			b.WriteString("# TYPE vellichor_pagemeta_pages gauge\n")
 			for _, s := range statuses {
-				fmt.Fprintf(&b, "vellichor_pagemeta_pages{status=%q} %d\n", escapeLabel(s), counts[s])
+				fmt.Fprintf(&b, "vellichor_pagemeta_pages{status=\"%s\"} %d\n", escapeLabel(s), counts[s])
 			}
 		}
 	}
