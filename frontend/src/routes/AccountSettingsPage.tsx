@@ -5,7 +5,11 @@ import { deleteAccount, getMyAccount, requestEmailChange, updateUsername } from 
 import { ApiError } from '../api/client'
 import { useApiResource } from '../api/useApiResource'
 import { useAuth } from '../auth/auth-context'
-import { usernameProblem } from '../auth/authValidation'
+import {
+  MAX_USERNAME_LENGTH,
+  MIN_USERNAME_LENGTH,
+  usernameProblem,
+} from '../auth/authValidation'
 import { useIsMounted } from '../auth/useIsMounted'
 import { ErrorNotice } from '../components/ErrorNotice'
 import { dangerButtonClass, inputClass, primaryButtonClass } from '../components/ui'
@@ -43,9 +47,9 @@ export function AccountSettingsPage() {
   async function handleUsernameSubmit(event: FormEvent) {
     event.preventDefault()
     setNameSubmitted(true)
-    if (usernameProblem(name)) return
     setNameError(undefined)
     setNameMessage(undefined)
+    if (usernameProblem(name)) return
     setNamePending(true)
     try {
       const updated = await updateUsername({ name })
@@ -164,7 +168,8 @@ export function AccountSettingsPage() {
               />
             </label>
             <p id="username-help" className={`mt-1 text-xs ${nameValidationError ? 'text-red-700' : 'text-gray-600'}`}>
-              {nameValidationError ?? '3 to 30 lowercase letters, digits, "-" or "_", starting and ending with a letter or a digit.'}
+              {nameValidationError ??
+                `${MIN_USERNAME_LENGTH} to ${MAX_USERNAME_LENGTH} lowercase letters, digits, "-" or "_", starting and ending with a letter or a digit.`}
             </p>
           </div>
           <button type="submit" disabled={namePending} className={primaryButtonClass}>

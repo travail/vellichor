@@ -140,4 +140,28 @@ describe('AccountSettingsPage', () => {
     expect(screen.getByText('Use 3 to 30 characters.')).toBeInTheDocument()
     expect(patchCalls).toBe(0)
   })
+
+  it('clears previous username status message when validation fails on resubmit', async () => {
+    renderSettings(async (url, init) => {
+      if (url === '/api/users/me' && !init?.method) {
+        return Response.json({ id: 'u1', name: 'alice', createdAt: '', updatedAt: '' })
+      }
+      if (url === '/api/users/me/account') return Response.json(passwordAccount)
+      if (url === '/api/users/me' && init?.method === 'PATCH') {
+        return Response.json({ id: 'u1', name: 'alice-new', createdAt: '', updatedAt: '' })
+      }
+      return new Response(null, { status: 404 })
+    })
+
+    expect(await screen.findByText('alice@example.com')).toBeInTheDocument()
+    const input = screen.getByLabelText('New username')
+    fireEvent.change(input, { target: { value: 'alice-new' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save username' }))
+    expect(await screen.findByText('Username updated.')).toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: 'ab' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save username' }))
+    expect(screen.queryByText('Username updated.')).not.toBeInTheDocument()
+    expect(screen.getByText('Use 3 to 30 characters.')).toBeInTheDocument()
+  })
 })

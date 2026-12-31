@@ -7,7 +7,9 @@ import { useApiResource } from '../api/useApiResource'
 import { useAuth } from '../auth/auth-context'
 import {
   MAX_PASSWORD_BYTES,
+  MAX_USERNAME_LENGTH,
   MIN_PASSWORD_LENGTH,
+  MIN_USERNAME_LENGTH,
   passwordProblem,
   passwordTooLong,
   usernameProblem,
@@ -78,7 +80,8 @@ function CompleteForm({ token, email }: { token: string; email: string }) {
             />
           </label>
           <p id="name-help" className={`mt-1 text-xs ${nameError ? 'text-red-700' : 'text-gray-600'}`}>
-            {nameError ?? '3 to 30 lowercase letters, digits, "-" or "_", starting and ending with a letter or a digit.'}
+            {nameError ??
+              `${MIN_USERNAME_LENGTH} to ${MAX_USERNAME_LENGTH} lowercase letters, digits, "-" or "_", starting and ending with a letter or a digit.`}
           </p>
         </div>
         <div>
