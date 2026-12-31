@@ -1,6 +1,9 @@
 -include ../.env
 export
 
+OGEN ?= go tool ogen
+SQLC ?= go tool sqlc
+
 .PHONY: setup run test build vet lint generate sqlc migrate migrate-down migrate-status
 
 build:    ## Compile all packages
@@ -30,11 +33,11 @@ setup:    ## Install Go tools (ogen, goose, sqlc) defined in go.mod
 	go get tool github.com/sqlc-dev/sqlc/cmd/sqlc
 
 generate: ## Generate all Go code (ogen + sqlc)
-	go tool ogen --target internal/api --clean ../spec/openapi.yaml
-	go tool sqlc generate
+	$(OGEN) --target internal/api --clean ../spec/openapi.yaml
+	$(SQLC) generate
 
 sqlc: ## Generate Go code from SQL queries via sqlc
-	go tool sqlc generate
+	$(SQLC) generate
 
 migrate: ## Run database migrations (up)
 	go tool goose -dir migrations postgres "$(DATABASE_URL)" up

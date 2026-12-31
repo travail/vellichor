@@ -15,6 +15,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  GO_VERSION: "1.26.12"
+
 jobs:
   changes:
     runs-on: ubuntu-latest
@@ -83,7 +86,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26.12"
+          go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: backend/go.sum
       - name: Check formatting
         working-directory: backend
@@ -106,14 +109,28 @@ jobs:
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
           govulncheck ./...
+      - name: Cache ogen and sqlc binaries
+        id: go-gen-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/vellichor-ci-tools/gen
+          key: ci-go-gen-${{ runner.os }}-${{ runner.arch }}-go-${{ env.GO_VERSION }}-${{ hashFiles('backend/go.mod', 'backend/go.sum') }}
+      - name: Build ogen and sqlc binaries
+        if: steps.go-gen-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/.cache/vellichor-ci-tools/gen"
+          go -C backend build -o "$HOME/.cache/vellichor-ci-tools/gen/ogen" github.com/ogen-go/ogen/cmd/ogen
+          go -C backend build -o "$HOME/.cache/vellichor-ci-tools/gen/sqlc" github.com/sqlc-dev/sqlc/cmd/sqlc
       - name: Check that generated code is up to date
         run: |
-          make backend-generate
+          make backend-generate \
+            OGEN="$HOME/.cache/vellichor-ci-tools/gen/ogen" \
+            SQLC="$HOME/.cache/vellichor-ci-tools/gen/sqlc"
           git diff --exit-code backend/internal/api backend/internal/db/sqlc
 
-  backend-test:
+  test-and-e2e:
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -137,44 +154,31 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26.12"
+          go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: backend/go.sum
+      - name: Cache goose binary
+        id: go-goose-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/vellichor-ci-tools/goose
+          key: ci-go-goose-${{ runner.os }}-${{ runner.arch }}-go-${{ env.GO_VERSION }}-${{ hashFiles('backend/go.mod', 'backend/go.sum') }}
+      - name: Build goose binary
+        if: steps.go-goose-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/.cache/vellichor-ci-tools/goose"
+          go -C backend build -o "$HOME/.cache/vellichor-ci-tools/goose/goose" github.com/pressly/goose/v3/cmd/goose
+      - name: Migrate test database
+        working-directory: backend
+        run: |
+          "$HOME/.cache/vellichor-ci-tools/goose/goose" -dir migrations postgres "$TEST_DATABASE_URL" up
       - name: Build
+        if: needs.changes.outputs.backend == 'true'
         working-directory: backend
         run: go build ./...
-      - name: Migrate
-        working-directory: backend
-        run: go tool goose -dir migrations postgres "$TEST_DATABASE_URL" up
       - name: Test
+        if: needs.changes.outputs.backend == 'true'
         working-directory: backend
         run: go test -race ./...
-
-  e2e:
-    needs: changes
-    if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.backend == 'true'
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: vellichor
-          POSTGRES_PASSWORD: vellichor
-          POSTGRES_DB: vellichor_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    env:
-      TEST_DATABASE_URL: postgres://vellichor:vellichor@localhost:5432/vellichor_test?sslmode=disable
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.26.12"
-          cache-dependency-path: backend/go.sum
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: frontend/package.json
@@ -203,8 +207,5 @@ jobs:
       - name: Build frontend
         working-directory: frontend
         run: make build
-      - name: Migrate test database
-        working-directory: backend
-        run: go tool goose -dir migrations postgres "$TEST_DATABASE_URL" up
       - name: Run E2E smoke tests
         run: bash ./scripts/e2e.sh
