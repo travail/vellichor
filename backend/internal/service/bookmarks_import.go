@@ -200,6 +200,9 @@ func parseImportCandidates(format ImportFormat, data []byte) ([]importCandidate,
 		if doc.Version != 1 {
 			return nil, fmt.Errorf("unsupported JSON export version: %d (expected 1)", doc.Version)
 		}
+		if doc.Bookmarks == nil {
+			return nil, errors.New("invalid JSON: bookmarks array is required")
+		}
 		out := make([]importCandidate, len(doc.Bookmarks))
 		for i, b := range doc.Bookmarks {
 			out[i] = importCandidate{

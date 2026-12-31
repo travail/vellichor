@@ -101,10 +101,8 @@ func Parse(r io.Reader) ([]Entry, error) {
 				finishDD()
 				finishA()
 				finishH3()
-				if pendingFolder != "" {
-					folderStack = append(folderStack, pendingFolder)
-					pendingFolder = ""
-				}
+				folderStack = append(folderStack, pendingFolder)
+				pendingFolder = ""
 			case "dt":
 				finishDD()
 				finishA()
@@ -120,6 +118,7 @@ func Parse(r io.Reader) ([]Entry, error) {
 				finishDD()
 				finishA()
 				finishH3()
+				pendingFolder = ""
 				if !hasAttr {
 					continue
 				}

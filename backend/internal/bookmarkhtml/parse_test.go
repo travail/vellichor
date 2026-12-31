@@ -122,6 +122,38 @@ func TestParse(t *testing.T) {
 		}
 	})
 
+	t.Run("keeps parent folder tag across nested DL without H3 and resets pendingFolder on A", func(t *testing.T) {
+		input := `<DL><p>
+  <DT><H3>Work</H3>
+  <DL><p>
+    <DL><p><DT><A HREF="https://example.com/inner">Inner</A></DL><p>
+    <DT><A HREF="https://example.com/sibling">Sibling</A>
+  </DL><p>
+  <DT><H3>Orphan</H3>
+  <DT><A HREF="https://example.com/after-orphan">AfterOrphan</A>
+  <DL><p><DT><A HREF="https://example.com/later">Later</A></DL><p>
+</DL><p>`
+		got, err := Parse(strings.NewReader(input))
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		if len(got) != 4 {
+			t.Fatalf("len(got) = %d, want 4: %+v", len(got), got)
+		}
+		if !slices.Equal(got[0].Tags, []string{"Work"}) {
+			t.Errorf("got[0].Tags = %v, want [Work]", got[0].Tags)
+		}
+		if !slices.Equal(got[1].Tags, []string{"Work"}) {
+			t.Errorf("got[1].Tags = %v, want [Work]", got[1].Tags)
+		}
+		if len(got[2].Tags) != 0 {
+			t.Errorf("got[2].Tags = %v, want empty", got[2].Tags)
+		}
+		if len(got[3].Tags) != 0 {
+			t.Errorf("got[3].Tags = %v, want empty (Orphan must not leak)", got[3].Tags)
+		}
+	})
+
 	t.Run("round-trips Write output", func(t *testing.T) {
 		in := []Entry{
 			{

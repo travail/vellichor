@@ -201,6 +201,13 @@ func TestBookmarkServiceImportRejectsUnknownVersionAndTooManyEntries(t *testing.
 		t.Errorf("expected ErrInvalidInput for version 2, got %v", err)
 	}
 
+	for _, payload := range []string{`{"version":1}`, `{"version":1,"bookmarks":null}`} {
+		_, err = svc.Import(context.Background(), uuid.New(), []byte(payload), ImportOptions{Format: ImportFormatJSON})
+		if !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("expected ErrInvalidInput for %s, got %v", payload, err)
+		}
+	}
+
 	var b strings.Builder
 	b.WriteString("<DL>")
 	for i := range MaxImportEntries + 1 {
@@ -210,5 +217,35 @@ func TestBookmarkServiceImportRejectsUnknownVersionAndTooManyEntries(t *testing.
 	_, err = svc.Import(context.Background(), uuid.New(), []byte(b.String()), ImportOptions{Format: ImportFormatHTML})
 	if !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("expected ErrInvalidInput for too many entries, got %v", err)
+	}
+}
+
+func TestBookmarkServiceImportMergeTagLimitIsolated(t *testing.T) {
+	existingTags := make([]db.Tag, maxTagsPerBookmark)
+	for i := range existingTags {
+		existingTags[i] = db.Tag{ID: uuid.New(), Name: fmt.Sprintf("old-%02d", i)}
+	}
+	repo := &fakeBookmarkRepo{
+		getByURLForUpdateFn: func(ctx context.Context, arg db.GetBookmarkWithPageByUserIDAndURLForUpdateParams) (db.GetBookmarkWithPageByUserIDAndURLForUpdateRow, error) {
+			return db.GetBookmarkWithPageByUserIDAndURLForUpdateRow{
+				BookmarkID: uuid.New(),
+				PageUrl:    arg.Url,
+			}, nil
+		},
+		getTagsByBookmarkIDFn: func(ctx context.Context, bookmarkID uuid.UUID) ([]db.Tag, error) {
+			return existingTags, nil
+		},
+	}
+
+	svc := NewBookmarkService(repo)
+	res, err := svc.Import(context.Background(), uuid.New(), []byte(`<DL><DT><A HREF="https://example.com/full" TAGS="overflow">Full</A></DL>`), ImportOptions{
+		Format:      ImportFormatHTML,
+		OnDuplicate: DuplicateMerge,
+	})
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	if res.Total != 1 || res.Failed != 1 || res.Merged != 0 {
+		t.Fatalf("expected failed=1 when merged tags exceed limit, got %+v", res)
 	}
 }
