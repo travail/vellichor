@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/travail/vellichor/backend/internal/crypto"
 )
@@ -245,4 +246,63 @@ func TestFromEnv_ErrorsDoNotLeakKey(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFromEnv_DBPoolAndMetricsAddr(t *testing.T) {
+	t.Run("valid settings", func(t *testing.T) {
+		m := validEnv()
+		m[EnvMetricsAddr] = "127.0.0.1:9090"
+		m[EnvDBMaxConns] = "20"
+		m[EnvDBMinConns] = "2"
+		m[EnvDBMaxConnLifetime] = "1h"
+		m[EnvDBMaxConnIdleTime] = "30m"
+		m[EnvDBHealthCheckPeriod] = "1m"
+
+		cfg, err := FromEnv(env(m))
+		if err != nil {
+			t.Fatalf("FromEnv() error = %v", err)
+		}
+		if cfg.MetricsAddr != "127.0.0.1:9090" {
+			t.Errorf("MetricsAddr = %q, want 127.0.0.1:9090", cfg.MetricsAddr)
+		}
+		if cfg.DBPool.MaxConns != 20 || cfg.DBPool.MinConns != 2 {
+			t.Errorf("DBPool conns = %+v", cfg.DBPool)
+		}
+		if cfg.DBPool.MaxConnLifetime != time.Hour || cfg.DBPool.MaxConnIdleTime != 30*time.Minute || cfg.DBPool.HealthCheckPeriod != time.Minute {
+			t.Errorf("DBPool durations = %+v", cfg.DBPool)
+		}
+	})
+
+	cases := []struct {
+		name string
+		key  string
+		val  string
+	}{
+		{"invalid METRICS_ADDR", EnvMetricsAddr, "9090"},
+		{"DB_MAX_CONNS zero", EnvDBMaxConns, "0"},
+		{"DB_MAX_CONNS overflow int32", EnvDBMaxConns, "2147483648"},
+		{"DB_MIN_CONNS negative", EnvDBMinConns, "-1"},
+		{"DB_MIN_CONNS overflow int32", EnvDBMinConns, "2147483648"},
+		{"DB_MAX_CONN_LIFETIME zero", EnvDBMaxConnLifetime, "0s"},
+		{"DB_MAX_CONN_IDLE_TIME negative", EnvDBMaxConnIdleTime, "-5m"},
+		{"DB_HEALTH_CHECK_PERIOD invalid", EnvDBHealthCheckPeriod, "abc"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := validEnv()
+			m[tc.key] = tc.val
+			if _, err := FromEnv(env(m)); err == nil {
+				t.Fatalf("FromEnv() error = nil for %s=%q, want error", tc.key, tc.val)
+			}
+		})
+	}
+
+	t.Run("DB_MIN_CONNS greater than DB_MAX_CONNS", func(t *testing.T) {
+		m := validEnv()
+		m[EnvDBMaxConns] = "5"
+		m[EnvDBMinConns] = "6"
+		if _, err := FromEnv(env(m)); err == nil {
+			t.Fatal("FromEnv() error = nil, want error")
+		}
+	})
 }

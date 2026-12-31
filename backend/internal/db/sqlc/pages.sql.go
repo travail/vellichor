@@ -71,10 +71,70 @@ func (q *Queries) ClaimPendingPages(ctx context.Context, arg ClaimPendingPagesPa
 	return items, nil
 }
 
+const countPagesByMetaStatus = `-- name: CountPagesByMetaStatus :many
+SELECT meta_status, COUNT(*)::bigint AS count
+FROM pages
+GROUP BY meta_status
+`
+
+type CountPagesByMetaStatusRow struct {
+	MetaStatus string `json:"meta_status"`
+	Count      int64  `json:"count"`
+}
+
+func (q *Queries) CountPagesByMetaStatus(ctx context.Context) ([]CountPagesByMetaStatusRow, error) {
+	rows, err := q.db.Query(ctx, countPagesByMetaStatus)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountPagesByMetaStatusRow
+	for rows.Next() {
+		var i CountPagesByMetaStatusRow
+		if err := rows.Scan(&i.MetaStatus, &i.Count); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteOrphanPages = `-- name: DeleteOrphanPages :execrows
+WITH candidates AS (
+    SELECT p.id
+    FROM pages p
+    WHERE NOT EXISTS (
+        SELECT 1 FROM bookmarks b WHERE b.page_id = p.id
+    )
+      AND p.updated_at < NOW() - make_interval(secs => $1::double precision)
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM pages p
+USING candidates c
+WHERE p.id = c.id
+`
+
+// Deletes pages not referenced by any bookmark whose updated_at is older than
+// @grace_seconds. FOR UPDATE SKIP LOCKED avoids blocking on concurrent writes;
+// paired with updated_at = NOW() in GetOrCreatePage, this prevents deleting a
+// page that is concurrently being bookmarked.
+func (q *Queries) DeleteOrphanPages(ctx context.Context, graceSeconds float64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOrphanPages, graceSeconds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getOrCreatePage = `-- name: GetOrCreatePage :one
 INSERT INTO pages (id, url)
 VALUES ($1, $2)
-ON CONFLICT (url) DO UPDATE SET url = EXCLUDED.url
+ON CONFLICT (url) DO UPDATE SET
+    url        = EXCLUDED.url,
+    updated_at = NOW()
 RETURNING id, url, title, description, favicon_url, created_at, updated_at, meta_status, meta_attempts, meta_next_retry_at, meta_fetched_at
 `
 
@@ -84,7 +144,8 @@ type GetOrCreatePageParams struct {
 }
 
 // Keeps an existing page's metadata (title, description, favicon_url, meta_status).
-// The no-op DO UPDATE is needed so RETURNING yields the row.
+// Updates updated_at so concurrent orphan cleanup re-evaluating under EvalPlanQual
+// sees the row as recently touched and leaves it alone.
 func (q *Queries) GetOrCreatePage(ctx context.Context, arg GetOrCreatePageParams) (Page, error) {
 	row := q.db.QueryRow(ctx, getOrCreatePage, arg.ID, arg.Url)
 	var i Page

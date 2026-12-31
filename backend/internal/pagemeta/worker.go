@@ -82,6 +82,17 @@ func WithMaxConcurrent(n int) WorkerOption {
 	}
 }
 
+// WithOnFetchResult registers a thread-safe callback invoked after a fetch
+// outcome has been persisted to the database. result is one of "succeeded",
+// "failed_permanent", or "failed_retryable".
+func WithOnFetchResult(fn func(result string)) WorkerOption {
+	return func(w *Worker) {
+		if fn != nil {
+			w.onFetchResult = fn
+		}
+	}
+}
+
 // Worker fetches page metadata asynchronously for pages in 'pending' status.
 type Worker struct {
 	queries       WorkerQueries
@@ -91,6 +102,7 @@ type Worker struct {
 	leaseSeconds  int
 	maxAttempts   int16
 	maxConcurrent int
+	onFetchResult func(result string)
 }
 
 // NewWorker builds a Worker backed by queries and fetcher.
@@ -239,11 +251,17 @@ func (w *Worker) fetchOne(ctx context.Context, page db.Page) {
 		Title:       textOrNull(meta.Title),
 		Description: textOrNull(meta.Description),
 		FaviconUrl:  textOrNull(meta.FaviconURL),
-	}); err != nil && !errors.Is(err, context.Canceled) {
-		slog.ErrorContext(ctx, "pagemeta: update page metadata succeeded failed",
-			"page_id", page.ID,
-			"error", err,
-		)
+	}); err != nil {
+		if !errors.Is(err, context.Canceled) {
+			slog.ErrorContext(ctx, "pagemeta: update page metadata succeeded failed",
+				"page_id", page.ID,
+				"error", err,
+			)
+		}
+		return
+	}
+	if w.onFetchResult != nil {
+		w.onFetchResult("succeeded")
 	}
 }
 
@@ -257,16 +275,27 @@ func (w *Worker) recordFailure(ctx context.Context, pageID uuid.UUID, host strin
 		"error", fetchErr,
 	)
 
-	if _, err := w.queries.UpdatePageMetaFailed(ctx, db.UpdatePageMetaFailedParams{
+	updated, err := w.queries.UpdatePageMetaFailed(ctx, db.UpdatePageMetaFailedParams{
 		ID:             pageID,
 		Permanent:      permanent,
 		MaxAttempts:    w.maxAttempts,
 		BackoffSeconds: defaultRetryBackoffSeconds,
-	}); err != nil && !errors.Is(err, context.Canceled) {
-		slog.ErrorContext(ctx, "pagemeta: record failed attempt failed",
-			"page_id", pageID,
-			"error", err,
-		)
+	})
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			slog.ErrorContext(ctx, "pagemeta: record failed attempt failed",
+				"page_id", pageID,
+				"error", err,
+			)
+		}
+		return
+	}
+	if w.onFetchResult != nil {
+		if updated.MetaStatus == "failed" {
+			w.onFetchResult("failed_permanent")
+		} else {
+			w.onFetchResult("failed_retryable")
+		}
 	}
 }
 

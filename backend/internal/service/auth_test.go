@@ -535,3 +535,49 @@ func TestLogoutTokenVersionIncrementConditions(t *testing.T) {
 		})
 	}
 }
+
+func TestAuthService_WithClockExpiryBoundary(t *testing.T) {
+	fixed := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	userID := uuid.New()
+
+	for _, tt := range []struct {
+		name     string
+		expires  time.Time
+		wantIncr bool
+	}{
+		{"expires exactly at now stays valid", fixed, true},
+		{"expired 1ns before now is treated as expired", fixed.Add(-time.Nanosecond), false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var incremented bool
+			repo := &fakeAuthRepo{
+				getRefreshForUpdateFn: func(_ context.Context, _ string) (db.RefreshToken, error) {
+					return db.RefreshToken{
+						ID:        uuid.New(),
+						FamilyID:  uuid.New(),
+						UserID:    userID,
+						ExpiresAt: pgtype.Timestamptz{Time: tt.expires, Valid: true},
+					}, nil
+				},
+				incrementTokenVersionFn: func(_ context.Context, got uuid.UUID) error {
+					incremented = (got == userID)
+					return nil
+				},
+			}
+			svc := NewAuthService(
+				repo,
+				newTestEmailCipher(t),
+				auth.NewTokenService([]byte("test-secret-0123456789abcdef0123"), time.Minute),
+				time.Hour,
+				WithClock(func() time.Time { return fixed }),
+				WithClock(nil), // nil must be ignored
+			)
+			if err := svc.Logout(context.Background(), "tok"); err != nil {
+				t.Fatalf("Logout: %v", err)
+			}
+			if incremented != tt.wantIncr {
+				t.Errorf("incremented = %v, want %v", incremented, tt.wantIncr)
+			}
+		})
+	}
+}

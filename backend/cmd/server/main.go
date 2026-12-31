@@ -35,6 +35,7 @@ import (
 	"github.com/travail/vellichor/backend/internal/googleauth"
 	"github.com/travail/vellichor/backend/internal/handler"
 	"github.com/travail/vellichor/backend/internal/httpmw"
+	"github.com/travail/vellichor/backend/internal/metrics"
 	"github.com/travail/vellichor/backend/internal/pagemeta"
 	"github.com/travail/vellichor/backend/internal/ratelimit"
 	"github.com/travail/vellichor/backend/internal/repository"
@@ -82,6 +83,13 @@ const healthcheckTimeout = 2 * time.Second
 // authRecordCleanupInterval is how often expired refresh tokens, oauth states,
 // and idle rate limiter buckets are purged.
 const authRecordCleanupInterval = 15 * time.Minute
+
+// orphanCleanupInterval is how often unreferenced pages and tags are purged.
+const orphanCleanupInterval = time.Hour
+
+// orphanGracePeriod protects recently created or refreshed pages and tags from
+// concurrent deletion during cleanup.
+const orphanGracePeriod = time.Hour
 
 const rateLimitMaxIdle = 10 * time.Minute
 
@@ -132,6 +140,35 @@ func parseCommand(args []string) (string, error) {
 	}
 }
 
+// openPool parses dsn, applies any non-zero tuning options from poolCfg, and
+// returns a new pgxpool.Pool.
+func openPool(ctx context.Context, dsn string, poolCfg config.DBPool) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("parse database config: %w", err)
+	}
+	if poolCfg.MaxConns > 0 {
+		cfg.MaxConns = poolCfg.MaxConns
+	}
+	if poolCfg.MinConns > 0 {
+		cfg.MinConns = poolCfg.MinConns
+	}
+	if poolCfg.MaxConnLifetime > 0 {
+		cfg.MaxConnLifetime = poolCfg.MaxConnLifetime
+	}
+	if poolCfg.MaxConnIdleTime > 0 {
+		cfg.MaxConnIdleTime = poolCfg.MaxConnIdleTime
+	}
+	if poolCfg.HealthCheckPeriod > 0 {
+		cfg.HealthCheckPeriod = poolCfg.HealthCheckPeriod
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("connect to database: %w", err)
+	}
+	return pool, nil
+}
+
 // runMigrate applies embedded goose migrations using only DATABASE_URL so that
 // migrate containers do not need server secrets such as JWT_SECRET.
 func runMigrate(ctx context.Context, getenv func(string) string) error {
@@ -140,9 +177,9 @@ func runMigrate(ctx context.Context, getenv func(string) string) error {
 		return fmt.Errorf("%s is required", config.EnvDatabaseURL)
 	}
 
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := openPool(ctx, dsn, config.DBPool{})
 	if err != nil {
-		return fmt.Errorf("connect to database: %w", err)
+		return err
 	}
 	defer pool.Close()
 
@@ -204,9 +241,9 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	pool, err := openPool(ctx, cfg.DatabaseURL, cfg.DBPool)
 	if err != nil {
-		return fmt.Errorf("connect to database: %w", err)
+		return err
 	}
 	defer pool.Close()
 
@@ -222,13 +259,18 @@ func run(logger *slog.Logger) error {
 		auth.WithPreviousKeys(cfg.JWTPreviousKeys),
 	)
 	store := repository.NewStore(pool)
+	reg := metrics.NewRegistry(pool, store, logger)
 	securityHandler := auth.NewSecurityHandler(tokens, auth.WithTokenVersionChecker(store))
 	sessionCfg := auth.SessionCookieConfig{
 		Secure:     cfg.CookieSecure,
 		AccessTTL:  accessTokenTTL,
 		RefreshTTL: refreshTokenTTL,
 	}
-	metaWorker := pagemeta.NewWorker(store, pagemeta.NewHTTPFetcher())
+	metaWorker := pagemeta.NewWorker(
+		store,
+		pagemeta.NewHTTPFetcher(),
+		pagemeta.WithOnFetchResult(reg.RecordPageMetaFetch),
+	)
 	bookmarkSvc := service.NewBookmarkService(
 		store,
 		service.WithPageMetaNotifier(metaWorker.Notify),
@@ -269,9 +311,31 @@ func run(logger *slog.Logger) error {
 		staticFS = os.DirFS(cfg.StaticDir)
 	}
 
+	if cfg.MetricsAddr != "" {
+		metricsLn, err := net.Listen("tcp", cfg.MetricsAddr)
+		if err != nil {
+			return fmt.Errorf("listen metrics on %s: %w", cfg.MetricsAddr, err)
+		}
+		metricsServer := newHTTPServer(cfg.MetricsAddr, reg.Handler())
+		go func() {
+			logger.Info("metrics listening", "addr", metricsLn.Addr().String())
+			if err := metricsServer.Serve(metricsLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Error("metrics server exited with error", "error", err)
+			}
+		}()
+		// Deferred after pool.Close() so LIFO order shuts down /metrics first.
+		defer func() {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+			defer cancel()
+			if err := metricsServer.Shutdown(shutdownCtx); err != nil {
+				logger.Warn("metrics server shutdown failed", "error", err)
+			}
+		}()
+	}
+
 	cleanupCtx, cancelCleanup := context.WithCancel(ctx)
 	var wg sync.WaitGroup
-	wg.Add(3)
+	wg.Add(4)
 	go func() {
 		defer wg.Done()
 		runSafe(logger, "pagemeta-worker", func() {
@@ -290,16 +354,32 @@ func run(logger *slog.Logger) error {
 			cleanup.RunAuthRecords(cleanupCtx, store, authRecordCleanupInterval)
 		})
 	}()
+	go func() {
+		defer wg.Done()
+		runSafe(logger, "cleanup-orphans", func() {
+			cleanup.RunOrphans(
+				cleanupCtx,
+				store,
+				orphanCleanupInterval,
+				orphanGracePeriod,
+				cleanup.WithOnDeleted(reg.RecordCleanupDeleted),
+			)
+		})
+	}()
 
 	rules := defaultRateLimitRules()
-	for _, r := range rules {
+	for i := range rules {
+		method, rulePath := rules[i].Method, rules[i].Path
+		rules[i].OnReject = func() {
+			reg.RecordRateLimitRejected(method, rulePath)
+		}
 		wg.Add(1)
 		go func(l *ratelimit.Limiter) {
 			defer wg.Done()
 			runSafe(logger, "cleanup-ratelimit", func() {
 				l.RunCleanup(cleanupCtx, authRecordCleanupInterval, rateLimitMaxIdle)
 			})
-		}(r.Limiter)
+		}(rules[i].Limiter)
 	}
 	// Defers run LIFO, so cancelCleanup and waitWithTimeout finish before pool.Close.
 	defer waitWithTimeout(logger, &wg, cleanupShutdownTimeout)
@@ -385,11 +465,11 @@ func defaultRateLimitRules() []ratelimit.Rule {
 func newRootHandler(apiHandler http.Handler, staticFS fs.FS, opts rootOptions) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		writeStatusJSON(w, http.StatusOK, "ok")
+		writeStatusJSON(r.Context(), w, http.StatusOK, "ok")
 	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		if opts.readyCheck == nil {
-			writeStatusJSON(w, http.StatusServiceUnavailable, "unavailable")
+			writeStatusJSON(r.Context(), w, http.StatusServiceUnavailable, "unavailable")
 			return
 		}
 		checkCtx, cancel := context.WithTimeout(r.Context(), readinessTimeout)
@@ -399,10 +479,10 @@ func newRootHandler(apiHandler http.Handler, staticFS fs.FS, opts rootOptions) h
 				"request_id", httpmw.RequestIDFromContext(r.Context()),
 				"error", err,
 			)
-			writeStatusJSON(w, http.StatusServiceUnavailable, "unavailable")
+			writeStatusJSON(r.Context(), w, http.StatusServiceUnavailable, "unavailable")
 			return
 		}
-		writeStatusJSON(w, http.StatusOK, "ok")
+		writeStatusJSON(r.Context(), w, http.StatusOK, "ok")
 	})
 	// Return 404 for bare /api instead of ServeMux's automatic 301 to /api/.
 	mux.HandleFunc("/api", http.NotFound)
@@ -427,10 +507,15 @@ func newRootHandler(apiHandler http.Handler, staticFS fs.FS, opts rootOptions) h
 	return mux
 }
 
-func writeStatusJSON(w http.ResponseWriter, code int, status string) {
+func writeStatusJSON(ctx context.Context, w http.ResponseWriter, code int, status string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
+	if err := json.NewEncoder(w).Encode(map[string]string{"status": status}); err != nil {
+		slog.ErrorContext(ctx, "write status response failed",
+			"request_id", httpmw.RequestIDFromContext(ctx),
+			"error", err,
+		)
+	}
 }
 
 // newSPAHandler serves static files from fsys and falls back to index.html for

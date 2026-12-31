@@ -181,10 +181,11 @@ func WriteTooManyRequests(ctx context.Context, w http.ResponseWriter, retryAfter
 
 // Rule describes a single endpoint rate limit rule.
 type Rule struct {
-	Method  string
-	Path    string // exact match unless Prefix is true
-	Prefix  bool
-	Limiter *Limiter
+	Method   string
+	Path     string // exact match unless Prefix is true
+	Prefix   bool
+	Limiter  *Limiter
+	OnReject func() // optional thread-safe callback invoked when a request is rejected
 }
 
 // Middleware wraps next and enforces rules in order on matching requests.
@@ -203,6 +204,9 @@ func Middleware(rules []Rule, trustProxy bool, trustedHops int, next http.Handle
 			}
 			ip := ClientIP(r, trustProxy, trustedHops)
 			if allowed, retryAfter := rule.Limiter.Allow(ip); !allowed {
+				if rule.OnReject != nil {
+					rule.OnReject()
+				}
 				WriteTooManyRequests(r.Context(), w, retryAfter)
 				return
 			}

@@ -183,8 +183,9 @@ func TestClientIP(t *testing.T) {
 
 func TestMiddleware_429Response(t *testing.T) {
 	l := New(1, time.Minute)
+	var rejected int
 	h := Middleware([]Rule{
-		{Method: http.MethodPost, Path: "/api/signin", Limiter: l},
+		{Method: http.MethodPost, Path: "/api/signin", Limiter: l, OnReject: func() { rejected++ }},
 	}, false, 1, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -204,6 +205,9 @@ func TestMiddleware_429Response(t *testing.T) {
 	h.ServeHTTP(rec2, req2)
 	if rec2.Code != http.StatusTooManyRequests {
 		t.Fatalf("second status = %d, want 429", rec2.Code)
+	}
+	if rejected != 1 {
+		t.Errorf("rejected = %d, want 1", rejected)
 	}
 	if ct := rec2.Header().Get("Content-Type"); ct != "application/json; charset=utf-8" {
 		t.Errorf("Content-Type = %q, want application/json; charset=utf-8", ct)

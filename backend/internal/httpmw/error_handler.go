@@ -26,11 +26,16 @@ var safeFieldName = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 func WriteError(ctx context.Context, w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(ErrorResponse{
+	if err := json.NewEncoder(w).Encode(ErrorResponse{
 		Message:   message,
 		Code:      code,
 		RequestID: RequestIDFromContext(ctx),
-	})
+	}); err != nil {
+		slog.ErrorContext(ctx, "write error response failed",
+			"request_id", RequestIDFromContext(ctx),
+			"error", err,
+		)
+	}
 }
 
 // NewErrorHandler returns an ogen ErrorHandler that formats errors using the
