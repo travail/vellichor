@@ -3,6 +3,8 @@ package service
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"sort"
 	"strings"
 	"unicode"
@@ -151,6 +153,42 @@ func ValidatePassword(password string) error {
 		return fmt.Errorf("must be at most %d bytes long", maxPasswordBytes)
 	}
 	return nil
+}
+
+// normalizeBookmarkURL validates and normalizes an http(s) bookmark URL.
+// It rejects non-http(s) schemes, empty hosts, and any userinfo, lowercases
+// scheme and host, drops empty or default ports (:80 / :443), keeps IPv6
+// brackets well-formed, and strips fragments.
+func normalizeBookmarkURL(raw url.URL) (url.URL, error) {
+	u := raw
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return url.URL{}, errors.New("url must be an absolute http or https URL")
+	}
+	host := strings.ToLower(u.Hostname())
+	if u.Host == "" || host == "" {
+		return url.URL{}, errors.New("url must be an absolute http or https URL")
+	}
+	if u.User != nil {
+		return url.URL{}, errors.New("url must not contain userinfo")
+	}
+	u.Scheme = scheme
+	defaultPort := "80"
+	if scheme == "https" {
+		defaultPort = "443"
+	}
+	port := u.Port()
+	switch {
+	case port != "" && port != defaultPort:
+		u.Host = net.JoinHostPort(host, port)
+	case strings.Contains(host, ":"):
+		u.Host = "[" + host + "]"
+	default:
+		u.Host = host
+	}
+	u.Fragment = ""
+	u.RawFragment = ""
+	return u, nil
 }
 
 // textOrNull maps the empty string to NULL, the way pages and bookmarks store "none".

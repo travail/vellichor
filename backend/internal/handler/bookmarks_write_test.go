@@ -573,6 +573,37 @@ func TestBookmarkInputValidation(t *testing.T) {
 			t.Errorf("update with %d tags = %#v, want *api.UpdateBookmarkBadRequest", len(overLimit), res)
 		}
 	})
+
+	t.Run("normalizes URL on Create and rejects userinfo", func(t *testing.T) {
+		f := newBookmarksFixture(t, h)
+		user := f.newUser(t)
+
+		for _, raw := range []string{
+			"https://user:pass@example.com/" + f.prefix,
+			"https://@example.com/" + f.prefix,
+		} {
+			if res := createAs(t, h, user, bookmarkInput(t, raw)); !isCreateBadRequest(res) {
+				t.Errorf("create(%q) = %#v, want *api.CreateBookmarkBadRequest", raw, res)
+			}
+		}
+
+		unnorm := "HTTPS://EXAMPLE.COM:443/" + f.prefix + "/norm?a=1#frag"
+		want := "https://example.com/" + f.prefix + "/norm?a=1"
+		created := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, unnorm)))
+		if created.Page.URL.String() != want {
+			t.Errorf("stored url = %q, want %q", created.Page.URL.String(), want)
+		}
+
+		// Update accepts the unnormalized equivalent of the stored URL.
+		if _, ok := updateAs(t, h, user, created.ID, bookmarkInput(t, unnorm, f.tag("norm"))).(*api.Bookmark); !ok {
+			t.Errorf("update with unnormalized equivalent URL failed")
+		}
+
+		// Update rejects userinfo URL with 400 (ErrURLImmutable).
+		if res := updateAs(t, h, user, created.ID, bookmarkInput(t, "https://user:pass@example.com/"+f.prefix+"/norm?a=1")); !isUpdateBadRequest(res) {
+			t.Errorf("update with userinfo URL = %#v, want *api.UpdateBookmarkBadRequest", res)
+		}
+	})
 }
 
 func isCreateBadRequest(res api.CreateBookmarkRes) bool {

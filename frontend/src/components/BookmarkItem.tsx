@@ -4,6 +4,7 @@ import { getBookmarkDisplay } from './bookmarkDisplay'
 import { BookmarkFavicon } from './BookmarkFavicon'
 import { Rating } from './Rating'
 import { TagList } from './TagList'
+import { isWebURL } from './url'
 
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -25,10 +26,14 @@ export function BookmarkItem({
       <div>
         <h2 className="flex items-start gap-2 font-medium break-words">
           <BookmarkFavicon url={page.faviconUrl} />
-          <a href={page.url} rel="noreferrer" className="hover:underline">
-            {/* The title is missing when the backend has not fetched the page yet. */}
-            {displayTitle}
-          </a>
+          {isWebURL(page.url) ? (
+            <a href={page.url} target="_blank" rel="noopener noreferrer" className="hover:underline">
+              {/* The title is missing when the backend has not fetched the page yet. */}
+              {displayTitle}
+            </a>
+          ) : (
+            <span>{displayTitle}</span>
+          )}
         </h2>
         {hasTitle && <p className="text-sm break-all text-gray-500">{page.url}</p>}
         {displayDescription && (

@@ -53,10 +53,12 @@ func enableGoogle(t *testing.T, h *testHandler, p googleauth.Provider) {
 	h.EnableGoogle(p, randomBytes(t, 32))
 }
 
-// validState gets a state the way the front end would: from AuthGoogle.
-func validState(t *testing.T, h *testHandler) string {
+// validState gets a state and its browser-binding cookie nonce the way the
+// front end would: from AuthGoogle.
+func validState(t *testing.T, h *testHandler) (string, string) {
 	t.Helper()
-	res, err := h.AuthGoogle(context.Background())
+	ctx, jar := auth.WithCookieJarContext(context.Background())
+	res, err := h.AuthGoogle(ctx)
 	if err != nil {
 		t.Fatalf("AuthGoogle: %v", err)
 	}
@@ -68,15 +70,25 @@ func validState(t *testing.T, h *testHandler) string {
 	if state == "" {
 		t.Fatalf("authUrl %q carries no state", authURL.AuthUrl.String())
 	}
-	return state
+	nonce, ok := cookieValueByName(jar, auth.OAuthStateCookieName)
+	if !ok || nonce == "" {
+		t.Fatalf("AuthGoogle did not set %s cookie", auth.OAuthStateCookieName)
+	}
+	return state, nonce
+}
+
+func withOAuthCookie(ctx context.Context, nonce string) context.Context {
+	return auth.WithRequestCookieContext(ctx, map[string]string{auth.OAuthStateCookieName: nonce})
 }
 
 func callback(t *testing.T, h *testHandler) (api.AuthGoogleCallbackRes, *auth.CookieJar, error) {
 	t.Helper()
+	state, nonce := validState(t, h)
 	ctx, jar := auth.WithCookieJarContext(context.Background())
+	ctx = withOAuthCookie(ctx, nonce)
 	res, err := h.AuthGoogleCallback(ctx, &api.GoogleCallbackInput{
 		Code:  "code",
-		State: api.NewOptString(validState(t, h)),
+		State: api.NewOptString(state),
 	})
 	return res, jar, err
 }
@@ -144,7 +156,8 @@ func TestAuthGoogle_ReturnsAuthURLWithState(t *testing.T) {
 	h := newTestHandler(t)
 	enableGoogle(t, h, profileProvider(googleauth.Profile{}))
 
-	res, err := h.AuthGoogle(context.Background())
+	ctx, jar := auth.WithCookieJarContext(context.Background())
+	res, err := h.AuthGoogle(ctx)
 	if err != nil {
 		t.Fatalf("AuthGoogle: %v", err)
 	}
@@ -154,6 +167,9 @@ func TestAuthGoogle_ReturnsAuthURLWithState(t *testing.T) {
 	}
 	if authURL.AuthUrl.Host != "accounts.example" || authURL.AuthUrl.Query().Get("state") == "" {
 		t.Errorf("authUrl = %q, want the provider's URL carrying a state", authURL.AuthUrl.String())
+	}
+	if nonce, ok := cookieValueByName(jar, auth.OAuthStateCookieName); !ok || nonce == "" {
+		t.Errorf("missing %s cookie", auth.OAuthStateCookieName)
 	}
 }
 
@@ -196,12 +212,15 @@ func TestAuthGoogleCallback_State(t *testing.T) {
 func TestAuthGoogleCallback_StateFromAnotherSecretIsRejected(t *testing.T) {
 	issuer := newTestHandler(t)
 	enableGoogle(t, issuer, profileProvider(googleauth.Profile{}))
-	state := validState(t, issuer)
+	state, nonce := validState(t, issuer)
 
 	h := newTestHandler(t)
 	enableGoogle(t, h, profileProvider(googleauth.Profile{}))
-	res, err := h.AuthGoogleCallback(context.Background(), &api.GoogleCallbackInput{Code: "c", State: api.NewOptString(state)})
+	ctx, jar := auth.WithCookieJarContext(context.Background())
+	ctx = withOAuthCookie(ctx, nonce)
+	res, err := h.AuthGoogleCallback(ctx, &api.GoogleCallbackInput{Code: "c", State: api.NewOptString(state)})
 	wantBadRequest(t, res, err, invalidStateMessage)
+	assertOAuthCookieCleared(t, jar)
 }
 
 func TestAuthGoogleCallback_StateReplayIsRejected(t *testing.T) {
@@ -209,14 +228,67 @@ func TestAuthGoogleCallback_StateReplayIsRejected(t *testing.T) {
 	p := newProfile(t, h)
 	enableGoogle(t, h, profileProvider(p))
 
-	state := validState(t, h)
+	state, nonce := validState(t, h)
 	ctx1, jar1 := auth.WithCookieJarContext(context.Background())
+	ctx1 = withOAuthCookie(ctx1, nonce)
 	res1, err := h.AuthGoogleCallback(ctx1, &api.GoogleCallbackInput{Code: "c", State: api.NewOptString(state)})
 	wantUser(t, h, res1, jar1, err)
+	assertOAuthCookieCleared(t, jar1)
 
-	ctx2, _ := auth.WithCookieJarContext(context.Background())
+	ctx2, jar2 := auth.WithCookieJarContext(context.Background())
+	ctx2 = withOAuthCookie(ctx2, nonce)
 	res2, err := h.AuthGoogleCallback(ctx2, &api.GoogleCallbackInput{Code: "c", State: api.NewOptString(state)})
 	wantBadRequest(t, res2, err, invalidStateMessage)
+	assertOAuthCookieCleared(t, jar2)
+}
+
+func TestAuthGoogleCallback_CookieBinding(t *testing.T) {
+	h := newTestHandler(t)
+	p := newProfile(t, h)
+	enableGoogle(t, h, profileProvider(p))
+
+	t.Run("missing cookie is rejected without consuming state", func(t *testing.T) {
+		state, nonce := validState(t, h)
+		ctxMissing, _ := auth.WithCookieJarContext(context.Background())
+		res, err := h.AuthGoogleCallback(ctxMissing, &api.GoogleCallbackInput{Code: "c", State: api.NewOptString(state)})
+		wantBadRequest(t, res, err, invalidStateMessage)
+
+		// The state row must still be consumable with the real cookie.
+		ctxReal, jarReal := auth.WithCookieJarContext(context.Background())
+		ctxReal = withOAuthCookie(ctxReal, nonce)
+		res, err = h.AuthGoogleCallback(ctxReal, &api.GoogleCallbackInput{Code: "c", State: api.NewOptString(state)})
+		wantUser(t, h, res, jarReal, err)
+		assertOAuthCookieCleared(t, jarReal)
+	})
+
+	t.Run("mismatched cookie is rejected without consuming state and clears cookie", func(t *testing.T) {
+		state, nonce := validState(t, h)
+		ctxBad, jarBad := auth.WithCookieJarContext(context.Background())
+		ctxBad = withOAuthCookie(ctxBad, "wrong-nonce")
+		res, err := h.AuthGoogleCallback(ctxBad, &api.GoogleCallbackInput{Code: "c", State: api.NewOptString(state)})
+		wantBadRequest(t, res, err, invalidStateMessage)
+		assertOAuthCookieCleared(t, jarBad)
+
+		// The victim's stored state row must still be usable.
+		ctxReal, jarReal := auth.WithCookieJarContext(context.Background())
+		ctxReal = withOAuthCookie(ctxReal, nonce)
+		res, err = h.AuthGoogleCallback(ctxReal, &api.GoogleCallbackInput{Code: "c", State: api.NewOptString(state)})
+		wantUser(t, h, res, jarReal, err)
+		assertOAuthCookieCleared(t, jarReal)
+	})
+}
+
+func assertOAuthCookieCleared(t *testing.T, jar *auth.CookieJar) {
+	t.Helper()
+	for _, c := range jar.Cookies() {
+		if c.Name == auth.OAuthStateCookieName {
+			if c.MaxAge != -1 || c.Value != "" {
+				t.Errorf("%s cookie = %+v, want cleared (MaxAge=-1, Value=\"\")", auth.OAuthStateCookieName, c)
+			}
+			return
+		}
+	}
+	t.Errorf("%s cookie was not cleared", auth.OAuthStateCookieName)
 }
 
 func TestAuthGoogleCallback_ExchangeErrors(t *testing.T) {
@@ -502,8 +574,9 @@ func assertConcurrentCallbacksAgree(t *testing.T, h *testHandler) {
 	t.Helper()
 	const n = 4
 	states := make([]string, n)
+	nonces := make([]string, n)
 	for i := range states {
-		states[i] = validState(t, h)
+		states[i], nonces[i] = validState(t, h)
 	}
 
 	ids := make([]uuid.UUID, n)
@@ -512,6 +585,7 @@ func assertConcurrentCallbacksAgree(t *testing.T, h *testHandler) {
 	for i := range n {
 		wg.Go(func() {
 			ctx, jar := auth.WithCookieJarContext(context.Background())
+			ctx = withOAuthCookie(ctx, nonces[i])
 			res, err := h.AuthGoogleCallback(ctx, &api.GoogleCallbackInput{Code: "c", State: api.NewOptString(states[i])})
 			if err != nil {
 				errs[i] = err

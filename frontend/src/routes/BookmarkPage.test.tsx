@@ -133,7 +133,22 @@ describe('BookmarkPage', () => {
 
     expect(screen.getByRole('link', { name: url })).toHaveAttribute('href', '/@tester')
     expect(screen.getByRole('link', { name: url })).toHaveAttribute('target', '_blank')
-    expect(screen.getByRole('link', { name: 'https://example.com/a' })).toHaveAttribute('target', '_blank')
+    const pageLink = screen.getByRole('link', { name: 'https://example.com/a' })
+    expect(pageLink).toHaveAttribute('target', '_blank')
+    expect(pageLink).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  it('does not render non-http(s) URLs as links', async () => {
+    renderPage(
+      Response.json({
+        ...bookmark,
+        page: { ...bookmark.page, url: 'javascript:alert(1)', title: 'Suspicious' },
+      }),
+    )
+    await loaded()
+
+    expect(screen.queryByRole('link', { name: 'javascript:alert(1)' })).not.toBeInTheDocument()
+    expect(screen.getByText('javascript:alert(1)')).toBeInTheDocument()
   })
 
   it('rejects input the backend would refuse without sending it', async () => {

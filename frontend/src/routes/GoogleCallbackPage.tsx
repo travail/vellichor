@@ -19,8 +19,8 @@ function checkCallback(params: URLSearchParams): Callback {
   const state = params.get('state')
 
   if (params.get('error')) return { from, error: new ApiError(0, 'Google sign-in was cancelled or refused.') }
-  // The backend cannot tell whose browser a state was issued to, so a state
-  // that this tab did not save must never reach it.
+  // Keep the per-tab state check as defense in depth alongside the backend's
+  // HttpOnly cookie binding.
   if (!code || !state || state !== pending?.state) {
     return { from, error: new ApiError(0, 'This sign-in link is not valid. Start again from the sign-in page.') }
   }

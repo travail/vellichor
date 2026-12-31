@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestSetCookieWithoutJarReturnsError(t *testing.T) {
@@ -37,5 +38,31 @@ func TestCookieJarMiddlewareEmitsMultipleCookies(t *testing.T) {
 	cookies := rec.Result().Cookies()
 	if len(cookies) != 2 {
 		t.Fatalf("got %d Set-Cookie headers, want 2", len(cookies))
+	}
+}
+
+func TestOAuthStateCookieAttributes(t *testing.T) {
+	cfg := SessionCookieConfig{Secure: true}
+	ctx, jar := WithCookieJarContext(context.Background())
+
+	if err := SetOAuthStateCookie(ctx, cfg, "nonce-123", 10*time.Minute); err != nil {
+		t.Fatalf("SetOAuthStateCookie: %v", err)
+	}
+	if err := ClearOAuthStateCookie(ctx, cfg); err != nil {
+		t.Fatalf("ClearOAuthStateCookie: %v", err)
+	}
+
+	cookies := jar.Cookies()
+	if len(cookies) != 2 {
+		t.Fatalf("got %d cookies, want 2", len(cookies))
+	}
+	set, cleared := cookies[0], cookies[1]
+	if set.Name != OAuthStateCookieName || set.Value != "nonce-123" || set.Path != OAuthStateCookiePath ||
+		!set.HttpOnly || !set.Secure || set.SameSite != http.SameSiteLaxMode || set.MaxAge != 600 {
+		t.Errorf("set cookie = %+v, unexpected attributes", set)
+	}
+	if cleared.Name != OAuthStateCookieName || cleared.Value != "" || cleared.Path != OAuthStateCookiePath ||
+		!cleared.HttpOnly || !cleared.Secure || cleared.SameSite != http.SameSiteLaxMode || cleared.MaxAge != -1 {
+		t.Errorf("cleared cookie = %+v, unexpected attributes", cleared)
 	}
 }

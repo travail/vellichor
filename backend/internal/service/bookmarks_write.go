@@ -17,8 +17,9 @@ import (
 // Create registers a URL for userID in a single transaction and schedules
 // asynchronous page metadata fetching when the page is still pending.
 func (s *BookmarkService) Create(ctx context.Context, userID uuid.UUID, req BookmarkInput) (Bookmark, error) {
-	if (req.URL.Scheme != "http" && req.URL.Scheme != "https") || req.URL.Host == "" {
-		return Bookmark{}, invalidInput("url must be an absolute http or https URL")
+	normalized, err := normalizeBookmarkURL(req.URL)
+	if err != nil {
+		return Bookmark{}, invalidInput(err.Error())
 	}
 	input, err := parseBookmarkInput(req)
 	if err != nil {
@@ -34,7 +35,7 @@ func (s *BookmarkService) Create(ctx context.Context, userID uuid.UUID, req Book
 		var txErr error
 		page, txErr = q.GetOrCreatePage(ctx, db.GetOrCreatePageParams{
 			ID:  uuid.New(),
-			Url: req.URL.String(),
+			Url: normalized.String(),
 		})
 		if txErr != nil {
 			return txErr
@@ -120,7 +121,10 @@ func (s *BookmarkService) Update(ctx context.Context, userID, bookmarkID uuid.UU
 			return fmt.Errorf("service: stored page URL %q is invalid: %w", row.PageUrl, txErr)
 		}
 		if req.URL.String() != pageURL.String() {
-			return ErrURLImmutable
+			normalized, normErr := normalizeBookmarkURL(req.URL)
+			if normErr != nil || normalized.String() != pageURL.String() {
+				return ErrURLImmutable
+			}
 		}
 
 		if txErr := replaceBookmarkTags(ctx, q, row.BookmarkID, input.tagNames); txErr != nil {

@@ -30,11 +30,13 @@ var ErrInvalidState = errors.New("googleauth: invalid state")
 
 // StateSigner issues and verifies stateless, HMAC-signed OAuth2 state values.
 //
-// A state is base64url(nonce || expiry) "." base64url(HMAC-SHA256). The server
-// keeps nothing, so Verify proves only that the server issued the state and
-// that it has not expired. It cannot prevent replay, nor bind the state to a
-// browser; the front end must compare the state it received from GET
-// /auth/google with the one it gets back from Google.
+// A state is base64url(nonce || expiry) "." base64url(HMAC-SHA256). On its own,
+// Verify proves only that the server issued the state and that it has not
+// expired. Replay prevention is enforced by AuthService storing and consuming
+// the nonce hash in the oauth_states table, and browser binding (Login CSRF
+// protection) is enforced by the handler storing the nonce in a short-lived
+// HttpOnly SameSite=Lax cookie and comparing it in constant time on callback.
+// The front end also keeps a per-tab state check as defense in depth.
 type StateSigner struct {
 	key []byte
 	ttl time.Duration

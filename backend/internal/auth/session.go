@@ -85,3 +85,35 @@ func ClearSessionCookies(ctx context.Context, cfg SessionCookieConfig) error {
 		SameSite: http.SameSiteLaxMode,
 	})
 }
+
+// SetOAuthStateCookie queues the short-lived HttpOnly cookie that binds an
+// OAuth state nonce to the initiating browser.
+func SetOAuthStateCookie(ctx context.Context, cfg SessionCookieConfig, nonce string, ttl time.Duration) error {
+	maxAge := int(ttl.Seconds())
+	if maxAge <= 0 {
+		maxAge = 1
+	}
+	return SetCookie(ctx, &http.Cookie{
+		Name:     OAuthStateCookieName,
+		Value:    nonce,
+		Path:     OAuthStateCookiePath,
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   cfg.Secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// ClearOAuthStateCookie queues an expiring Set-Cookie header matching the
+// attributes used by SetOAuthStateCookie.
+func ClearOAuthStateCookie(ctx context.Context, cfg SessionCookieConfig) error {
+	return SetCookie(ctx, &http.Cookie{
+		Name:     OAuthStateCookieName,
+		Value:    "",
+		Path:     OAuthStateCookiePath,
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   cfg.Secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}

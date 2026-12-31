@@ -11,15 +11,7 @@ import { ErrorNotice } from '../components/ErrorNotice'
 import { PublicHint } from '../components/PublicHint'
 import { useToast } from '../components/toast-context'
 import { inputClass, primaryButtonClass } from '../components/ui'
-
-function isWebURL(value: string): boolean {
-  try {
-    const { protocol } = new URL(value)
-    return protocol === 'http:' || protocol === 'https:'
-  } catch {
-    return false
-  }
-}
+import { isWebURL } from '../components/url'
 
 function readForm(form: HTMLFormElement, tags: string[]): BookmarkInput {
   const data = new FormData(form)

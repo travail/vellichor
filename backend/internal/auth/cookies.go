@@ -12,11 +12,16 @@ const (
 	AccessCookieName = "vellichor_access"
 	// RefreshCookieName is the HttpOnly cookie carrying the opaque DB-backed refresh token.
 	RefreshCookieName = "vellichor_refresh"
+	// OAuthStateCookieName is the short-lived HttpOnly cookie binding a Google
+	// OAuth flow to the browser that started it.
+	OAuthStateCookieName = "vellichor_oauth_state"
 
 	// AccessCookiePath limits the access cookie to API endpoints.
 	AccessCookiePath = "/api"
 	// RefreshCookiePath limits the refresh cookie to /api/auth/ endpoints.
 	RefreshCookiePath = "/api/auth"
+	// OAuthStateCookiePath limits the OAuth state cookie to Google OAuth endpoints.
+	OAuthStateCookiePath = "/api/auth/google"
 )
 
 // ErrNoCookieJar is returned by SetCookie when the request context does not
