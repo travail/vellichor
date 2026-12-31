@@ -321,4 +321,45 @@ describe('BookmarkListPage', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
   })
+
+  it('resets metadata polling attempts when moving to another page', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const pendingItem = (n: number) => ({
+      ...item(n),
+      page: { ...item(n).page, metaStatus: 'pending' as const },
+    })
+    const fetch = vi.fn<(url: string) => Promise<Response>>((url) => {
+      const pageNum = url.includes('page=2') ? 2 : 1
+      return Promise.resolve(Response.json({ items: [pendingItem(pageNum)], total: 21 }))
+    })
+    stubFetch(fetch)
+
+    renderAt('/')
+    expect(await screen.findByRole('link', { name: 'Title 1' })).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    // Exhaust all 10 polling attempts on page 1.
+    for (let i = 0; i < 10; i += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000)
+      })
+    }
+    expect(fetch).toHaveBeenCalledTimes(11)
+
+    // No further polling on page 1.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_000)
+    })
+    expect(fetch).toHaveBeenCalledTimes(11)
+
+    // Move to page 2: polling should reset and resume.
+    fireEvent.click(screen.getByRole('link', { name: 'Next' }))
+    expect(await screen.findByRole('link', { name: 'Title 2' })).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledTimes(12)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000)
+    })
+    expect(fetch).toHaveBeenCalledTimes(13)
+  })
 })
