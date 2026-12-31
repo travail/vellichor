@@ -11,6 +11,8 @@ import {
 } from '../api/resourceCache'
 import { useApiResource } from '../api/useApiResource'
 import { useIsMounted } from '../auth/useIsMounted'
+import { getBookmarkDisplay } from '../components/bookmarkDisplay'
+import { BookmarkFavicon } from '../components/BookmarkFavicon'
 import { BookmarkFields } from '../components/BookmarkFields'
 import { mergeDraftTag, readBookmarkFields, validateBookmarkFields } from '../components/bookmarkForm'
 import { ErrorNotice } from '../components/ErrorNotice'
@@ -208,7 +210,6 @@ export function BookmarkPage() {
   const isMounted = useIsMounted()
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<ApiError>()
-  const [failedFaviconUrl, setFailedFaviconUrl] = useState<string>()
   const { data, error, loading, reload, silentReload, setData } = useApiResource(
     (signal) => getBookmark(id, signal),
     [id],
@@ -251,9 +252,7 @@ export function BookmarkPage() {
     }
   }
 
-  const displayTitle = data ? data.customTitle || data.page.title || data.page.url : ''
-  const displayDescription = data ? data.customDescription || data.page.description : null
-  const showFavicon = Boolean(data?.page.faviconUrl) && failedFaviconUrl !== data?.page.faviconUrl
+  const display = data ? getBookmarkDisplay(data) : null
 
   return (
     <div className="space-y-4">
@@ -266,23 +265,12 @@ export function BookmarkPage() {
           Back to bookmarks
         </Link>
       )}
-      {data && (
+      {data && display && (
         <>
           <div className="space-y-2">
             <h2 className="flex items-start gap-2 font-medium break-words">
-              {showFavicon && (
-                <img
-                  src={data.page.faviconUrl ?? undefined}
-                  alt=""
-                  width={16}
-                  height={16}
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
-                  onError={() => setFailedFaviconUrl(data.page.faviconUrl ?? undefined)}
-                  className="mt-1 h-4 w-4 shrink-0"
-                />
-              )}
-              <span>{displayTitle}</span>
+              <BookmarkFavicon url={data.page.faviconUrl} />
+              <span>{display.displayTitle}</span>
             </h2>
             <a
               href={data.page.url}
@@ -292,7 +280,9 @@ export function BookmarkPage() {
             >
               {data.page.url}
             </a>
-            {displayDescription && <p className="text-sm break-words text-gray-600">{displayDescription}</p>}
+            {display.displayDescription && (
+              <p className="text-sm break-words text-gray-600">{display.displayDescription}</p>
+            )}
             <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500">
               {data.page.metaStatus && (
                 <span>

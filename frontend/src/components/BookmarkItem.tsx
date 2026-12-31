@@ -1,5 +1,7 @@
-import { useState, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
 import type { Bookmark } from '../api/bookmarks'
+import { getBookmarkDisplay } from './bookmarkDisplay'
+import { BookmarkFavicon } from './BookmarkFavicon'
 import { Rating } from './Rating'
 import { TagList } from './TagList'
 
@@ -15,29 +17,14 @@ export function BookmarkItem({
   actions?: ReactNode
   showMetaStatus?: boolean
 }) {
-  const { page, tags, rate, note, customTitle, customDescription, isPublic, createdAt } = bookmark
-  const [failedFaviconUrl, setFailedFaviconUrl] = useState<string>()
-  const displayTitle = customTitle || page.title || page.url
-  const hasTitle = Boolean(customTitle || page.title)
-  const displayDescription = customDescription || page.description
-  const showFavicon = Boolean(page.faviconUrl) && failedFaviconUrl !== page.faviconUrl
+  const { page, tags, rate, note, isPublic, createdAt } = bookmark
+  const { displayTitle, hasTitle, displayDescription } = getBookmarkDisplay(bookmark)
 
   return (
     <article className="space-y-2 py-4">
       <div>
         <h2 className="flex items-start gap-2 font-medium break-words">
-          {showFavicon && (
-            <img
-              src={page.faviconUrl ?? undefined}
-              alt=""
-              width={16}
-              height={16}
-              loading="lazy"
-              referrerPolicy="no-referrer"
-              onError={() => setFailedFaviconUrl(page.faviconUrl ?? undefined)}
-              className="mt-1 h-4 w-4 shrink-0"
-            />
-          )}
+          <BookmarkFavicon url={page.faviconUrl} />
           <a href={page.url} rel="noreferrer" className="hover:underline">
             {/* The title is missing when the backend has not fetched the page yet. */}
             {displayTitle}
