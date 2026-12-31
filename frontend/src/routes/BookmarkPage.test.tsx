@@ -406,4 +406,30 @@ describe('BookmarkPage', () => {
     expect(screen.getByLabelText(/^Memo/)).toHaveAccessibleDescription('The memo must be at most 2000 characters.')
     expect(fetch).toHaveBeenCalledTimes(1)
   })
+
+  it('does not show the loading skeleton while refetching existing bookmark data', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const pendingBookmark: Bookmark = {
+      ...bookmark,
+      page: { ...bookmark.page, metaStatus: 'pending' },
+    }
+    let resolveRefetch: (response: Response) => void = () => {}
+    const { fetch } = renderPage(Response.json(pendingBookmark))
+    await loaded()
+
+    fetch.mockReturnValueOnce(new Promise<Response>((resolve) => (resolveRefetch = resolve)))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000)
+    })
+
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(screen.queryByLabelText('Loading…')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'An example' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+
+    await act(async () => {
+      resolveRefetch(Response.json({ ...bookmark, page: { ...bookmark.page, metaStatus: 'fetched' } }))
+      await Promise.resolve()
+    })
+  })
 })

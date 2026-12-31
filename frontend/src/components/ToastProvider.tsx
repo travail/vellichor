@@ -23,6 +23,7 @@ const variantClasses: Record<ToastVariant, string> = {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ToastState | null>(null)
   const nextIdRef = useRef(0)
+  const activeIdRef = useRef<number | null>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const clearTimer = useCallback(() => {
@@ -34,16 +35,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const dismissToast = useCallback(
     (id?: number) => {
-      if (id === undefined) {
-        clearTimer()
-        setToast(null)
-        return
-      }
-      setToast((current) => {
-        if (!current || current.id !== id) return current
-        clearTimer()
-        return null
-      })
+      if (id !== undefined && activeIdRef.current !== id) return
+      clearTimer()
+      activeIdRef.current = null
+      setToast(null)
     },
     [clearTimer],
   )
@@ -54,10 +49,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       nextIdRef.current += 1
       const id = nextIdRef.current
       const persist = options?.persist ?? variant === 'error'
+      activeIdRef.current = id
       setToast({ id, message, variant, action: options?.action })
       if (!persist) {
         timerRef.current = setTimeout(() => {
           timerRef.current = null
+          activeIdRef.current = null
           setToast(null)
         }, AUTO_DISMISS_MS)
       }

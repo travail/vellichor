@@ -103,14 +103,18 @@ describe('routes', () => {
     expect(await screen.findByText('Page not found.')).toBeInTheDocument()
   })
 
-  it('updates document.title per route including NotFoundPage', async () => {
+  it('updates document.title on /signin', async () => {
     stubSession(() => new Response(null, { status: 401 }))
     renderAt('/signin')
 
     expect(await heading('Sign in')).toBeInTheDocument()
     expect(document.title).toBe('Sign in — vellichor')
+  })
 
+  it('updates document.title on NotFoundPage', async () => {
+    stubSession(() => new Response(null, { status: 401 }))
     renderAt('/non-existent-path')
+
     expect(await screen.findByText('Page not found.')).toBeInTheDocument()
     expect(document.title).toBe('Page not found — vellichor')
   })

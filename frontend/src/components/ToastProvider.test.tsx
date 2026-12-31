@@ -1,17 +1,30 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useToast } from './toast-context'
 import { ToastProvider } from './ToastProvider'
 
 function Trigger() {
-  const { showToast } = useToast()
+  const { showToast, dismissToast } = useToast()
+  const firstIdRef = useRef<number | undefined>(undefined)
   return (
     <div>
-      <button type="button" onClick={() => showToast('First saved.')}>
+      <button
+        type="button"
+        onClick={() => {
+          firstIdRef.current = showToast('First saved.')
+        }}
+      >
         First
       </button>
       <button type="button" onClick={() => showToast('Second updated.')}>
         Second
+      </button>
+      <button type="button" onClick={() => showToast('Failed.', 'error')}>
+        Error
+      </button>
+      <button type="button" onClick={() => dismissToast(firstIdRef.current)}>
+        Dismiss first
       </button>
     </div>
   )
@@ -61,5 +74,25 @@ describe('ToastProvider', () => {
     act(() => {
       vi.advanceTimersByTime(4000)
     })
+  })
+
+  it('persists error toasts and ignores stale dismissToast calls', () => {
+    vi.useFakeTimers()
+    render(
+      <ToastProvider>
+        <Trigger />
+      </ToastProvider>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'First' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Error' }))
+
+    act(() => {
+      vi.advanceTimersByTime(10_000)
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss first' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed.')
   })
 })
