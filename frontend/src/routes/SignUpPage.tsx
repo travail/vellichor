@@ -68,7 +68,7 @@ export function SignUpPage() {
             </button>
           </form>
 
-          <div className="mt-4 border-t border-gray-200 pt-4">
+          <div className="mt-4 border-t border-line pt-4">
             <GoogleAuthButton
               label="Sign up with Google"
               from="/"
@@ -80,7 +80,7 @@ export function SignUpPage() {
         </>
       )}
 
-      <p className="mt-4 text-sm text-gray-600">
+      <p className="mt-4 text-sm text-ink-muted">
         Already have an account?{' '}
         <Link to="/signin" className="underline">
           Sign in

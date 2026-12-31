@@ -41,7 +41,7 @@ export function PasswordResetConfirmPage() {
     return (
       <div className="mx-auto max-w-sm space-y-4">
         <h1 className="text-xl font-semibold">Set a new password</h1>
-        <p className="text-sm text-gray-700">
+        <p className="text-sm text-ink-secondary">
           Your password has been updated and all sessions have been signed out.
         </p>
         <Link to="/signin" className="inline-block underline">
@@ -85,7 +85,7 @@ export function PasswordResetConfirmPage() {
               className={inputClass}
             />
           </label>
-          <p id="password-help" className={`mt-1 text-xs ${passwordError ? 'text-red-700' : 'text-gray-600'}`}>
+          <p id="password-help" className={`mt-1 text-xs ${passwordError ? 'text-danger-text' : 'text-ink-muted'}`}>
             {passwordError ?? `At least ${MIN_PASSWORD_LENGTH} characters and at most ${MAX_PASSWORD_BYTES} bytes.`}
           </p>
         </div>

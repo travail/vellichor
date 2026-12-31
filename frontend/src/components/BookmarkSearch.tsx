@@ -96,8 +96,8 @@ export function BookmarkSearch({
           >
             <option value="">Any rating</option>
             {[1, 2, 3, 4, 5].map((rate) => (
-              <option key={rate} value={rate} aria-label={`${rate} out of 5 or higher`}>
-                {'★'.repeat(rate) + (rate < 5 ? ' or higher' : '')}
+              <option key={rate} value={rate}>
+                {`${'★'.repeat(rate)} (${rate}/5${rate < 5 ? ' or higher' : ''})`}
               </option>
             ))}
           </select>

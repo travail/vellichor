@@ -10,6 +10,7 @@ import { BookmarkSearch } from '../components/BookmarkSearch'
 import { ErrorNotice } from '../components/ErrorNotice'
 import { PAGE_SIZE, parsePage } from '../components/bookmarkPagination'
 import { PaginatedBookmarkList } from '../components/PaginatedBookmarkList'
+import { BookmarkListSkeleton } from '../components/Skeleton'
 import { useMetaRefetchInterval } from '../components/useMetaRefetchInterval'
 
 export function BookmarkListPage() {
@@ -58,7 +59,10 @@ export function BookmarkListPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">Bookmarks</h1>
-        <Link to="/bookmarks/new" className="rounded bg-gray-900 px-3 py-1 text-sm text-white hover:bg-gray-700">
+        <Link
+          to="/bookmarks/new"
+          className="rounded bg-accent px-3 py-1 text-sm text-accent-ink hover:bg-accent-hover"
+        >
           Add bookmark
         </Link>
       </div>
@@ -67,7 +71,7 @@ export function BookmarkListPage() {
 
       {/* Retrying cannot make rejected conditions valid. */}
       {displayError && <ErrorNotice error={displayError} onRetry={problem ? undefined : handleRetry} />}
-      {!problem && query.isLoading && <p className="text-gray-500">Loading…</p>}
+      {!problem && query.isLoading && <BookmarkListSkeleton />}
 
       {!problem && query.data && (
         <PaginatedBookmarkList

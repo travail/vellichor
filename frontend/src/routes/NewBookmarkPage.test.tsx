@@ -169,4 +169,33 @@ describe('NewBookmarkPage', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
     expect(router.state.location.pathname).toBe('/bookmarks/new')
   })
+
+  it('warns before leaving with unsaved changes', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const { router } = renderPage()
+
+    fill('URL', 'https://example.com/draft')
+    await act(() => router.navigate('/other'))
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(router.state.location.pathname).toBe('/bookmarks/new')
+
+    await act(() => router.navigate('/other'))
+    expect(confirmSpy).toHaveBeenCalledTimes(2)
+    expect(router.state.location.pathname).toBe('/other')
+    confirmSpy.mockRestore()
+  })
+
+  it('links multiple inline errors via aria-describedby', () => {
+    const { fetch } = renderPage()
+
+    fill('URL', 'ftp://example.com/')
+    fill(/^Memo/, 'x'.repeat(2001))
+    save()
+
+    expect(screen.getByLabelText('URL')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('URL')).toHaveAccessibleDescription('Enter a URL that starts with http:// or https://.')
+    expect(screen.getByLabelText(/^Memo/)).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText(/^Memo/)).toHaveAccessibleDescription('The memo must be at most 2000 characters.')
+    expect(fetch).not.toHaveBeenCalled()
+  })
 })

@@ -30,7 +30,7 @@ export function ConfirmEmailChangePage() {
   return (
     <div className="mx-auto max-w-sm">
       <h1 className="text-xl font-semibold">Confirm email change</h1>
-      <p className="mt-2 text-sm text-gray-600">
+      <p className="mt-2 text-sm text-ink-muted">
         Submit the verification token below to complete your email change. You will be asked to sign in again.
       </p>
 

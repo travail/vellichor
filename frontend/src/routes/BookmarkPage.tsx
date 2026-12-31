@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { asApiError } from '../api/asApiError'
 import {
@@ -16,13 +16,21 @@ import { useIsMounted } from '../auth/useIsMounted'
 import { getBookmarkDisplay } from '../components/bookmarkDisplay'
 import { BookmarkFavicon } from '../components/BookmarkFavicon'
 import { BookmarkFields } from '../components/BookmarkFields'
-import { mergeDraftTag, readBookmarkFields, validateBookmarkFields } from '../components/bookmarkForm'
+import {
+  mergeDraftTag,
+  readBookmarkFields,
+  validateBookmarkFieldErrors,
+  type BookmarkFieldErrors,
+} from '../components/bookmarkForm'
 import { ErrorNotice } from '../components/ErrorNotice'
 import { PublicHint } from '../components/PublicHint'
+import { BookmarkDetailSkeleton } from '../components/Skeleton'
 import { useToast } from '../components/toast-context'
 import { dangerButtonClass, inputClass, primaryButtonClass, secondaryButtonClass } from '../components/ui'
 import { isWebURL } from '../components/url'
+import { useDocumentTitle } from '../components/useDocumentTitle'
 import { useMetaRefetchInterval } from '../components/useMetaRefetchInterval'
+import { useUnsavedChangesWarning } from '../components/useUnsavedChangesWarning'
 
 // The list passes its query string in the location state, so that leaving this
 // page returns to the page of the list the user came from.
@@ -41,35 +49,45 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
   const queryClient = useQueryClient()
   const listPath = useListPath()
   const { showToast } = useToast()
+  const customTitleErrorId = useId()
+  const customDescriptionErrorId = useId()
   const [tags, setTags] = useState<string[]>(() => bookmark.tags.map((tag) => tag.name))
   const [tagDraft, setTagDraft] = useState('')
   const [tagComposing, setTagComposing] = useState(false)
   const [isPublic, setPublic] = useState(bookmark.isPublic)
-  const [validationError, setValidationError] = useState<ApiError>()
+  const [fieldErrors, setFieldErrors] = useState<BookmarkFieldErrors>({})
+  const [isDirty, setIsDirty] = useState(false)
   // Undefined until first opened, so that Delete takes the focus back only after
   // the confirmation was closed.
   const [confirming, setConfirming] = useState<boolean>()
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const keepButtonRef = useRef<HTMLButtonElement>(null)
+  const deleteTriggerRef = useRef<HTMLButtonElement>(null)
   const isMounted = useIsMounted()
 
   // Hook-level callbacks run even if the user leaves the page mid-request.
   const saveMutation = useMutation({
     mutationFn: (payload: BookmarkInput) => updateBookmark(bookmark.id, payload),
     onSuccess: (updated) => {
+      allowNavigation()
+      setIsDirty(false)
       void invalidateBookmarksQueries(queryClient)
       queryClient.setQueryData(bookmarkKeys.detail(bookmark.id), updated)
       showToast('Bookmark updated.')
-      if (isMounted()) navigate(listPath)
+      if (isMounted()) void navigate(listPath)
     },
   })
 
   const deleteMutation = useMutation({
     mutationFn: () => deleteBookmark(bookmark.id),
     onSuccess: () => {
+      allowNavigation()
+      setIsDirty(false)
       void invalidateBookmarksQueries(queryClient)
       queryClient.removeQueries({ queryKey: bookmarkKeys.detail(bookmark.id) })
       showToast('Bookmark deleted.')
       // A deleted bookmark must not be reachable with the back button.
-      if (isMounted()) navigate(listPath, { replace: true })
+      if (isMounted()) void navigate(listPath, { replace: true })
     },
   })
 
@@ -78,13 +96,58 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
     : deleteMutation.isPending
       ? 'delete'
       : undefined
-  const error =
-    validationError ??
-    (saveMutation.error
-      ? toActionError(saveMutation.error)
-      : deleteMutation.error
-        ? toActionError(deleteMutation.error)
-        : undefined)
+  const { allowNavigation } = useUnsavedChangesWarning(isDirty && pending === undefined)
+
+  useEffect(() => {
+    if (confirming === true) {
+      keepButtonRef.current?.focus()
+    } else if (confirming === false) {
+      deleteTriggerRef.current?.focus()
+    }
+  }, [confirming])
+
+  useEffect(() => {
+    if (!confirming) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && pending === undefined) {
+        event.preventDefault()
+        setConfirming(false)
+        return
+      }
+      if (event.key !== 'Tab') return
+      const dialog = dialogRef.current
+      if (!dialog) return
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      )
+      if (focusable.length === 0) {
+        event.preventDefault()
+        return
+      }
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      const active = document.activeElement
+      if (event.shiftKey) {
+        if (active === first || !dialog.contains(active)) {
+          event.preventDefault()
+          last.focus()
+        }
+      } else if (active === last || !dialog.contains(active)) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [confirming, pending])
+
+  const apiError = saveMutation.error
+    ? toActionError(saveMutation.error)
+    : deleteMutation.error
+      ? toActionError(deleteMutation.error)
+      : undefined
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -97,65 +160,97 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
       customTitle,
       customDescription,
     }
-    const message = validateBookmarkFields(fields)
-    if (message) {
+    const errors = validateBookmarkFieldErrors(fields)
+    if (Object.keys(errors).length > 0) {
       saveMutation.reset()
       deleteMutation.reset()
-      setValidationError(new ApiError(400, message))
+      setFieldErrors(errors)
       return
     }
     if (nextTags !== tags) {
       setTags(nextTags)
       setTagDraft('')
     }
-    setValidationError(undefined)
+    setFieldErrors({})
     deleteMutation.reset()
     saveMutation.mutate({ url: bookmark.page.url, ...fields })
   }
 
   function handleDelete() {
-    setValidationError(undefined)
+    setFieldErrors({})
     saveMutation.reset()
     deleteMutation.mutate()
   }
 
   return (
     <div className="space-y-4">
-      {error && <ErrorNotice error={error} />}
-      <form noValidate onSubmit={handleSubmit} className="space-y-4">
-        <label className="block text-sm">
-          Title
-          <input
-            type="text"
-            name="customTitle"
-            defaultValue={bookmark.customTitle ?? ''}
-            placeholder={bookmark.page.title ?? bookmark.page.url}
-            className={inputClass}
-          />
-          <span className="mt-1 block text-xs text-gray-500">
-            Leave blank to use the fetched page title.
-          </span>
-        </label>
-        <label className="block text-sm">
-          Description
-          <textarea
-            name="customDescription"
-            rows={3}
-            defaultValue={bookmark.customDescription ?? ''}
-            placeholder={bookmark.page.description ?? ''}
-            className={inputClass}
-          />
-          <span className="mt-1 block text-xs text-gray-500">
-            Leave blank to use the fetched page description.
-          </span>
-        </label>
+      {apiError && <ErrorNotice error={apiError} />}
+      <form
+        noValidate
+        onSubmit={handleSubmit}
+        onChange={() => setIsDirty(true)}
+        onInput={() => setIsDirty(true)}
+        className="space-y-4"
+      >
+        <div>
+          <label className="block text-sm">
+            Title
+            <input
+              type="text"
+              name="customTitle"
+              defaultValue={bookmark.customTitle ?? ''}
+              placeholder={bookmark.page.title ?? bookmark.page.url}
+              aria-invalid={fieldErrors.customTitle !== undefined}
+              aria-describedby={fieldErrors.customTitle ? customTitleErrorId : undefined}
+              className={inputClass}
+            />
+            <span className="mt-1 block text-xs text-ink-muted">
+              Leave blank to use the fetched page title.
+            </span>
+          </label>
+          {fieldErrors.customTitle && (
+            <p id={customTitleErrorId} role="alert" className="mt-1 text-xs text-danger-text">
+              {fieldErrors.customTitle}
+            </p>
+          )}
+        </div>
+        <div>
+          <label className="block text-sm">
+            Description
+            <textarea
+              name="customDescription"
+              rows={3}
+              defaultValue={bookmark.customDescription ?? ''}
+              placeholder={bookmark.page.description ?? ''}
+              aria-invalid={fieldErrors.customDescription !== undefined}
+              aria-describedby={fieldErrors.customDescription ? customDescriptionErrorId : undefined}
+              className={inputClass}
+            />
+            <span className="mt-1 block text-xs text-ink-muted">
+              Leave blank to use the fetched page description.
+            </span>
+          </label>
+          {fieldErrors.customDescription && (
+            <p id={customDescriptionErrorId} role="alert" className="mt-1 text-xs text-danger-text">
+              {fieldErrors.customDescription}
+            </p>
+          )}
+        </div>
         <BookmarkFields
           bookmark={bookmark}
           tags={tags}
-          onTagsChange={setTags}
+          onTagsChange={(next) => {
+            setIsDirty(true)
+            setTags(next)
+          }}
           tagDraft={tagDraft}
-          onTagDraftChange={setTagDraft}
+          onTagDraftChange={(next) => {
+            if (next !== tagDraft) setIsDirty(true)
+            setTagDraft(next)
+          }}
           onTagComposingChange={setTagComposing}
+          tagsError={fieldErrors.tags}
+          noteError={fieldErrors.note}
           onPublicChange={setPublic}
           publicHint={isPublic && <PublicHint />}
         />
@@ -172,17 +267,16 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
         </div>
       </form>
 
-      <div className="border-t border-gray-200 pt-4">
+      <div className="border-t border-line pt-4">
         {confirming ? (
           <div
+            ref={dialogRef}
             role="alertdialog"
+            aria-modal="true"
             aria-labelledby="delete-question"
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && pending === undefined) setConfirming(false)
-            }}
-            className="space-y-3 rounded border border-red-200 bg-red-50 p-4"
+            className="space-y-3 rounded border border-danger-line bg-danger-surface p-4"
           >
-            <p id="delete-question" className="text-sm">
+            <p id="delete-question" className="text-sm text-danger-text">
               Delete this bookmark? This cannot be undone.
             </p>
             <div className="flex items-center gap-3">
@@ -195,11 +289,11 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
                 {pending === 'delete' ? 'Deleting…' : 'Delete bookmark'}
               </button>
               <button
+                ref={keepButtonRef}
                 type="button"
-                autoFocus
                 disabled={pending !== undefined}
                 onClick={() => setConfirming(false)}
-                className={`${secondaryButtonClass} bg-white`}
+                className={secondaryButtonClass}
               >
                 Keep
               </button>
@@ -207,8 +301,8 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
           </div>
         ) : (
           <button
+            ref={deleteTriggerRef}
             type="button"
-            autoFocus={confirming === false}
             disabled={pending !== undefined}
             onClick={() => setConfirming(true)}
             className={secondaryButtonClass}
@@ -270,13 +364,14 @@ export function BookmarkPage() {
 
   const data = query.data
   const display = data ? getBookmarkDisplay(data) : null
+  useDocumentTitle(display ? display.displayTitle : 'Edit bookmark')
 
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">Edit bookmark</h1>
       {/* Retrying cannot bring back a bookmark that is not there. */}
       {loadError && <ErrorNotice error={loadError} onRetry={loadError.status === 404 ? undefined : handleRetry} />}
-      {query.isLoading && <p className="text-gray-500">Loading…</p>}
+      {query.isLoading && <BookmarkDetailSkeleton />}
       {loadError && (
         <Link to={listPath} className="text-sm underline">
           Back to bookmarks
@@ -294,17 +389,17 @@ export function BookmarkPage() {
                 href={data.page.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="block text-sm break-all text-gray-500 hover:underline"
+                className="block text-sm break-all text-ink-muted hover:underline"
               >
                 {data.page.url}
               </a>
             ) : (
-              <p className="block text-sm break-all text-gray-500">{data.page.url}</p>
+              <p className="block text-sm break-all text-ink-muted">{data.page.url}</p>
             )}
             {display.displayDescription && (
-              <p className="text-sm break-words text-gray-600">{display.displayDescription}</p>
+              <p className="text-sm break-words text-ink-secondary">{display.displayDescription}</p>
             )}
-            <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
               {data.page.metaStatus && (
                 <span>
                   Metadata status:{' '}

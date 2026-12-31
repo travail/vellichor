@@ -344,4 +344,92 @@ describe('BookmarkPage', () => {
     })
     expect(fetch).toHaveBeenCalledTimes(1)
   })
+
+  it('traps focus inside the delete confirmation dialog and guards when buttons are disabled', async () => {
+    let resolveDelete: (response: Response) => void = () => {}
+    const { fetch } = renderPage(found())
+    await loaded()
+    fetch.mockReturnValueOnce(new Promise<Response>((resolve) => (resolveDelete = resolve)))
+
+    click('Delete')
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
+    const keep = screen.getByRole('button', { name: 'Keep' })
+    const confirmDelete = screen.getByRole('button', { name: 'Delete bookmark' })
+    expect(keep).toHaveFocus()
+
+    fireEvent.keyDown(keep, { key: 'Tab' })
+    expect(confirmDelete).toHaveFocus()
+    fireEvent.keyDown(confirmDelete, { key: 'Tab', shiftKey: true })
+    expect(keep).toHaveFocus()
+
+    click('Delete bookmark')
+    const deleting = await screen.findByRole('button', { name: 'Deleting…' })
+    expect(deleting).toBeDisabled()
+    const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    document.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+
+    await act(async () => {
+      resolveDelete(noContent())
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+  })
+
+  it('warns before leaving with unsaved changes', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const { router } = renderPage(found())
+    await loaded()
+
+    fill(/^Memo/, 'unsaved change')
+    await act(() => router.navigate('/other'))
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(router.state.location.pathname).toBe('/bookmarks/b1')
+
+    await act(() => router.navigate('/other'))
+    expect(confirmSpy).toHaveBeenCalledTimes(2)
+    expect(router.state.location.pathname).toBe('/other')
+    confirmSpy.mockRestore()
+  })
+
+  it('shows inline field errors linked via aria-describedby for multiple invalid fields', async () => {
+    const { fetch } = renderPage(found())
+    await loaded()
+
+    fill(/^Title/, 'x'.repeat(256))
+    fill(/^Memo/, 'x'.repeat(2001))
+    click('Save')
+
+    expect(screen.getByLabelText(/^Title/)).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText(/^Title/)).toHaveAccessibleDescription('The title must be at most 255 characters.')
+    expect(screen.getByLabelText(/^Memo/)).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText(/^Memo/)).toHaveAccessibleDescription('The memo must be at most 2000 characters.')
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not show the loading skeleton while refetching existing bookmark data', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const pendingBookmark: Bookmark = {
+      ...bookmark,
+      page: { ...bookmark.page, metaStatus: 'pending' },
+    }
+    let resolveRefetch: (response: Response) => void = () => {}
+    const { fetch } = renderPage(Response.json(pendingBookmark))
+    await loaded()
+
+    fetch.mockReturnValueOnce(new Promise<Response>((resolve) => (resolveRefetch = resolve)))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000)
+    })
+
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(screen.queryByLabelText('Loading…')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'An example' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+
+    await act(async () => {
+      resolveRefetch(Response.json({ ...bookmark, page: { ...bookmark.page, metaStatus: 'fetched' } }))
+      await Promise.resolve()
+    })
+  })
 })
