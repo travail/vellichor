@@ -18,6 +18,9 @@ interface UseMetaPollingOptions {
  * Polls for metadata completion at a fixed interval up to a maximum number of
  * attempts. Returns a `reset` callback for manual refreshes.
  *
+ * `reset()` only clears the attempt counter; polling re-arms when `data`
+ * changes or `pending` becomes `true`.
+ *
  * Note: silentReload swallows transient errors without changing `data`, so
  * polling intentionally stops after a failed poll until the next load or reset.
  */

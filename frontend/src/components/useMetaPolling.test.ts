@@ -82,18 +82,27 @@ describe('useMetaPolling', () => {
   it('stops polling and resets when pending becomes false', async () => {
     vi.useFakeTimers()
     const silentReload = vi.fn()
+    let data = { v: 0 }
 
     const { rerender } = renderHook(
-      ({ pending, data }) => useMetaPolling({ pending, data, silentReload, resetKey: 'k1' }),
-      { initialProps: { pending: true, data: { v: 0 } } },
+      ({ pending, data: currentData }) => useMetaPolling({ pending, data: currentData, silentReload, resetKey: 'k1' }),
+      { initialProps: { pending: true, data } },
     )
 
-    await act(() => vi.advanceTimersByTimeAsync(META_POLL_INTERVAL_MS))
-    expect(silentReload).toHaveBeenCalledTimes(1)
+    for (let attempt = 1; attempt <= META_POLL_MAX_ATTEMPTS; attempt += 1) {
+      await act(() => vi.advanceTimersByTimeAsync(META_POLL_INTERVAL_MS))
+      data = { v: attempt }
+      rerender({ pending: true, data })
+    }
+    expect(silentReload).toHaveBeenCalledTimes(META_POLL_MAX_ATTEMPTS)
 
-    rerender({ pending: false, data: { v: 1 } })
+    rerender({ pending: false, data })
     await act(() => vi.advanceTimersByTimeAsync(META_POLL_INTERVAL_MS * 2))
-    expect(silentReload).toHaveBeenCalledTimes(1)
+    expect(silentReload).toHaveBeenCalledTimes(META_POLL_MAX_ATTEMPTS)
+
+    rerender({ pending: true, data })
+    await act(() => vi.advanceTimersByTimeAsync(META_POLL_INTERVAL_MS))
+    expect(silentReload).toHaveBeenCalledTimes(META_POLL_MAX_ATTEMPTS + 1)
   })
 
   it('clears the pending timer on unmount', async () => {
