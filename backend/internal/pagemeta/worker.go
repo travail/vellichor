@@ -138,10 +138,7 @@ func (w *Worker) Run(ctx context.Context) {
 	inFlight := 0
 	queueMayHaveMore := true
 
-	for {
-		if ctx.Err() != nil {
-			break
-		}
+	for ctx.Err() == nil {
 		if queueMayHaveMore && inFlight < w.maxConcurrent {
 			available := w.maxConcurrent - inFlight
 			pages, err := w.queries.ClaimPendingPages(ctx, db.ClaimPendingPagesParams{
