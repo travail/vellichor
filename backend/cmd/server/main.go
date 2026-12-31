@@ -218,6 +218,11 @@ func defaultRateLimitRules() []ratelimit.Rule {
 		{Method: http.MethodPost, Path: "/api/auth/google/callback", Limiter: ratelimit.New(10, time.Minute)},
 		{Method: http.MethodPost, Path: "/api/auth/refresh", Limiter: ratelimit.New(30, time.Minute)},
 		{Method: http.MethodPost, Path: "/api/auth/logout", Limiter: ratelimit.New(30, time.Minute)},
+		{Method: http.MethodPost, Path: "/api/auth/password-reset", Limiter: ratelimit.New(5, time.Minute)},
+		{Method: http.MethodPost, Path: "/api/auth/password-reset/confirm", Limiter: ratelimit.New(10, time.Minute)},
+		{Method: http.MethodPost, Path: "/api/users/me/email-change", Limiter: ratelimit.New(5, time.Minute)},
+		{Method: http.MethodPost, Path: "/api/users/me/email-change/confirm", Limiter: ratelimit.New(10, time.Minute)},
+		{Method: http.MethodDelete, Path: "/api/users/me", Limiter: ratelimit.New(5, time.Minute)},
 	}
 }
 

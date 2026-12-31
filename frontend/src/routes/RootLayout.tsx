@@ -25,7 +25,9 @@ export function RootLayout() {
             </Link>
           ) : auth.status === 'signed-in' ? (
             <div className="flex items-center gap-4">
-              <span className="text-sm text-gray-600">{auth.user.name}</span>
+              <Link to="/settings" className="text-sm text-gray-600 hover:underline">
+                {auth.user.name}
+              </Link>
               <button
                 type="button"
                 onClick={() => void handleSignOut()}

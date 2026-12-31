@@ -36,6 +36,8 @@ const PATHS_WITHOUT_REFRESH = new Set([
   '/auth/refresh',
   '/auth/logout',
   '/auth/google/callback',
+  '/auth/password-reset',
+  '/auth/password-reset/confirm',
   '/signup',
   '/signup/complete',
 ])

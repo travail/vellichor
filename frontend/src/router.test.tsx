@@ -102,6 +102,8 @@ describe('routes', () => {
   it.each([
     ['/signup', 'Sign up'],
     ['/signup/verify/abc', 'Verify email'],
+    ['/password-reset', 'Reset password'],
+    ['/password-reset/confirm?token=abc', 'Set a new password'],
     ['/auth/google/callback?code=c', 'Signing in with Google'],
     ['/@tester', 'Public bookmarks of @tester'],
   ])('serves %s without signing in', async (path, title) => {

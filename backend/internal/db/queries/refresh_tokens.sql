@@ -18,6 +18,11 @@ UPDATE refresh_tokens
 SET revoked_at = COALESCE(revoked_at, NOW())
 WHERE family_id = $1 AND revoked_at IS NULL;
 
+-- name: RevokeUserRefreshTokens :exec
+UPDATE refresh_tokens
+SET revoked_at = COALESCE(revoked_at, NOW())
+WHERE user_id = $1 AND revoked_at IS NULL;
+
 -- name: DeleteExpiredOrRevokedRefreshTokens :exec
 DELETE FROM refresh_tokens
 WHERE expires_at < NOW()

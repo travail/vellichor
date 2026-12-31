@@ -45,6 +45,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuth({ status: 'signed-in', user })
   }, [])
 
+  const updateUser = useCallback((user: User) => {
+    setAuth({ status: 'signed-in', user })
+  }, [])
+
+  const clearSession = useCallback(() => {
+    advanceSessionEpoch()
+    clearResourceCache()
+    flushSync(() => {
+      setAuth({ status: 'anonymous' })
+    })
+  }, [])
+
   const signOut = useCallback(async () => {
     advanceSessionEpoch()
     clearResourceCache()
@@ -63,5 +75,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAttempt((n) => n + 1)
   }, [])
 
-  return <AuthContext.Provider value={{ auth, signIn, signOut, retry }}>{children}</AuthContext.Provider>
+  return (
+    <AuthContext.Provider value={{ auth, signIn, updateUser, clearSession, signOut, retry }}>
+      {children}
+    </AuthContext.Provider>
+  )
 }

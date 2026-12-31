@@ -23,7 +23,16 @@ function renderPage(response?: Response) {
     { initialEntries: ['/bookmarks/new'] },
   )
   render(
-    <AuthContext.Provider value={{ auth: signedInAuth, signIn: vi.fn(), signOut: vi.fn(), retry: vi.fn() }}>
+    <AuthContext.Provider
+      value={{
+        auth: signedInAuth,
+        signIn: vi.fn(),
+        updateUser: vi.fn(),
+        clearSession: vi.fn(),
+        signOut: vi.fn(),
+        retry: vi.fn(),
+      }}
+    >
       <ToastProvider>
         <RouterProvider router={router} />
       </ToastProvider>

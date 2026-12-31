@@ -34,14 +34,19 @@ func findAuthorization(h http.Header, prefix string) (string, bool) {
 
 // operationRolesCookieAuth is a private map storing roles per operation.
 var operationRolesCookieAuth = map[string][]string{
-	CreateBookmarkOperation:  []string{},
-	DeleteBookmarkOperation:  []string{},
-	ExportBookmarksOperation: []string{},
-	GetBookmarkOperation:     []string{},
-	GetMeOperation:           []string{},
-	ListBookmarksOperation:   []string{},
-	ListTagsOperation:        []string{},
-	UpdateBookmarkOperation:  []string{},
+	ConfirmEmailChangeOperation: []string{},
+	CreateBookmarkOperation:     []string{},
+	DeleteBookmarkOperation:     []string{},
+	DeleteMeOperation:           []string{},
+	ExportBookmarksOperation:    []string{},
+	GetBookmarkOperation:        []string{},
+	GetMeOperation:              []string{},
+	GetMyAccountOperation:       []string{},
+	ListBookmarksOperation:      []string{},
+	ListTagsOperation:           []string{},
+	RequestEmailChangeOperation: []string{},
+	UpdateBookmarkOperation:     []string{},
+	UpdateMeOperation:           []string{},
 }
 
 // GetRolesForCookieAuth returns the required roles for the given operation.
