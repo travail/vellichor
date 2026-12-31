@@ -1,15 +1,17 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { asApiError } from '../api/asApiError'
-import { deleteBookmark, getBookmark, refreshBookmarkMeta, updateBookmark, type Bookmark } from '../api/bookmarks'
-import { ApiError } from '../api/client'
 import {
-  bookmarkDetailCacheKey,
-  deleteCachedResource,
-  invalidateBookmarksCache,
-  setCachedResource,
-} from '../api/resourceCache'
-import { useApiResource } from '../api/useApiResource'
+  deleteBookmark,
+  getBookmark,
+  refreshBookmarkMeta,
+  updateBookmark,
+  type Bookmark,
+  type BookmarkInput,
+} from '../api/bookmarks'
+import { ApiError } from '../api/client'
+import { bookmarkKeys, invalidateBookmarksQueries } from '../api/queryKeys'
 import { useIsMounted } from '../auth/useIsMounted'
 import { getBookmarkDisplay } from '../components/bookmarkDisplay'
 import { BookmarkFavicon } from '../components/BookmarkFavicon'
@@ -20,7 +22,7 @@ import { PublicHint } from '../components/PublicHint'
 import { useToast } from '../components/toast-context'
 import { dangerButtonClass, inputClass, primaryButtonClass, secondaryButtonClass } from '../components/ui'
 import { isWebURL } from '../components/url'
-import { useMetaPolling } from '../components/useMetaPolling'
+import { useMetaRefetchInterval } from '../components/useMetaRefetchInterval'
 
 // The list passes its query string in the location state, so that leaving this
 // page returns to the page of the list the user came from.
@@ -29,37 +31,60 @@ function useListPath(): string {
   return `/${state?.listSearch ?? ''}`
 }
 
+function toActionError(caught: unknown): ApiError {
+  const failure = asApiError(caught)
+  return failure.status === 404 ? new ApiError(404, 'This bookmark no longer exists.') : failure
+}
+
 function EditForm({ bookmark }: { bookmark: Bookmark }) {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const listPath = useListPath()
   const { showToast } = useToast()
   const [tags, setTags] = useState<string[]>(() => bookmark.tags.map((tag) => tag.name))
   const [tagDraft, setTagDraft] = useState('')
   const [tagComposing, setTagComposing] = useState(false)
   const [isPublic, setPublic] = useState(bookmark.isPublic)
-  const [error, setError] = useState<ApiError>()
-  const [pending, setPending] = useState<'save' | 'delete'>()
+  const [validationError, setValidationError] = useState<ApiError>()
   // Undefined until first opened, so that Delete takes the focus back only after
   // the confirmation was closed.
   const [confirming, setConfirming] = useState<boolean>()
   const isMounted = useIsMounted()
 
-  async function send<T>(action: 'save' | 'delete', request: () => Promise<T>, onSuccess: (result: T) => void) {
-    setError(undefined)
-    setPending(action)
-    try {
-      const result = await request()
-      // Always update/invalidate cache and show feedback even if the user left the page mid-request.
-      onSuccess(result)
+  // Hook-level callbacks run even if the user leaves the page mid-request.
+  const saveMutation = useMutation({
+    mutationFn: (payload: BookmarkInput) => updateBookmark(bookmark.id, payload),
+    onSuccess: (updated) => {
+      void invalidateBookmarksQueries(queryClient)
+      queryClient.setQueryData(bookmarkKeys.detail(bookmark.id), updated)
+      showToast('Bookmark updated.')
+      if (isMounted()) navigate(listPath)
+    },
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: () => deleteBookmark(bookmark.id),
+    onSuccess: () => {
+      void invalidateBookmarksQueries(queryClient)
+      queryClient.removeQueries({ queryKey: bookmarkKeys.detail(bookmark.id) })
+      showToast('Bookmark deleted.')
       // A deleted bookmark must not be reachable with the back button.
-      if (isMounted()) navigate(listPath, { replace: action === 'delete' })
-    } catch (caught) {
-      if (!isMounted()) return
-      const failure = asApiError(caught)
-      setError(failure.status === 404 ? new ApiError(404, 'This bookmark no longer exists.') : failure)
-      setPending(undefined)
-    }
-  }
+      if (isMounted()) navigate(listPath, { replace: true })
+    },
+  })
+
+  const pending: 'save' | 'delete' | undefined = saveMutation.isPending
+    ? 'save'
+    : deleteMutation.isPending
+      ? 'delete'
+      : undefined
+  const error =
+    validationError ??
+    (saveMutation.error
+      ? toActionError(saveMutation.error)
+      : deleteMutation.error
+        ? toActionError(deleteMutation.error)
+        : undefined)
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -74,22 +99,24 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
     }
     const message = validateBookmarkFields(fields)
     if (message) {
-      setError(new ApiError(400, message))
+      saveMutation.reset()
+      deleteMutation.reset()
+      setValidationError(new ApiError(400, message))
       return
     }
     if (nextTags !== tags) {
       setTags(nextTags)
       setTagDraft('')
     }
-    void send(
-      'save',
-      () => updateBookmark(bookmark.id, { url: bookmark.page.url, ...fields }),
-      (updated) => {
-        invalidateBookmarksCache()
-        setCachedResource(bookmarkDetailCacheKey(bookmark.id), updated)
-        showToast('Bookmark updated.')
-      },
-    )
+    setValidationError(undefined)
+    deleteMutation.reset()
+    saveMutation.mutate({ url: bookmark.page.url, ...fields })
+  }
+
+  function handleDelete() {
+    setValidationError(undefined)
+    saveMutation.reset()
+    deleteMutation.mutate()
   }
 
   return (
@@ -162,17 +189,7 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
               <button
                 type="button"
                 disabled={pending !== undefined}
-                onClick={() =>
-                  void send(
-                    'delete',
-                    () => deleteBookmark(bookmark.id),
-                    () => {
-                      invalidateBookmarksCache()
-                      deleteCachedResource(bookmarkDetailCacheKey(bookmark.id))
-                      showToast('Bookmark deleted.')
-                    },
-                  )
-                }
+                onClick={handleDelete}
                 className={dangerButtonClass}
               >
                 {pending === 'delete' ? 'Deleting…' : 'Delete bookmark'}
@@ -206,62 +223,61 @@ function EditForm({ bookmark }: { bookmark: Bookmark }) {
 
 export function BookmarkPage() {
   const { id = '' } = useParams()
+  const queryClient = useQueryClient()
   const listPath = useListPath()
   const { showToast } = useToast()
-  const isMounted = useIsMounted()
-  const [refreshing, setRefreshing] = useState(false)
-  const [refreshError, setRefreshError] = useState<ApiError>()
-  const { data, error, loading, reload, silentReload, setData } = useApiResource(
-    (signal) => getBookmark(id, signal),
-    [id],
-    { cacheKey: bookmarkDetailCacheKey(id) },
-  )
-  // An id that is not a UUID is answered with 400, and names no bookmark either.
-  const loadError = error?.status === 400 ? new ApiError(404, 'bookmark not found') : error
+  const [manualFailedId, setManualFailedId] = useState<string>()
 
-  const isPendingMeta = data?.page.metaStatus === 'pending'
-  const { reset: resetMetaPolling } = useMetaPolling({
-    pending: isPendingMeta,
-    data,
-    silentReload,
+  const { refetchInterval, reset: resetMetaPolling } = useMetaRefetchInterval<Bookmark>({
+    isPending: (data) => data?.page.metaStatus === 'pending',
     resetKey: id,
   })
 
-  async function handleRefreshMeta() {
-    if (!data) return
-    setRefreshError(undefined)
-    setRefreshing(true)
-    try {
-      const updated = await refreshBookmarkMeta(data.id)
-      invalidateBookmarksCache()
+  const query = useQuery({
+    queryKey: bookmarkKeys.detail(id),
+    queryFn: ({ signal }) => getBookmark(id, signal),
+    refetchInterval,
+  })
+
+  const refreshMutation = useMutation({
+    mutationFn: (bookmarkId: string) => refreshBookmarkMeta(bookmarkId),
+    onSuccess: (updated, bookmarkId) => {
+      void invalidateBookmarksQueries(queryClient)
+      // Reset polling baseline before setQueryData advances dataUpdateCount.
       resetMetaPolling()
+      queryClient.setQueryData(bookmarkKeys.detail(bookmarkId), updated)
       showToast(
         updated.page.metaStatus === 'pending'
           ? 'Metadata refresh scheduled.'
           : 'Metadata refresh is temporarily skipped due to cooldown.',
       )
-      if (isMounted()) {
-        setData(updated)
-      } else {
-        setCachedResource(bookmarkDetailCacheKey(data.id), updated)
-      }
-    } catch (caught) {
-      if (!isMounted()) return
-      setRefreshError(asApiError(caught))
-    } finally {
-      if (isMounted()) setRefreshing(false)
-    }
+    },
+  })
+
+  const handleRetry = () => {
+    const targetId = id
+    void query.refetch().then((result) => {
+      setManualFailedId(result.isError ? targetId : undefined)
+    })
   }
 
+  // Background refetch failures keep existing data without showing an error banner.
+  const showQueryError = query.isError && (query.data === undefined || manualFailedId === id)
+  const rawError = showQueryError && query.error ? asApiError(query.error) : undefined
+  // An id that is not a UUID is answered with 400, and names no bookmark either.
+  const loadError = rawError?.status === 400 ? new ApiError(404, 'bookmark not found') : rawError
+  const refreshError = refreshMutation.error ? asApiError(refreshMutation.error) : undefined
+
+  const data = query.data
   const display = data ? getBookmarkDisplay(data) : null
 
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">Edit bookmark</h1>
       {/* Retrying cannot bring back a bookmark that is not there. */}
-      {loadError && <ErrorNotice error={loadError} onRetry={loadError.status === 404 ? undefined : reload} />}
-      {loading && <p className="text-gray-500">Loading…</p>}
-      {error && (
+      {loadError && <ErrorNotice error={loadError} onRetry={loadError.status === 404 ? undefined : handleRetry} />}
+      {query.isLoading && <p className="text-gray-500">Loading…</p>}
+      {loadError && (
         <Link to={listPath} className="text-sm underline">
           Back to bookmarks
         </Link>
@@ -301,11 +317,11 @@ export function BookmarkPage() {
               )}
               <button
                 type="button"
-                disabled={refreshing}
-                onClick={() => void handleRefreshMeta()}
+                disabled={refreshMutation.isPending}
+                onClick={() => refreshMutation.mutate(data.id)}
                 className={secondaryButtonClass}
               >
-                {refreshing ? 'Refreshing…' : 'Refresh metadata'}
+                {refreshMutation.isPending ? 'Refreshing…' : 'Refresh metadata'}
               </button>
             </div>
             {refreshError && <ErrorNotice error={refreshError} />}

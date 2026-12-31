@@ -1,7 +1,8 @@
+import { useQuery } from '@tanstack/react-query'
 import { useParams, useSearchParams } from 'react-router'
+import { asApiError } from '../api/asApiError'
 import { listPublicBookmarks } from '../api/publicBookmarks'
-import { PUBLIC_BOOKMARKS_CACHE_PREFIX } from '../api/resourceCache'
-import { useApiResource } from '../api/useApiResource'
+import { publicBookmarkKeys } from '../api/queryKeys'
 import { ErrorNotice } from '../components/ErrorNotice'
 import { PAGE_SIZE, parsePage } from '../components/bookmarkPagination'
 import { PaginatedBookmarkList } from '../components/PaginatedBookmarkList'
@@ -10,14 +11,14 @@ import { NotFoundPage } from './NotFoundPage'
 function PublicBookmarks({ username }: { username: string }) {
   const [searchParams] = useSearchParams()
   const page = parsePage(searchParams.get('page'))
-  const { data, error, loading, reload } = useApiResource(
-    (signal) => listPublicBookmarks(username, { page, limit: PAGE_SIZE }, signal),
-    [username, page],
-    { cacheKey: `${PUBLIC_BOOKMARKS_CACHE_PREFIX}${encodeURIComponent(username)}:page=${page}&limit=${PAGE_SIZE}` },
-  )
+  const { data, error, isLoading, refetch } = useQuery({
+    queryKey: publicBookmarkKeys.list(username, page, PAGE_SIZE),
+    queryFn: ({ signal }) => listPublicBookmarks(username, { page, limit: PAGE_SIZE }, signal),
+  })
+  const apiError = error ? asApiError(error) : undefined
   const pageTo = (n: number) => ({ search: n === 1 ? '' : `?page=${n}` })
 
-  if (error?.status === 404) {
+  if (apiError?.status === 404) {
     return (
       <div className="space-y-2">
         <h1 className="text-xl font-semibold">User not found</h1>
@@ -30,8 +31,8 @@ function PublicBookmarks({ username }: { username: string }) {
     <div className="space-y-4">
       <h1 className="text-xl font-semibold break-all">Public bookmarks of @{username}</h1>
 
-      {error && <ErrorNotice error={error} onRetry={reload} />}
-      {loading && <p className="text-gray-500">Loading…</p>}
+      {apiError && <ErrorNotice error={apiError} onRetry={() => void refetch()} />}
+      {isLoading && <p className="text-gray-500">Loading…</p>}
 
       {data && (
         <PaginatedBookmarkList

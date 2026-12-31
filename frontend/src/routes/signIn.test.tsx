@@ -1,7 +1,9 @@
+import { QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
+import { queryClient } from '../api/queryClient'
 import { AuthProvider } from '../auth/AuthProvider'
 import { readPendingGoogleSignIn, savePendingGoogleSignIn } from '../auth/googleSignIn'
 import { returnPath } from '../auth/returnPath'
@@ -13,9 +15,11 @@ function renderAt(entry: string | { pathname: string; state: unknown }) {
   const router = createMemoryRouter(routes, { initialEntries: [entry] })
   render(
     <StrictMode>
-      <AuthProvider>
-        <RouterProvider router={router} />
-      </AuthProvider>
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </QueryClientProvider>
     </StrictMode>,
   )
   return router

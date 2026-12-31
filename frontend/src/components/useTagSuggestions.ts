@@ -1,13 +1,14 @@
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { TAGS_LIST_CACHE_PREFIX } from '../api/resourceCache'
+import { asApiError } from '../api/asApiError'
+import { tagKeys } from '../api/queryKeys'
 import { listTags } from '../api/tags'
-import { useApiResource } from '../api/useApiResource'
 
 const TAG_DEBOUNCE_MS = 200
 
 /**
  * Fetches tag suggestions matching the prefix query via GET /tags?q= with
- * debouncing and in-memory caching. Only fetches while enabled is true.
+ * debouncing and TanStack Query caching. Only fetches while enabled is true.
  */
 export function useTagSuggestions(query: string, enabled: boolean) {
   const trimmed = query.trim()
@@ -20,17 +21,18 @@ export function useTagSuggestions(query: string, enabled: boolean) {
   }, [trimmed, enabled])
 
   const activeQuery = enabled ? (trimmed === '' ? '' : debouncedQuery) : ''
-  const cacheKey = `${TAGS_LIST_CACHE_PREFIX}${activeQuery}`
-  const { data, error, loading, reload } = useApiResource(
-    (signal) => listTags(activeQuery || undefined, signal),
-    [activeQuery],
-    { cacheKey, enabled },
-  )
+  const { data, error, isLoading, refetch } = useQuery({
+    queryKey: tagKeys.list(activeQuery),
+    queryFn: ({ signal }) => listTags(activeQuery || undefined, signal),
+    enabled,
+  })
 
   return {
     suggestions: data?.items?.map((tag) => tag.name) ?? [],
-    error,
-    loading,
-    reload,
+    error: error ? asApiError(error) : undefined,
+    loading: isLoading,
+    reload: () => {
+      void refetch()
+    },
   }
 }

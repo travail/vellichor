@@ -1,13 +1,13 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterEach, vi } from 'vitest'
-import { clearResourceCache } from './api/resourceCache'
+import { queryClient } from './api/queryClient'
 
 // Vitest runs without `globals`, so Testing Library cannot register its own
 // cleanup and rendered DOM would leak between tests.
 afterEach(() => {
   cleanup()
-  clearResourceCache()
+  queryClient.clear()
   localStorage.clear()
   sessionStorage.clear()
   vi.unstubAllGlobals()

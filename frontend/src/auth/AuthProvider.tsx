@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { asApiError } from '../api/asApiError'
 import { logoutSession } from '../api/auth'
 import { advanceSessionEpoch, getMe, getSessionEpoch, setOnUnauthenticated, type User } from '../api/client'
-import { clearResourceCache } from '../api/resourceCache'
+import { queryClient } from '../api/queryClient'
 import { AuthContext, type AuthState } from './auth-context'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -13,7 +13,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setOnUnauthenticated(() => {
       advanceSessionEpoch()
-      clearResourceCache()
+      void queryClient.cancelQueries()
+      queryClient.clear()
       setAuth({ status: 'anonymous' })
     })
     return () => setOnUnauthenticated(null)
@@ -41,7 +42,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback((user: User) => {
     advanceSessionEpoch()
-    clearResourceCache()
+    void queryClient.cancelQueries()
+    queryClient.clear()
     setAuth({ status: 'signed-in', user })
   }, [])
 
@@ -51,7 +53,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clearSession = useCallback(() => {
     advanceSessionEpoch()
-    clearResourceCache()
+    void queryClient.cancelQueries()
+    queryClient.clear()
     flushSync(() => {
       setAuth({ status: 'anonymous', skipReturnPath: true })
     })
@@ -59,7 +62,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     advanceSessionEpoch()
-    clearResourceCache()
+    void queryClient.cancelQueries()
+    queryClient.clear()
     try {
       await logoutSession()
     } catch {

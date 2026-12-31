@@ -1,0 +1,49 @@
+import type { QueryClient } from '@tanstack/react-query'
+
+export interface BookmarkListKeyParams {
+  page: number
+  limit: number
+  q: string
+  tag: string
+  rate?: number
+}
+
+export const bookmarkKeys = {
+  all: ['bookmarks'] as const,
+  lists: () => ['bookmarks', 'list'] as const,
+  list: (params: BookmarkListKeyParams) =>
+    ['bookmarks', 'list', { page: params.page, limit: params.limit, q: params.q, tag: params.tag, rate: params.rate ?? null }] as const,
+  details: () => ['bookmarks', 'detail'] as const,
+  detail: (id: string) => ['bookmarks', 'detail', id] as const,
+}
+
+export const tagKeys = {
+  all: ['tags'] as const,
+  list: (query: string) => ['tags', 'list', query] as const,
+}
+
+export const publicBookmarkKeys = {
+  all: ['public-bookmarks'] as const,
+  list: (username: string, page: number, limit: number) =>
+    ['public-bookmarks', 'list', username, page, limit] as const,
+}
+
+export const accountKeys = {
+  me: () => ['account', 'me'] as const,
+}
+
+export const signUpKeys = {
+  verify: (token: string) => ['signup', 'verify', token] as const,
+}
+
+/**
+ * Invalidates bookmark list, tag suggestion, and public bookmark caches after
+ * bookmark mutations while keeping bookmark detail entries intact.
+ */
+export function invalidateBookmarksQueries(client: QueryClient): Promise<void> {
+  return Promise.all([
+    client.invalidateQueries({ queryKey: bookmarkKeys.lists() }),
+    client.invalidateQueries({ queryKey: tagKeys.all }),
+    client.invalidateQueries({ queryKey: publicBookmarkKeys.all }),
+  ]).then(() => undefined)
+}

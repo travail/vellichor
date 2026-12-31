@@ -1,38 +1,53 @@
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { listBookmarks, type BookmarkFilters } from '../api/bookmarks'
+import { asApiError } from '../api/asApiError'
+import { listBookmarks, type BookmarkFilters, type BookmarkList } from '../api/bookmarks'
 import { ApiError } from '../api/client'
-import { BOOKMARKS_LIST_CACHE_PREFIX } from '../api/resourceCache'
-import { useApiResource } from '../api/useApiResource'
+import { bookmarkKeys } from '../api/queryKeys'
 import { hasFilters, parseFilters, toListSearch, validateFilters } from '../components/bookmarkFilters'
 import { BookmarkSearch } from '../components/BookmarkSearch'
 import { ErrorNotice } from '../components/ErrorNotice'
 import { PAGE_SIZE, parsePage } from '../components/bookmarkPagination'
 import { PaginatedBookmarkList } from '../components/PaginatedBookmarkList'
-import { useMetaPolling } from '../components/useMetaPolling'
+import { useMetaRefetchInterval } from '../components/useMetaRefetchInterval'
 
 export function BookmarkListPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const page = parsePage(searchParams.get('page'))
   const filters = parseFilters(searchParams)
   const problem = validateFilters(filters)
-  const cacheKey = problem
-    ? undefined
-    : `${BOOKMARKS_LIST_CACHE_PREFIX}${JSON.stringify([page, PAGE_SIZE, filters.q, filters.tag, filters.rate ?? null])}`
-  const { data, error, loading, reload, silentReload } = useApiResource(
-    (signal) =>
-      problem
-        ? Promise.reject(new ApiError(400, problem))
-        : listBookmarks({ page, limit: PAGE_SIZE, ...filters }, signal),
-    [page, filters.q, filters.tag, filters.rate],
-    { cacheKey },
-  )
-  const hasPendingMeta = Boolean(data?.items.some((item) => item.page.metaStatus === 'pending'))
-  useMetaPolling({
-    pending: hasPendingMeta,
-    data,
-    silentReload,
-    resetKey: cacheKey ?? '',
+  const queryKey = bookmarkKeys.list({ page, limit: PAGE_SIZE, ...filters })
+  const resetKey = problem ? '' : JSON.stringify(queryKey)
+  const [manualFailedKey, setManualFailedKey] = useState<string>()
+
+  const { refetchInterval } = useMetaRefetchInterval<BookmarkList>({
+    isPending: (data) => Boolean(data?.items.some((item) => item.page.metaStatus === 'pending')),
+    resetKey,
   })
+
+  const query = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => listBookmarks({ page, limit: PAGE_SIZE, ...filters }, signal),
+    enabled: !problem,
+    refetchInterval,
+  })
+
+  const handleRetry = () => {
+    const key = resetKey
+    void query.refetch().then((result) => {
+      setManualFailedKey(result.isError ? key : undefined)
+    })
+  }
+
+  // Background refetch failures (polling, focus, reconnect) keep existing data
+  // without showing an error banner; only initial or manual retry failures surface.
+  const showQueryError = query.isError && (query.data === undefined || manualFailedKey === resetKey)
+  const displayError = problem
+    ? new ApiError(400, problem)
+    : showQueryError && query.error
+      ? asApiError(query.error)
+      : undefined
 
   const listPath = (toPage: number) => `/${toListSearch(filters, toPage)}`
   // A changed condition starts again from the first page.
@@ -51,12 +66,12 @@ export function BookmarkListPage() {
       <BookmarkSearch filters={filters} onChange={changeFilters} />
 
       {/* Retrying cannot make rejected conditions valid. */}
-      {error && <ErrorNotice error={error} onRetry={problem ? undefined : reload} />}
-      {loading && <p className="text-gray-500">Loading…</p>}
+      {displayError && <ErrorNotice error={displayError} onRetry={problem ? undefined : handleRetry} />}
+      {!problem && query.isLoading && <p className="text-gray-500">Loading…</p>}
 
-      {data && (
+      {!problem && query.data && (
         <PaginatedBookmarkList
-          data={data}
+          data={query.data}
           page={page}
           pageTo={listPath}
           showMetaStatus

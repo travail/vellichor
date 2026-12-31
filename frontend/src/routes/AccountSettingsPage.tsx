@@ -1,9 +1,10 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { asApiError } from '../api/asApiError'
-import { deleteAccount, getMyAccount, requestEmailChange, updateUsername } from '../api/account'
+import { deleteAccount, getMyAccount, requestEmailChange, updateUsername, type Account } from '../api/account'
 import { ApiError } from '../api/client'
-import { useApiResource } from '../api/useApiResource'
+import { accountKeys } from '../api/queryKeys'
 import { useAuth } from '../auth/auth-context'
 import {
   MAX_USERNAME_LENGTH,
@@ -16,13 +17,19 @@ import { dangerButtonClass, inputClass, primaryButtonClass } from '../components
 
 export function AccountSettingsPage() {
   const { updateUser, clearSession } = useAuth()
+  const queryClient = useQueryClient()
   const isMounted = useIsMounted()
   const {
     data: account,
-    error: loadError,
-    reload,
-    setData,
-  } = useApiResource((signal) => getMyAccount(signal), [])
+    error: rawLoadError,
+    refetch,
+  } = useQuery({
+    queryKey: accountKeys.me(),
+    queryFn: ({ signal }) => getMyAccount(signal),
+    staleTime: 0,
+    gcTime: 0,
+  })
+  const loadError = rawLoadError ? asApiError(rawLoadError) : undefined
 
   const [nameDraft, setNameDraft] = useState<string>()
   const [nameSubmitted, setNameSubmitted] = useState(false)
@@ -54,8 +61,11 @@ export function AccountSettingsPage() {
     try {
       const updated = await updateUsername({ name })
       updateUser(updated)
+      // Keep cached account state consistent only if the entry is still active in cache.
+      queryClient.setQueryData<Account>(accountKeys.me(), (prev) =>
+        prev ? { ...prev, name: updated.name, updatedAt: updated.updatedAt } : prev,
+      )
       if (!isMounted()) return
-      if (account) setData({ ...account, name: updated.name, updatedAt: updated.updatedAt })
       setNameDraft(undefined)
       setNameSubmitted(false)
       setNameMessage('Username updated.')
@@ -109,7 +119,7 @@ export function AccountSettingsPage() {
     return (
       <div className="space-y-4">
         <h1 className="text-xl font-semibold">Account settings</h1>
-        <ErrorNotice error={loadError} onRetry={reload} />
+        <ErrorNotice error={loadError} onRetry={() => void refetch()} />
       </div>
     )
   }

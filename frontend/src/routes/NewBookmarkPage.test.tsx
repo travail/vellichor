@@ -1,7 +1,9 @@
+import { QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
-import { getCachedResource, setCachedResource } from '../api/resourceCache'
+import { queryClient } from '../api/queryClient'
+import { bookmarkKeys } from '../api/queryKeys'
 import { AuthContext, type AuthState } from '../auth/auth-context'
 import { ToastProvider } from '../components/ToastProvider'
 import { NewBookmarkPage } from './NewBookmarkPage'
@@ -23,20 +25,22 @@ function renderPage(response?: Response) {
     { initialEntries: ['/bookmarks/new'] },
   )
   render(
-    <AuthContext.Provider
-      value={{
-        auth: signedInAuth,
-        signIn: vi.fn(),
-        updateUser: vi.fn(),
-        clearSession: vi.fn(),
-        signOut: vi.fn(),
-        retry: vi.fn(),
-      }}
-    >
-      <ToastProvider>
-        <RouterProvider router={router} />
-      </ToastProvider>
-    </AuthContext.Provider>,
+    <QueryClientProvider client={queryClient}>
+      <AuthContext.Provider
+        value={{
+          auth: signedInAuth,
+          signIn: vi.fn(),
+          updateUser: vi.fn(),
+          clearSession: vi.fn(),
+          signOut: vi.fn(),
+          retry: vi.fn(),
+        }}
+      >
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>
+      </AuthContext.Provider>
+    </QueryClientProvider>,
   )
   return { fetch, router }
 }
@@ -111,7 +115,8 @@ describe('NewBookmarkPage', () => {
   })
 
   it('does not pull a user who has left the form back to the list, but still invalidates caches', async () => {
-    setCachedResource('bookmarks:list:test', { items: [], total: 0 })
+    const listKey = bookmarkKeys.list({ page: 1, limit: 20, q: '', tag: '' })
+    queryClient.setQueryData(listKey, { items: [], total: 0 })
     const { fetch, router } = renderPage()
     let respond: (response: Response) => void = () => {}
     fetch.mockReturnValue(new Promise<Response>((resolve) => (respond = resolve)))
@@ -119,7 +124,7 @@ describe('NewBookmarkPage', () => {
     fill('URL', 'https://example.com/a')
     save()
 
-    expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled()
     expect(screen.queryByRole('link', { name: 'Cancel' })).not.toBeInTheDocument()
 
     await act(() => router.navigate('/other'))
@@ -129,7 +134,7 @@ describe('NewBookmarkPage', () => {
     })
 
     expect(router.state.location.pathname).toBe('/other')
-    expect(getCachedResource('bookmarks:list:test')?.invalidated).toBe(true)
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true)
   })
 
   it.each([
