@@ -78,10 +78,38 @@ func run(ctx context.Context) error {
 		}
 	}
 
-	if _, err := pool.Exec(ctx, "DELETE FROM bookmarks WHERE user_id = $1", user.ID); err != nil {
-		return fmt.Errorf("clear bookmarks: %w", err)
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin cleanup transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := cleanupTestUserData(ctx, tx, user.ID); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit cleanup transaction: %w", err)
 	}
 
+	return nil
+}
+
+// cleanupTestUserData removes the seed user's sessions and bookmarks along with
+// any pages or tags left unreferenced. Callers run this inside a transaction
+// so partial cleanups never commit and tests can roll back safely.
+func cleanupTestUserData(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM refresh_tokens WHERE user_id = $1", userID); err != nil {
+		return fmt.Errorf("clear refresh tokens: %w", err)
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM bookmarks WHERE user_id = $1", userID); err != nil {
+		return fmt.Errorf("clear bookmarks: %w", err)
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM pages p WHERE NOT EXISTS (SELECT 1 FROM bookmarks b WHERE b.page_id = p.id)"); err != nil {
+		return fmt.Errorf("clear orphan pages: %w", err)
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM tags t WHERE NOT EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.tag_id = t.id)"); err != nil {
+		return fmt.Errorf("clear orphan tags: %w", err)
+	}
 	return nil
 }
 

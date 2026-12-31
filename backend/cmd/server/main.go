@@ -266,16 +266,19 @@ func run(logger *slog.Logger) error {
 		AccessTTL:  accessTokenTTL,
 		RefreshTTL: refreshTokenTTL,
 	}
-	metaWorker := pagemeta.NewWorker(
-		store,
-		pagemeta.NewHTTPFetcher(),
-		pagemeta.WithOnFetchResult(reg.RecordPageMetaFetch),
-	)
-	bookmarkSvc := service.NewBookmarkService(
-		store,
-		service.WithPageMetaNotifier(metaWorker.Notify),
+	bookmarkOpts := []service.BookmarkOption{
 		service.WithPageMetaLeaseSeconds(pagemeta.DefaultLeaseSeconds),
-	)
+	}
+	var metaWorker *pagemeta.Worker
+	if !cfg.PageMetaDisabled {
+		metaWorker = pagemeta.NewWorker(
+			store,
+			pagemeta.NewHTTPFetcher(),
+			pagemeta.WithOnFetchResult(reg.RecordPageMetaFetch),
+		)
+		bookmarkOpts = append(bookmarkOpts, service.WithPageMetaNotifier(metaWorker.Notify))
+	}
+	bookmarkSvc := service.NewBookmarkService(store, bookmarkOpts...)
 	authSvc := service.NewAuthService(store, emailCipher, tokens, refreshTokenTTL)
 	tagSvc := service.NewTagService(store)
 	h := handler.New(
@@ -335,13 +338,16 @@ func run(logger *slog.Logger) error {
 
 	cleanupCtx, cancelCleanup := context.WithCancel(ctx)
 	var wg sync.WaitGroup
-	wg.Add(4)
-	go func() {
-		defer wg.Done()
-		runSafe(logger, "pagemeta-worker", func() {
-			metaWorker.Run(cleanupCtx)
-		})
-	}()
+	if metaWorker != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			runSafe(logger, "pagemeta-worker", func() {
+				metaWorker.Run(cleanupCtx)
+			})
+		}()
+	}
+	wg.Add(3)
 	go func() {
 		defer wg.Done()
 		runSafe(logger, "cleanup-verification-tokens", func() {

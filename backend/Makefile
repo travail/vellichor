@@ -4,7 +4,7 @@ export
 OGEN ?= go tool ogen
 SQLC ?= go tool sqlc
 
-.PHONY: setup run test build vet lint generate sqlc migrate migrate-down migrate-status
+.PHONY: setup run test test-coverage build vet lint generate sqlc migrate migrate-down migrate-status
 
 build:    ## Compile all packages
 	go build ./...
@@ -23,6 +23,10 @@ lint:     ## Check formatting, run go vet, and run golangci-lint when available
 
 test:     ## Run the tests (the integration tests read TEST_DATABASE_URL)
 	go test -race ./...
+
+test-coverage: ## Run tests with race detector and write coverage.out
+	go test -race -coverprofile=coverage.out ./...
+	go tool cover -func=coverage.out
 
 run:      ## Run the API server (configuration is read from ../.env)
 	go run ./cmd/server
