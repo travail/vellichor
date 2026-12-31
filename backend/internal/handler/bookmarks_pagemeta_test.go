@@ -411,7 +411,11 @@ func TestBookmarkCustomTitleAndDescription(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportBookmarks: %v", err)
 	}
-	expBody, err := io.ReadAll(expRes.(*api.ExportBookmarksOKHeaders).Response.Data)
+	expData := expRes.(*api.ExportBookmarksOKHeaders).Response.Data
+	if closer, canClose := expData.(io.Closer); canClose {
+		defer func() { _ = closer.Close() }()
+	}
+	expBody, err := io.ReadAll(expData)
 	if err != nil {
 		t.Fatalf("ReadAll export: %v", err)
 	}

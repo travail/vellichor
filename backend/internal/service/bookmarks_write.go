@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"sort"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -59,13 +58,7 @@ func (s *BookmarkService) Create(ctx context.Context, userID uuid.UUID, req Book
 		}
 
 		// input.tagNames is sorted so concurrent requests lock tag rows in the same order.
-		for _, name := range input.tagNames {
-			if txErr := addBookmarkTag(ctx, q, bookmark.ID, name); txErr != nil {
-				return txErr
-			}
-		}
-
-		tags, txErr = q.GetTagsByBookmarkID(ctx, bookmark.ID)
+		tags, txErr = upsertAndLinkBookmarkTags(ctx, q, bookmark.ID, input.tagNames)
 		return txErr
 	})
 	if err != nil {
@@ -127,7 +120,8 @@ func (s *BookmarkService) Update(ctx context.Context, userID, bookmarkID uuid.UU
 			}
 		}
 
-		if txErr := replaceBookmarkTags(ctx, q, row.BookmarkID, input.tagNames); txErr != nil {
+		tags, txErr = replaceBookmarkTags(ctx, q, row.BookmarkID, input.tagNames)
+		if txErr != nil {
 			return txErr
 		}
 
@@ -144,10 +138,6 @@ func (s *BookmarkService) Update(ctx context.Context, userID, bookmarkID uuid.UU
 			return txErr
 		}
 
-		tags, txErr = q.GetTagsByBookmarkID(ctx, row.BookmarkID)
-		if txErr != nil {
-			return txErr
-		}
 		updatedAt.updatedAt = ts
 		return nil
 	})
@@ -206,72 +196,98 @@ func (s *BookmarkService) RefreshMeta(ctx context.Context, userID, bookmarkID uu
 
 // Delete removes one bookmark owned by userID.
 func (s *BookmarkService) Delete(ctx context.Context, userID, bookmarkID uuid.UUID) error {
-	return s.repo.WithinTx(ctx, func(q db.Querier) error {
-		row, err := q.GetBookmarkWithPageByIDAndUserIDForUpdate(ctx, db.GetBookmarkWithPageByIDAndUserIDForUpdateParams{
-			ID:     bookmarkID,
-			UserID: userID,
-		})
-		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrBookmarkNotFound
-			}
-			return err
-		}
-		return q.DeleteBookmarkByIDAndUserID(ctx, db.DeleteBookmarkByIDAndUserIDParams{
-			ID:     row.BookmarkID,
-			UserID: userID,
-		})
+	deleted, err := s.repo.DeleteBookmarkByIDAndUserID(ctx, db.DeleteBookmarkByIDAndUserIDParams{
+		ID:     bookmarkID,
+		UserID: userID,
 	})
-}
-
-func addBookmarkTag(ctx context.Context, q db.Querier, bookmarkID uuid.UUID, name string) error {
-	tag, err := q.GetOrCreateTag(ctx, db.GetOrCreateTagParams{ID: uuid.New(), Name: name})
 	if err != nil {
 		return err
 	}
-	return q.CreateBookmarkTag(ctx, db.CreateBookmarkTagParams{BookmarkID: bookmarkID, TagID: tag.ID})
+	if deleted == 0 {
+		return ErrBookmarkNotFound
+	}
+	return nil
 }
 
-// replaceBookmarkTags updates tags in a single pass over the sorted union of
-// removed and added tag names so concurrent swaps cannot deadlock.
-func replaceBookmarkTags(ctx context.Context, q db.Querier, bookmarkID uuid.UUID, wantNames []string) error {
+func upsertAndLinkBookmarkTags(ctx context.Context, q db.Querier, bookmarkID uuid.UUID, names []string) ([]db.Tag, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	ids := make([]uuid.UUID, len(names))
+	for i := range names {
+		ids[i] = uuid.New()
+	}
+	rows, err := q.GetOrCreateTags(ctx, db.GetOrCreateTagsParams{Ids: ids, Names: names})
+	if err != nil {
+		return nil, err
+	}
+	tagIDs := make([]uuid.UUID, len(rows))
+	tags := make([]db.Tag, len(rows))
+	for i, r := range rows {
+		tagIDs[i] = r.ID
+		tags[i] = db.Tag{
+			ID:        r.ID,
+			Name:      r.Name,
+			CreatedAt: r.CreatedAt,
+			UpdatedAt: r.UpdatedAt,
+		}
+	}
+	if err := q.CreateBookmarkTags(ctx, db.CreateBookmarkTagsParams{BookmarkID: bookmarkID, TagIds: tagIDs}); err != nil {
+		return nil, err
+	}
+	return tags, nil
+}
+
+// replaceBookmarkTags updates bookmark tags in bulk and returns the resulting
+// tags in database collation order. It re-queries GetTagsByBookmarkID only when
+// both kept and newly added tags are non-empty so collation ordering matches
+// subsequent reads without resorting in Go.
+func replaceBookmarkTags(ctx context.Context, q db.Querier, bookmarkID uuid.UUID, wantNames []string) ([]db.Tag, error) {
 	current, err := q.GetTagsByBookmarkID(ctx, bookmarkID)
 	if err != nil {
-		return err
-	}
-	have := make(map[string]db.Tag, len(current))
-	for _, tag := range current {
-		have[tag.Name] = tag
+		return nil, err
 	}
 	want := make(map[string]struct{}, len(wantNames))
 	for _, name := range wantNames {
 		want[name] = struct{}{}
 	}
 
-	names := make([]string, 0, len(have)+len(want))
-	for name := range have {
-		names = append(names, name)
-	}
-	for name := range want {
-		if _, kept := have[name]; !kept {
-			names = append(names, name)
+	have := make(map[string]struct{}, len(current))
+	var (
+		kept      []db.Tag
+		removeIDs []uuid.UUID
+	)
+	for _, tag := range current {
+		have[tag.Name] = struct{}{}
+		if _, wanted := want[tag.Name]; wanted {
+			kept = append(kept, tag)
+		} else {
+			removeIDs = append(removeIDs, tag.ID)
 		}
 	}
-	sort.Strings(names)
 
-	for _, name := range names {
-		old, linked := have[name]
-		_, wanted := want[name]
-		switch {
-		case linked && !wanted:
-			if err := q.DeleteBookmarkTag(ctx, db.DeleteBookmarkTagParams{BookmarkID: bookmarkID, TagID: old.ID}); err != nil {
-				return err
-			}
-		case !linked && wanted:
-			if err := addBookmarkTag(ctx, q, bookmarkID, name); err != nil {
-				return err
-			}
+	// wantNames is already deduplicated and sorted by normalizeTagNames.
+	var addNames []string
+	for _, name := range wantNames {
+		if _, linked := have[name]; !linked {
+			addNames = append(addNames, name)
 		}
 	}
-	return nil
+
+	if len(removeIDs) > 0 {
+		if err := q.DeleteBookmarkTags(ctx, db.DeleteBookmarkTagsParams{BookmarkID: bookmarkID, TagIds: removeIDs}); err != nil {
+			return nil, err
+		}
+	}
+	if len(addNames) == 0 {
+		return kept, nil
+	}
+	added, err := upsertAndLinkBookmarkTags(ctx, q, bookmarkID, addNames)
+	if err != nil {
+		return nil, err
+	}
+	if len(kept) == 0 {
+		return added, nil
+	}
+	return q.GetTagsByBookmarkID(ctx, bookmarkID)
 }

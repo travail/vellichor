@@ -25,6 +25,22 @@ func (q *Queries) CreateBookmarkTag(ctx context.Context, arg CreateBookmarkTagPa
 	return err
 }
 
+const createBookmarkTags = `-- name: CreateBookmarkTags :exec
+INSERT INTO bookmark_tags (bookmark_id, tag_id)
+SELECT $1, UNNEST($2::uuid[])
+ON CONFLICT (bookmark_id, tag_id) DO NOTHING
+`
+
+type CreateBookmarkTagsParams struct {
+	BookmarkID uuid.UUID   `json:"bookmark_id"`
+	TagIds     []uuid.UUID `json:"tag_ids"`
+}
+
+func (q *Queries) CreateBookmarkTags(ctx context.Context, arg CreateBookmarkTagsParams) error {
+	_, err := q.db.Exec(ctx, createBookmarkTags, arg.BookmarkID, arg.TagIds)
+	return err
+}
+
 const deleteBookmarkTag = `-- name: DeleteBookmarkTag :exec
 DELETE FROM bookmark_tags WHERE bookmark_id = $1 AND tag_id = $2
 `
@@ -36,5 +52,21 @@ type DeleteBookmarkTagParams struct {
 
 func (q *Queries) DeleteBookmarkTag(ctx context.Context, arg DeleteBookmarkTagParams) error {
 	_, err := q.db.Exec(ctx, deleteBookmarkTag, arg.BookmarkID, arg.TagID)
+	return err
+}
+
+const deleteBookmarkTags = `-- name: DeleteBookmarkTags :exec
+DELETE FROM bookmark_tags
+WHERE bookmark_id = $1
+  AND tag_id = ANY($2::uuid[])
+`
+
+type DeleteBookmarkTagsParams struct {
+	BookmarkID uuid.UUID   `json:"bookmark_id"`
+	TagIds     []uuid.UUID `json:"tag_ids"`
+}
+
+func (q *Queries) DeleteBookmarkTags(ctx context.Context, arg DeleteBookmarkTagsParams) error {
+	_, err := q.db.Exec(ctx, deleteBookmarkTags, arg.BookmarkID, arg.TagIds)
 	return err
 }

@@ -24,14 +24,18 @@ type fakeBookmarkRepo struct {
 	getOrCreatePageFn      func(ctx context.Context, arg db.GetOrCreatePageParams) (db.Page, error)
 	createBookmarkFn       func(ctx context.Context, arg db.CreateBookmarkParams) (db.Bookmark, error)
 	requestPageMetaRefFn   func(ctx context.Context, arg db.RequestPageMetaRefreshParams) (db.Page, error)
-	getOrCreateTagFn       func(ctx context.Context, arg db.GetOrCreateTagParams) (db.Tag, error)
-	createBookmarkTagFn    func(ctx context.Context, arg db.CreateBookmarkTagParams) error
+	getOrCreateTagsFn      func(ctx context.Context, arg db.GetOrCreateTagsParams) ([]db.GetOrCreateTagsRow, error)
+	createBookmarkTagsFn   func(ctx context.Context, arg db.CreateBookmarkTagsParams) error
+	deleteBookmarkTagsFn   func(ctx context.Context, arg db.DeleteBookmarkTagsParams) error
 	getTagsByBookmarkIDFn  func(ctx context.Context, bookmarkID uuid.UUID) ([]db.Tag, error)
 	getForUpdateFn         func(ctx context.Context, arg db.GetBookmarkWithPageByIDAndUserIDForUpdateParams) (db.GetBookmarkWithPageByIDAndUserIDForUpdateRow, error)
-	deleteBookmarkFn       func(ctx context.Context, arg db.DeleteBookmarkByIDAndUserIDParams) error
+	updateBookmarkFn       func(ctx context.Context, arg db.UpdateBookmarkRateNoteAndVisibilityParams) (pgtype.Timestamptz, error)
+	deleteBookmarkFn       func(ctx context.Context, arg db.DeleteBookmarkByIDAndUserIDParams) (int64, error)
 	getUserByNameFn        func(ctx context.Context, name string) (db.User, error)
 	countPublicFn          func(ctx context.Context, userID uuid.UUID) (int64, error)
 	listPublicFn           func(ctx context.Context, arg db.ListPublicBookmarksWithPageByUserIDParams) ([]db.ListPublicBookmarksWithPageByUserIDRow, error)
+	listFirstExportFn      func(ctx context.Context, arg db.ListFirstBookmarksForExportByUserIDParams) ([]db.ListFirstBookmarksForExportByUserIDRow, error)
+	listNextExportFn       func(ctx context.Context, arg db.ListNextBookmarksForExportByUserIDParams) ([]db.ListNextBookmarksForExportByUserIDRow, error)
 	getTagsByBookmarkIDsFn func(ctx context.Context, ids []uuid.UUID) ([]db.GetTagsByBookmarkIDsRow, error)
 }
 
@@ -61,16 +65,27 @@ func (f *fakeBookmarkRepo) RequestPageMetaRefresh(ctx context.Context, arg db.Re
 	return db.Page{}, pgx.ErrNoRows
 }
 
-func (f *fakeBookmarkRepo) GetOrCreateTag(ctx context.Context, arg db.GetOrCreateTagParams) (db.Tag, error) {
-	if f.getOrCreateTagFn != nil {
-		return f.getOrCreateTagFn(ctx, arg)
+func (f *fakeBookmarkRepo) GetOrCreateTags(ctx context.Context, arg db.GetOrCreateTagsParams) ([]db.GetOrCreateTagsRow, error) {
+	if f.getOrCreateTagsFn != nil {
+		return f.getOrCreateTagsFn(ctx, arg)
 	}
-	return db.Tag{ID: arg.ID, Name: arg.Name}, nil
+	rows := make([]db.GetOrCreateTagsRow, len(arg.Names))
+	for i, name := range arg.Names {
+		rows[i] = db.GetOrCreateTagsRow{ID: arg.Ids[i], Name: name}
+	}
+	return rows, nil
 }
 
-func (f *fakeBookmarkRepo) CreateBookmarkTag(ctx context.Context, arg db.CreateBookmarkTagParams) error {
-	if f.createBookmarkTagFn != nil {
-		return f.createBookmarkTagFn(ctx, arg)
+func (f *fakeBookmarkRepo) CreateBookmarkTags(ctx context.Context, arg db.CreateBookmarkTagsParams) error {
+	if f.createBookmarkTagsFn != nil {
+		return f.createBookmarkTagsFn(ctx, arg)
+	}
+	return nil
+}
+
+func (f *fakeBookmarkRepo) DeleteBookmarkTags(ctx context.Context, arg db.DeleteBookmarkTagsParams) error {
+	if f.deleteBookmarkTagsFn != nil {
+		return f.deleteBookmarkTagsFn(ctx, arg)
 	}
 	return nil
 }
@@ -89,11 +104,18 @@ func (f *fakeBookmarkRepo) GetBookmarkWithPageByIDAndUserIDForUpdate(ctx context
 	return db.GetBookmarkWithPageByIDAndUserIDForUpdateRow{}, pgx.ErrNoRows
 }
 
-func (f *fakeBookmarkRepo) DeleteBookmarkByIDAndUserID(ctx context.Context, arg db.DeleteBookmarkByIDAndUserIDParams) error {
+func (f *fakeBookmarkRepo) UpdateBookmarkRateNoteAndVisibility(ctx context.Context, arg db.UpdateBookmarkRateNoteAndVisibilityParams) (pgtype.Timestamptz, error) {
+	if f.updateBookmarkFn != nil {
+		return f.updateBookmarkFn(ctx, arg)
+	}
+	return pgtype.Timestamptz{Time: time.Now(), Valid: true}, nil
+}
+
+func (f *fakeBookmarkRepo) DeleteBookmarkByIDAndUserID(ctx context.Context, arg db.DeleteBookmarkByIDAndUserIDParams) (int64, error) {
 	if f.deleteBookmarkFn != nil {
 		return f.deleteBookmarkFn(ctx, arg)
 	}
-	return nil
+	return 1, nil
 }
 
 func (f *fakeBookmarkRepo) GetUserByName(ctx context.Context, name string) (db.User, error) {
@@ -117,6 +139,20 @@ func (f *fakeBookmarkRepo) ListPublicBookmarksWithPageByUserID(ctx context.Conte
 	return nil, nil
 }
 
+func (f *fakeBookmarkRepo) ListFirstBookmarksForExportByUserID(ctx context.Context, arg db.ListFirstBookmarksForExportByUserIDParams) ([]db.ListFirstBookmarksForExportByUserIDRow, error) {
+	if f.listFirstExportFn != nil {
+		return f.listFirstExportFn(ctx, arg)
+	}
+	return nil, nil
+}
+
+func (f *fakeBookmarkRepo) ListNextBookmarksForExportByUserID(ctx context.Context, arg db.ListNextBookmarksForExportByUserIDParams) ([]db.ListNextBookmarksForExportByUserIDRow, error) {
+	if f.listNextExportFn != nil {
+		return f.listNextExportFn(ctx, arg)
+	}
+	return nil, nil
+}
+
 func (f *fakeBookmarkRepo) GetTagsByBookmarkIDs(ctx context.Context, ids []uuid.UUID) ([]db.GetTagsByBookmarkIDsRow, error) {
 	if f.getTagsByBookmarkIDsFn != nil {
 		return f.getTagsByBookmarkIDsFn(ctx, ids)
@@ -124,13 +160,25 @@ func (f *fakeBookmarkRepo) GetTagsByBookmarkIDs(ctx context.Context, ids []uuid.
 	return nil, nil
 }
 
-func TestBookmarkServiceCreateTagsSortedAndNotifiesWorker(t *testing.T) {
-	var createdTagOrder []string
+func TestBookmarkServiceCreateTagsBulkAndPreservesRepoOrder(t *testing.T) {
+	var passedNames []string
+	var getTagsCalls int
 	var notified bool
+	// Intentionally return a custom order to verify Create trusts the DB collation
+	// order returned by GetOrCreateTags instead of re-sorting in Go.
+	returnedOrder := []string{"alpha", "beta", "zeta"}
 	repo := &fakeBookmarkRepo{
-		getOrCreateTagFn: func(ctx context.Context, arg db.GetOrCreateTagParams) (db.Tag, error) {
-			createdTagOrder = append(createdTagOrder, arg.Name)
-			return db.Tag{ID: arg.ID, Name: arg.Name}, nil
+		getOrCreateTagsFn: func(ctx context.Context, arg db.GetOrCreateTagsParams) ([]db.GetOrCreateTagsRow, error) {
+			passedNames = arg.Names
+			return []db.GetOrCreateTagsRow{
+				{ID: arg.Ids[1], Name: returnedOrder[1]},
+				{ID: arg.Ids[0], Name: returnedOrder[0]},
+				{ID: arg.Ids[2], Name: returnedOrder[2]},
+			}, nil
+		},
+		getTagsByBookmarkIDFn: func(ctx context.Context, bookmarkID uuid.UUID) ([]db.Tag, error) {
+			getTagsCalls++
+			return nil, nil
 		},
 	}
 
@@ -152,10 +200,137 @@ func TestBookmarkServiceCreateTagsSortedAndNotifiesWorker(t *testing.T) {
 	if got.Page.MetaStatus != "pending" {
 		t.Errorf("MetaStatus = %q, want pending", got.Page.MetaStatus)
 	}
-	want := []string{"alpha", "beta", "zeta"}
-	if !slices.Equal(createdTagOrder, want) {
-		t.Errorf("tag order = %v, want %v", createdTagOrder, want)
+	if getTagsCalls != 0 {
+		t.Errorf("GetTagsByBookmarkID called %d times, want 0", getTagsCalls)
 	}
+	if wantPassed := []string{"alpha", "beta", "zeta"}; !slices.Equal(passedNames, wantPassed) {
+		t.Errorf("passed tag names = %v, want %v", passedNames, wantPassed)
+	}
+	gotNames := make([]string, len(got.Tags))
+	for i, tag := range got.Tags {
+		gotNames[i] = tag.Name
+	}
+	if wantReturned := []string{"beta", "alpha", "zeta"}; !slices.Equal(gotNames, wantReturned) {
+		t.Errorf("returned tag order = %v, want %v (repo order preserved)", gotNames, wantReturned)
+	}
+}
+
+func TestBookmarkServiceUpdateTagBranches(t *testing.T) {
+	u, _ := url.Parse("https://example.com/original")
+	keepID := uuid.New()
+	dropID := uuid.New()
+
+	tests := []struct {
+		name             string
+		current          []db.Tag
+		wantInput        []string
+		wantGetTagsCalls int
+		wantDelete       bool
+		wantUpsert       bool
+	}{
+		{
+			name:             "remove only does not re-query",
+			current:          []db.Tag{{ID: keepID, Name: "keep"}, {ID: dropID, Name: "drop"}},
+			wantInput:        []string{"keep"},
+			wantGetTagsCalls: 1,
+			wantDelete:       true,
+			wantUpsert:       false,
+		},
+		{
+			name:             "replace all does not re-query",
+			current:          []db.Tag{{ID: dropID, Name: "drop"}},
+			wantInput:        []string{"new1", "new2"},
+			wantGetTagsCalls: 1,
+			wantDelete:       true,
+			wantUpsert:       true,
+		},
+		{
+			name:             "keep and add re-queries once for DB collation merge",
+			current:          []db.Tag{{ID: keepID, Name: "keep"}},
+			wantInput:        []string{"keep", "new1"},
+			wantGetTagsCalls: 2,
+			wantDelete:       false,
+			wantUpsert:       true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var getTagsCalls int
+			var deleteCalled, upsertCalled, linkCalled bool
+			repo := &fakeBookmarkRepo{
+				getForUpdateFn: func(ctx context.Context, arg db.GetBookmarkWithPageByIDAndUserIDForUpdateParams) (db.GetBookmarkWithPageByIDAndUserIDForUpdateRow, error) {
+					return db.GetBookmarkWithPageByIDAndUserIDForUpdateRow{
+						BookmarkID: arg.ID,
+						PageUrl:    u.String(),
+					}, nil
+				},
+				getTagsByBookmarkIDFn: func(ctx context.Context, bookmarkID uuid.UUID) ([]db.Tag, error) {
+					getTagsCalls++
+					return tt.current, nil
+				},
+				deleteBookmarkTagsFn: func(ctx context.Context, arg db.DeleteBookmarkTagsParams) error {
+					deleteCalled = true
+					return nil
+				},
+				getOrCreateTagsFn: func(ctx context.Context, arg db.GetOrCreateTagsParams) ([]db.GetOrCreateTagsRow, error) {
+					upsertCalled = true
+					rows := make([]db.GetOrCreateTagsRow, len(arg.Names))
+					for i, name := range arg.Names {
+						rows[i] = db.GetOrCreateTagsRow{ID: arg.Ids[i], Name: name}
+					}
+					return rows, nil
+				},
+				createBookmarkTagsFn: func(ctx context.Context, arg db.CreateBookmarkTagsParams) error {
+					linkCalled = true
+					return nil
+				},
+			}
+
+			svc := NewBookmarkService(repo)
+			if _, err := svc.Update(context.Background(), uuid.New(), uuid.New(), BookmarkInput{URL: *u, Tags: tt.wantInput}); err != nil {
+				t.Fatalf("Update: %v", err)
+			}
+			if getTagsCalls != tt.wantGetTagsCalls {
+				t.Errorf("GetTagsByBookmarkID calls = %d, want %d", getTagsCalls, tt.wantGetTagsCalls)
+			}
+			if deleteCalled != tt.wantDelete {
+				t.Errorf("deleteCalled = %v, want %v", deleteCalled, tt.wantDelete)
+			}
+			if upsertCalled != tt.wantUpsert || linkCalled != tt.wantUpsert {
+				t.Errorf("upsertCalled=%v linkCalled=%v, want %v", upsertCalled, linkCalled, tt.wantUpsert)
+			}
+		})
+	}
+}
+
+func TestBookmarkServiceDeleteWithoutTx(t *testing.T) {
+	t.Run("deletes directly without transaction", func(t *testing.T) {
+		repo := &fakeBookmarkRepo{
+			deleteBookmarkFn: func(ctx context.Context, arg db.DeleteBookmarkByIDAndUserIDParams) (int64, error) {
+				return 1, nil
+			},
+		}
+		svc := NewBookmarkService(repo)
+		if err := svc.Delete(context.Background(), uuid.New(), uuid.New()); err != nil {
+			t.Fatalf("Delete: %v", err)
+		}
+		if repo.txCalled {
+			t.Errorf("expected Delete not to start a transaction")
+		}
+	})
+
+	t.Run("returns ErrBookmarkNotFound when zero rows deleted", func(t *testing.T) {
+		repo := &fakeBookmarkRepo{
+			deleteBookmarkFn: func(ctx context.Context, arg db.DeleteBookmarkByIDAndUserIDParams) (int64, error) {
+				return 0, nil
+			},
+		}
+		svc := NewBookmarkService(repo)
+		if err := svc.Delete(context.Background(), uuid.New(), uuid.New()); !errors.Is(err, ErrBookmarkNotFound) {
+			t.Fatalf("err = %v, want ErrBookmarkNotFound", err)
+		}
+	})
 }
 
 func TestBookmarkServiceCreateDuplicateReturnsAlreadyExistsWithoutNotify(t *testing.T) {

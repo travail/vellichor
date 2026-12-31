@@ -22,23 +22,53 @@ type Entry struct {
 	ModifiedAt  time.Time
 }
 
+// Writer streams a flat Netscape bookmark file entry by entry.
+// Callers invoke WriteEntry zero or more times, then Close to write the footer
+// and flush buffered data.
+type Writer struct {
+	bw *bufio.Writer
+	sw *stickyWriter
+}
+
+// NewWriter writes the Netscape bookmark file header to w and returns a
+// streaming Writer.
+func NewWriter(w io.Writer) *Writer {
+	bw := bufio.NewWriter(w)
+	sw := &stickyWriter{w: bw}
+	sw.printf("%s", fileHeader)
+	return &Writer{bw: bw, sw: sw}
+}
+
+// WriteEntry writes one bookmark entry. Once a write error occurs, subsequent
+// calls return that error without writing further.
+func (w *Writer) WriteEntry(e Entry) error {
+	if w.sw.err != nil {
+		return w.sw.err
+	}
+	writeEntry(w.sw, e)
+	return w.sw.err
+}
+
+// Close writes the Netscape bookmark file footer and flushes buffered output.
+func (w *Writer) Close() error {
+	w.sw.printf("%s", fileFooter)
+	if w.sw.err != nil {
+		return w.sw.err
+	}
+	return w.bw.Flush()
+}
+
 // Write writes entries as a flat Netscape bookmark file, in the given order.
 // Tags go to the TAGS attribute rather than to folders, so that a bookmark with
 // several tags is not duplicated into several folders on import.
 func Write(w io.Writer, entries []Entry) error {
-	bw := bufio.NewWriter(w)
-	sw := &stickyWriter{w: bw}
-
-	sw.printf("%s", fileHeader)
+	hw := NewWriter(w)
 	for _, e := range entries {
-		writeEntry(sw, e)
+		if err := hw.WriteEntry(e); err != nil {
+			return err
+		}
 	}
-	sw.printf("%s", fileFooter)
-
-	if sw.err != nil {
-		return sw.err
-	}
-	return bw.Flush()
+	return hw.Close()
 }
 
 const (

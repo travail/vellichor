@@ -2,11 +2,13 @@ package handler
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/travail/vellichor/backend/internal/api"
 	"github.com/travail/vellichor/backend/internal/auth"
@@ -21,6 +23,9 @@ func exportAs(t *testing.T, h *testHandler, ctx context.Context) string {
 	ok, isOK := res.(*api.ExportBookmarksOKHeaders)
 	if !isOK {
 		t.Fatalf("ExportBookmarks result = %#v, want *api.ExportBookmarksOKHeaders", res)
+	}
+	if closer, canClose := ok.Response.Data.(io.Closer); canClose {
+		defer func() { _ = closer.Close() }()
 	}
 	body, err := io.ReadAll(ok.Response)
 	if err != nil {
@@ -82,6 +87,52 @@ func TestExportBookmarks(t *testing.T) {
 
 		if !strings.Contains(got, "<!DOCTYPE NETSCAPE-Bookmark-file-1>") || strings.Contains(got, "<DT>") {
 			t.Errorf("want a skeleton without entries, got:\n%s", got)
+		}
+	})
+
+	t.Run("streams more than one keyset page without duplicates or gaps", func(t *testing.T) {
+		const total = 505
+		f := newBookmarksFixture(t, h)
+		user := f.newUser(t)
+		prefix := "https://export-paging-" + user.String() + ".example/"
+		baseTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+		ctx := context.Background()
+		if _, err := h.pool.Exec(ctx, `
+			WITH seq AS (
+				SELECT g, gen_random_uuid() AS page_id, gen_random_uuid() AS bookmark_id
+				FROM generate_series(1, $3::int) AS g
+			), ins_pages AS (
+				INSERT INTO pages (id, url, title, meta_status)
+				SELECT page_id, $2::text || lpad(g::text, 4, '0'), 'Page ' || g, 'fetched'
+				FROM seq
+			)
+			INSERT INTO bookmarks (id, user_id, page_id, created_at, updated_at)
+			SELECT bookmark_id, $1::uuid, page_id,
+			       $4::timestamptz + make_interval(secs => g),
+			       $4::timestamptz + make_interval(secs => g)
+			FROM seq
+		`, user, prefix, total, baseTime); err != nil {
+			t.Fatalf("bulk insert bookmarks: %v", err)
+		}
+		t.Cleanup(func() {
+			_, _ = h.pool.Exec(context.Background(), `DELETE FROM bookmarks WHERE user_id = $1`, user)
+			_, _ = h.pool.Exec(context.Background(), `DELETE FROM pages WHERE url LIKE $1 || '%'`, prefix)
+		})
+
+		got := exportAs(t, h, bookmarksAuthedContext(t, h, user))
+
+		if count := strings.Count(got, "<DT>"); count != total {
+			t.Fatalf("exported <DT> count = %d, want %d", count, total)
+		}
+		prev := -1
+		for _, n := range []int{1, 500, 501, total} {
+			needle := fmt.Sprintf("%s%04d", prefix, n)
+			pos := strings.Index(got, needle)
+			if pos <= prev {
+				t.Errorf("entry %d (%q) missing or out of order (pos=%d, prev=%d)", n, needle, pos, prev)
+			}
+			prev = pos
 		}
 	})
 }

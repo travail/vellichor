@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const getOrCreateTag = `-- name: GetOrCreateTag :one
@@ -33,6 +34,58 @@ func (q *Queries) GetOrCreateTag(ctx context.Context, arg GetOrCreateTagParams) 
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getOrCreateTags = `-- name: GetOrCreateTags :many
+WITH upserted AS (
+    INSERT INTO tags (id, name)
+    SELECT i.id, n.name
+    FROM UNNEST($1::uuid[]) WITH ORDINALITY AS i(id, ord)
+    JOIN UNNEST($2::text[]) WITH ORDINALITY AS n(name, ord) USING (ord)
+    ORDER BY n.name
+    ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+    RETURNING id, name, created_at, updated_at
+)
+SELECT id, name, created_at, updated_at FROM upserted ORDER BY name
+`
+
+type GetOrCreateTagsParams struct {
+	Ids   []uuid.UUID `json:"ids"`
+	Names []string    `json:"names"`
+}
+
+type GetOrCreateTagsRow struct {
+	ID        uuid.UUID          `json:"id"`
+	Name      string             `json:"name"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+// Upserts tags in name order to avoid lock-order deadlocks and returns them
+// sorted by the database collation (outer ORDER BY).
+func (q *Queries) GetOrCreateTags(ctx context.Context, arg GetOrCreateTagsParams) ([]GetOrCreateTagsRow, error) {
+	rows, err := q.db.Query(ctx, getOrCreateTags, arg.Ids, arg.Names)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetOrCreateTagsRow
+	for rows.Next() {
+		var i GetOrCreateTagsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getTagsByBookmarkID = `-- name: GetTagsByBookmarkID :many
