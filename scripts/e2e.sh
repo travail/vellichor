@@ -26,8 +26,11 @@ trap cleanup EXIT INT TERM
 go -C backend run ./cmd/e2eseed
 go -C backend build -o "$SERVER_BIN" ./cmd/server
 
-if [ ! -f frontend/dist/index.html ]; then
+if [ "${SKIP_FRONTEND_BUILD:-0}" != "1" ]; then
   (cd frontend && pnpm vite build)
+elif [ ! -f frontend/dist/index.html ]; then
+  echo "e2e: SKIP_FRONTEND_BUILD=1 is set but frontend/dist/index.html is missing" >&2
+  exit 1
 fi
 
 SERVER_ADDR="127.0.0.1:${E2E_PORT}" \

@@ -203,4 +203,6 @@ jobs:
         working-directory: frontend
         run: make build
       - name: Run E2E smoke tests
+        env:
+          SKIP_FRONTEND_BUILD: "1"
         run: bash ./scripts/e2e.sh

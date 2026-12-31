@@ -73,7 +73,7 @@ e2e: ## Run Playwright E2E smoke tests against the built server and test databas
 	$(MAKE) db-up
 	$(MAKE) migrate-test
 	$(MAKE) frontend-build
-	TEST_DATABASE_URL="$(TEST_DATABASE_URL)" bash ./scripts/e2e.sh
+	TEST_DATABASE_URL="$(TEST_DATABASE_URL)" SKIP_FRONTEND_BUILD=1 bash ./scripts/e2e.sh
 
 db-up: ## Start PostgreSQL and make sure all three databases exist
 	docker compose up -d --wait db
