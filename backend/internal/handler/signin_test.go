@@ -118,8 +118,8 @@ func TestSignIn(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Parse access cookie: %v", err)
 		}
-		if got != user.ID {
-			t.Fatalf("token subject = %s, want %s", got, user.ID)
+		if got.UserID != user.ID {
+			t.Fatalf("token subject = %s, want %s", got.UserID, user.ID)
 		}
 		if ref, ok := cookieValueByName(jar, auth.RefreshCookieName); !ok || ref == "" {
 			t.Fatalf("missing %s cookie", auth.RefreshCookieName)
@@ -189,9 +189,9 @@ func TestSignIn(t *testing.T) {
 			t.Fatalf("user.ID = %s, want %s", gotUser.ID, user.ID)
 		}
 		acc, _ := cookieValueByName(jar, auth.AccessCookieName)
-		gotID, err := h.tokens.Parse(acc)
-		if err != nil || gotID != user.ID {
-			t.Fatalf("token user = %v (err %v), want %s", gotID, err, user.ID)
+		gotClaims, err := h.tokens.Parse(acc)
+		if err != nil || gotClaims.UserID != user.ID {
+			t.Fatalf("token user = %v (err %v), want %s", gotClaims.UserID, err, user.ID)
 		}
 	})
 }

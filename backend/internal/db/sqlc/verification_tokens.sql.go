@@ -13,9 +13,9 @@ import (
 )
 
 const createVerificationToken = `-- name: CreateVerificationToken :one
-INSERT INTO verification_tokens (id, token_hash, purpose, user_id, expires_at)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, token_hash, expires_at, created_at, purpose, user_id
+INSERT INTO verification_tokens (id, token_hash, purpose, user_id, email_hash, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, token_hash, expires_at, created_at, purpose, user_id, email_hash
 `
 
 type CreateVerificationTokenParams struct {
@@ -23,6 +23,7 @@ type CreateVerificationTokenParams struct {
 	TokenHash string             `json:"token_hash"`
 	Purpose   string             `json:"purpose"`
 	UserID    pgtype.UUID        `json:"user_id"`
+	EmailHash pgtype.Text        `json:"email_hash"`
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
 }
 
@@ -32,6 +33,7 @@ func (q *Queries) CreateVerificationToken(ctx context.Context, arg CreateVerific
 		arg.TokenHash,
 		arg.Purpose,
 		arg.UserID,
+		arg.EmailHash,
 		arg.ExpiresAt,
 	)
 	var i VerificationToken
@@ -42,6 +44,7 @@ func (q *Queries) CreateVerificationToken(ctx context.Context, arg CreateVerific
 		&i.CreatedAt,
 		&i.Purpose,
 		&i.UserID,
+		&i.EmailHash,
 	)
 	return i, err
 }
@@ -52,6 +55,15 @@ DELETE FROM verification_tokens WHERE expires_at < NOW()
 
 func (q *Queries) DeleteExpiredVerificationTokens(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, deleteExpiredVerificationTokens)
+	return err
+}
+
+const deleteSignupVerificationTokensByEmailHash = `-- name: DeleteSignupVerificationTokensByEmailHash :exec
+DELETE FROM verification_tokens WHERE purpose = 'signup' AND email_hash = $1
+`
+
+func (q *Queries) DeleteSignupVerificationTokensByEmailHash(ctx context.Context, emailHash pgtype.Text) error {
+	_, err := q.db.Exec(ctx, deleteSignupVerificationTokensByEmailHash, emailHash)
 	return err
 }
 
@@ -91,7 +103,7 @@ func (q *Queries) DeleteVerificationToken(ctx context.Context, id uuid.UUID) (in
 }
 
 const getVerificationTokenByHash = `-- name: GetVerificationTokenByHash :one
-SELECT id, token_hash, expires_at, created_at, purpose, user_id FROM verification_tokens WHERE token_hash = $1
+SELECT id, token_hash, expires_at, created_at, purpose, user_id, email_hash FROM verification_tokens WHERE token_hash = $1
 `
 
 func (q *Queries) GetVerificationTokenByHash(ctx context.Context, tokenHash string) (VerificationToken, error) {
@@ -104,6 +116,7 @@ func (q *Queries) GetVerificationTokenByHash(ctx context.Context, tokenHash stri
 		&i.CreatedAt,
 		&i.Purpose,
 		&i.UserID,
+		&i.EmailHash,
 	)
 	return i, err
 }

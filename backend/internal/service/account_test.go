@@ -12,6 +12,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/travail/vellichor/backend/internal/auth"
+	"github.com/travail/vellichor/backend/internal/crypto"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
 )
 
@@ -44,7 +45,7 @@ func TestConfirmPasswordResetRollsBackWhenTokenAlreadyConsumed(t *testing.T) {
 
 func TestConfirmEmailChangeRollsBackWhenTokenAlreadyConsumed(t *testing.T) {
 	cipher := newTestEmailCipher(t)
-	token, err := cipher.Encrypt("new@example.com")
+	token, err := cipher.Encrypt("new@example.com", crypto.PurposeEmailChange)
 	if err != nil {
 		t.Fatalf("Encrypt: %v", err)
 	}

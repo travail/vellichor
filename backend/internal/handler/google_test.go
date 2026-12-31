@@ -106,10 +106,11 @@ func wantUser(t *testing.T, h *testHandler, res api.AuthGoogleCallbackRes, jar *
 	if !ok {
 		t.Fatalf("missing %s cookie", auth.AccessCookieName)
 	}
-	id, err := h.tokens.Parse(acc)
+	claims, err := h.tokens.Parse(acc)
 	if err != nil {
 		t.Fatalf("Parse access cookie: %v", err)
 	}
+	id := claims.UserID
 	if id != u.ID {
 		t.Fatalf("access cookie subject = %s, want %s", id, u.ID)
 	}
@@ -601,7 +602,8 @@ func assertConcurrentCallbacksAgree(t *testing.T, h *testHandler) {
 				errs[i] = errors.New("missing access cookie")
 				return
 			}
-			ids[i], errs[i] = h.tokens.Parse(acc)
+			claims, parseErr := h.tokens.Parse(acc)
+			ids[i], errs[i] = claims.UserID, parseErr
 			if errs[i] == nil && ids[i] != u.ID {
 				errs[i] = errors.New("access cookie subject mismatch")
 			}

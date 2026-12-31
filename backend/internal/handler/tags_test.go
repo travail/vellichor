@@ -115,7 +115,7 @@ func (f *tagsFixture) bookmark(t *testing.T, userID uuid.UUID, tagIDs ...uuid.UU
 // tagsBearerToken issues a JWT for userID.
 func tagsBearerToken(t *testing.T, h *testHandler, userID uuid.UUID) string {
 	t.Helper()
-	token, err := h.tokens.Issue(userID)
+	token, err := h.tokens.Issue(userID, 1)
 	if err != nil {
 		t.Fatalf("Issue: %v", err)
 	}

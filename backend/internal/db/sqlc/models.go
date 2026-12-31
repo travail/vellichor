@@ -73,6 +73,7 @@ type User struct {
 	GoogleSub    pgtype.Text        `json:"google_sub"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	TokenVersion int32              `json:"token_version"`
 }
 
 type VerificationToken struct {
@@ -82,4 +83,5 @@ type VerificationToken struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	Purpose   string             `json:"purpose"`
 	UserID    pgtype.UUID        `json:"user_id"`
+	EmailHash pgtype.Text        `json:"email_hash"`
 }

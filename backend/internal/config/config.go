@@ -11,7 +11,9 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
 
+	"github.com/travail/vellichor/backend/internal/auth"
 	"github.com/travail/vellichor/backend/internal/crypto"
 )
 
@@ -28,16 +30,18 @@ const DefaultTrustedProxyHops = 1
 
 // Environment variables read by FromEnv.
 const (
-	EnvDatabaseURL      = "DATABASE_URL"
-	EnvJWTSecret        = "JWT_SECRET"
-	EnvOAuthStateSecret = "OAUTH_STATE_SECRET"
-	EnvEmailCipherKey   = "EMAIL_CIPHER_KEY"
-	EnvServerAddr       = "SERVER_ADDR"
-	EnvStaticDir        = "STATIC_DIR"
-	EnvCookieSecure     = "COOKIE_SECURE"
-	EnvAllowedOrigins   = "ALLOWED_ORIGINS"
-	EnvTrustProxy       = "TRUST_PROXY"
-	EnvTrustedProxyHops = "TRUSTED_PROXY_HOPS"
+	EnvDatabaseURL        = "DATABASE_URL"
+	EnvJWTSecret          = "JWT_SECRET"
+	EnvJWTKeyID           = "JWT_KEY_ID"
+	EnvJWTPreviousSecrets = "JWT_PREVIOUS_SECRETS"
+	EnvOAuthStateSecret   = "OAUTH_STATE_SECRET"
+	EnvEmailCipherKey     = "EMAIL_CIPHER_KEY"
+	EnvServerAddr         = "SERVER_ADDR"
+	EnvStaticDir          = "STATIC_DIR"
+	EnvCookieSecure       = "COOKIE_SECURE"
+	EnvAllowedOrigins     = "ALLOWED_ORIGINS"
+	EnvTrustProxy         = "TRUST_PROXY"
+	EnvTrustedProxyHops   = "TRUSTED_PROXY_HOPS"
 
 	EnvGoogleClientID     = "GOOGLE_CLIENT_ID"
 	EnvGoogleClientSecret = "GOOGLE_CLIENT_SECRET"
@@ -64,6 +68,14 @@ type Config struct {
 	// JWTSecret is JWT_SECRET after base64 decoding. It is at least
 	// MinSecretKeySize bytes long.
 	JWTSecret []byte
+
+	// JWTKeyID is the kid header value for newly issued access JWTs.
+	// It defaults to auth.DefaultKeyID when JWT_KEY_ID is unset.
+	JWTKeyID string
+
+	// JWTPreviousKeys maps retired kid values to their decoded HMAC secrets
+	// for verification-only key rotation.
+	JWTPreviousKeys map[string][]byte
 
 	// OAuthStateSecret is OAUTH_STATE_SECRET after base64 decoding. It is
 	// required (at least MinSecretKeySize bytes) when Google sign-in is enabled.
@@ -128,6 +140,18 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		errs = append(errs, err)
 	}
 	cfg.JWTSecret = jwtSecret
+
+	jwtKeyID, err := parseJWTKeyID(EnvJWTKeyID, getenv(EnvJWTKeyID), auth.DefaultKeyID)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.JWTKeyID = jwtKeyID
+
+	jwtPreviousKeys, err := parseJWTPreviousSecrets(EnvJWTPreviousSecrets, getenv(EnvJWTPreviousSecrets), cfg.JWTKeyID, MinSecretKeySize)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.JWTPreviousKeys = jwtPreviousKeys
 
 	key, err := parseBase64KeyExact(EnvEmailCipherKey, getenv(EnvEmailCipherKey), crypto.KeySize)
 	if err != nil {
@@ -271,6 +295,75 @@ func parseOrigins(s string) []string {
 		}
 	}
 	return out
+}
+
+func parseJWTKeyID(name, s, defaultVal string) (string, error) {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return defaultVal, nil
+	}
+	if err := validateKeyID(trimmed); err != nil {
+		return "", fmt.Errorf("%s: %w", name, err)
+	}
+	return trimmed, nil
+}
+
+func validateKeyID(kid string) error {
+	if kid == "" {
+		return errors.New("key id must not be empty")
+	}
+	if strings.Contains(kid, ":") {
+		return errors.New("key id must not contain ':'")
+	}
+	if strings.ContainsFunc(kid, unicode.IsSpace) {
+		return errors.New("key id must not contain whitespace")
+	}
+	return nil
+}
+
+func parseJWTPreviousSecrets(name, raw, activeKID string, minLen int) (map[string][]byte, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	parts := strings.Split(trimmed, ",")
+	keys := make(map[string][]byte, len(parts))
+	var errs []error
+	for i, part := range parts {
+		entry := strings.TrimSpace(part)
+		entryName := fmt.Sprintf("%s[%d]", name, i)
+		if entry == "" {
+			errs = append(errs, fmt.Errorf("%s: entry must not be empty", entryName))
+			continue
+		}
+		kid, b64Secret, ok := strings.Cut(entry, ":")
+		if !ok {
+			errs = append(errs, fmt.Errorf("%s: must be in kid:base64secret format", entryName))
+			continue
+		}
+		if err := validateKeyID(kid); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", entryName, err))
+			continue
+		}
+		if activeKID != "" && kid == activeKID {
+			errs = append(errs, fmt.Errorf("%s: key id conflicts with %s", entryName, EnvJWTKeyID))
+			continue
+		}
+		if _, dup := keys[kid]; dup {
+			errs = append(errs, fmt.Errorf("%s: duplicate key id", entryName))
+			continue
+		}
+		key, err := parseBase64KeyMin(entryName, b64Secret, minLen)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		keys[kid] = key
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	return keys, nil
 }
 
 func required(name string) error {

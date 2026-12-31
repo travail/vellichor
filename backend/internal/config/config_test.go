@@ -58,6 +58,31 @@ func TestFromEnv_ReadsAllVariables(t *testing.T) {
 	if cfg.TrustedProxyHops != 1 {
 		t.Errorf("TrustedProxyHops = %d, want default 1", cfg.TrustedProxyHops)
 	}
+	if cfg.JWTKeyID != "default" {
+		t.Errorf("JWTKeyID = %q, want default", cfg.JWTKeyID)
+	}
+}
+
+func TestFromEnv_JWTKeyRotationSettings(t *testing.T) {
+	m := validEnv()
+	old1 := keyB64(32)
+	old2 := keyB64(48)
+	m[EnvJWTKeyID] = "  k3  "
+	m[EnvJWTPreviousSecrets] = " k1:" + old1 + " , k2:" + old2 + " "
+
+	cfg, err := FromEnv(env(m))
+	if err != nil {
+		t.Fatalf("FromEnv() error = %v", err)
+	}
+	if cfg.JWTKeyID != "k3" {
+		t.Errorf("JWTKeyID = %q, want k3", cfg.JWTKeyID)
+	}
+	if len(cfg.JWTPreviousKeys) != 2 {
+		t.Fatalf("len(JWTPreviousKeys) = %d, want 2", len(cfg.JWTPreviousKeys))
+	}
+	if len(cfg.JWTPreviousKeys["k1"]) != 32 || len(cfg.JWTPreviousKeys["k2"]) != 48 {
+		t.Errorf("unexpected decoded key lengths: k1=%d k2=%d", len(cfg.JWTPreviousKeys["k1"]), len(cfg.JWTPreviousKeys["k2"]))
+	}
 }
 
 func TestFromEnv_JWTSecretIsBase64Decoded(t *testing.T) {
@@ -144,6 +169,21 @@ func TestFromEnv_Faults(t *testing.T) {
 		{"TRUSTED_PROXY_HOPS zero", func(m map[string]string) { m[EnvTrustedProxyHops] = "0" }, "TRUSTED_PROXY_HOPS: must be a positive integer"},
 		{"TRUSTED_PROXY_HOPS negative", func(m map[string]string) { m[EnvTrustedProxyHops] = "-1" }, "TRUSTED_PROXY_HOPS: must be a positive integer"},
 		{"TRUSTED_PROXY_HOPS non-numeric", func(m map[string]string) { m[EnvTrustedProxyHops] = "abc" }, "TRUSTED_PROXY_HOPS: must be a positive integer"},
+		{"JWT_KEY_ID contains colon", func(m map[string]string) { m[EnvJWTKeyID] = "k:1" }, "JWT_KEY_ID: key id must not contain ':'"},
+		{"JWT_KEY_ID contains space", func(m map[string]string) { m[EnvJWTKeyID] = "k 1" }, "JWT_KEY_ID: key id must not contain whitespace"},
+		{"JWT_PREVIOUS_SECRETS empty trailing entry", func(m map[string]string) { m[EnvJWTPreviousSecrets] = "old:" + keyB64(32) + "," }, "JWT_PREVIOUS_SECRETS[1]: entry must not be empty"},
+		{"JWT_PREVIOUS_SECRETS missing colon", func(m map[string]string) { m[EnvJWTPreviousSecrets] = keyB64(32) }, "JWT_PREVIOUS_SECRETS[0]: must be in kid:base64secret format"},
+		{"JWT_PREVIOUS_SECRETS empty kid", func(m map[string]string) { m[EnvJWTPreviousSecrets] = ":" + keyB64(32) }, "JWT_PREVIOUS_SECRETS[0]: key id must not be empty"},
+		{"JWT_PREVIOUS_SECRETS space in kid", func(m map[string]string) { m[EnvJWTPreviousSecrets] = "old key:" + keyB64(32) }, "JWT_PREVIOUS_SECRETS[0]: key id must not contain whitespace"},
+		{"JWT_PREVIOUS_SECRETS empty secret", func(m map[string]string) { m[EnvJWTPreviousSecrets] = "old:" }, "JWT_PREVIOUS_SECRETS[0] is required"},
+		{"JWT_PREVIOUS_SECRETS invalid base64", func(m map[string]string) { m[EnvJWTPreviousSecrets] = "old:not-base64!" }, "JWT_PREVIOUS_SECRETS[0]: not valid base64"},
+		{"JWT_PREVIOUS_SECRETS too short", func(m map[string]string) { m[EnvJWTPreviousSecrets] = "old:" + keyB64(16) }, "JWT_PREVIOUS_SECRETS[0]: must decode to at least 32 bytes, got 16"},
+		{"JWT_PREVIOUS_SECRETS duplicate kid", func(m map[string]string) { m[EnvJWTPreviousSecrets] = "old:" + keyB64(32) + ",old:" + keyB64(32) }, "JWT_PREVIOUS_SECRETS[1]: duplicate key id"},
+		{"JWT_PREVIOUS_SECRETS conflicts with active default kid", func(m map[string]string) { m[EnvJWTPreviousSecrets] = "default:" + keyB64(32) }, "JWT_PREVIOUS_SECRETS[0]: key id conflicts with JWT_KEY_ID"},
+		{"JWT_PREVIOUS_SECRETS conflicts with active custom kid", func(m map[string]string) {
+			m[EnvJWTKeyID] = "k2"
+			m[EnvJWTPreviousSecrets] = "k2:" + keyB64(32)
+		}, "JWT_PREVIOUS_SECRETS[0]: key id conflicts with JWT_KEY_ID"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -187,6 +227,9 @@ func TestFromEnv_ErrorsDoNotLeakKey(t *testing.T) {
 		{"EMAIL_CIPHER_KEY wrong length", EnvEmailCipherKey, keyB64(31), keyB64(31)[:8]},
 		{"JWT_SECRET not base64", EnvJWTSecret, "not base64! super-secret-jwt", "super-secret-jwt"},
 		{"JWT_SECRET too short", EnvJWTSecret, keyB64(16), keyB64(16)[:8]},
+		{"JWT_PREVIOUS_SECRETS missing colon secret", EnvJWTPreviousSecrets, "super-secret-jwt-value", "super-secret-jwt-value"},
+		{"JWT_PREVIOUS_SECRETS invalid base64 secret", EnvJWTPreviousSecrets, "oldkid:not-base64-secret-value", "not-base64-secret-value"},
+		{"JWT_PREVIOUS_SECRETS kid not echoed", EnvJWTPreviousSecrets, "secretkid:not-base64!", "secretkid"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -40,7 +40,7 @@ func seedMeUser(t *testing.T, h *testHandler) db.User {
 // the real security handler, returning the context ogen would hand to GetMe.
 func meAuthedContext(t *testing.T, h *testHandler, userID uuid.UUID) context.Context {
 	t.Helper()
-	token, err := h.tokens.Issue(userID)
+	token, err := h.tokens.Issue(userID, 1)
 	if err != nil {
 		t.Fatalf("Issue: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestGetMeThroughServer(t *testing.T) {
 
 	t.Run("valid token returns the user", func(t *testing.T) {
 		u := seedMeUser(t, h)
-		token, err := h.tokens.Issue(u.ID)
+		token, err := h.tokens.Issue(u.ID, 1)
 		if err != nil {
 			t.Fatalf("Issue: %v", err)
 		}
@@ -162,7 +162,7 @@ func TestGetMeThroughServer(t *testing.T) {
 	})
 
 	t.Run("valid token for a deleted user is 401", func(t *testing.T) {
-		token, err := h.tokens.Issue(uuid.New())
+		token, err := h.tokens.Issue(uuid.New(), 1)
 		if err != nil {
 			t.Fatalf("Issue: %v", err)
 		}

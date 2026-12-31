@@ -45,6 +45,7 @@ type Querier interface {
 	DeleteExpiredOAuthStates(ctx context.Context) error
 	DeleteExpiredOrRevokedRefreshTokens(ctx context.Context) error
 	DeleteExpiredVerificationTokens(ctx context.Context) error
+	DeleteSignupVerificationTokensByEmailHash(ctx context.Context, emailHash pgtype.Text) error
 	DeleteUser(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteUserVerificationTokens(ctx context.Context, userID pgtype.UUID) error
 	DeleteUserVerificationTokensByPurpose(ctx context.Context, arg DeleteUserVerificationTokensByPurposeParams) error
@@ -69,7 +70,9 @@ type Querier interface {
 	GetUserByGoogleSub(ctx context.Context, googleSub pgtype.Text) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
 	GetUserByName(ctx context.Context, name string) (User, error)
+	GetUserTokenVersion(ctx context.Context, id uuid.UUID) (int32, error)
 	GetVerificationTokenByHash(ctx context.Context, tokenHash string) (VerificationToken, error)
+	IncrementUserTokenVersion(ctx context.Context, id uuid.UUID) error
 	// Sets google_sub only while it is still unset, so two concurrent callbacks
 	// cannot overwrite each other; no row is returned when it was already set.
 	LinkGoogleSub(ctx context.Context, arg LinkGoogleSubParams) (User, error)

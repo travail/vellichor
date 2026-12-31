@@ -24,18 +24,21 @@ type fakeAuthRepo struct {
 	txCommits   int
 	txRollbacks int
 
-	getVerificationTokenFn func(ctx context.Context, hash string) (db.VerificationToken, error)
-	deleteVerificationFn   func(ctx context.Context, id uuid.UUID) (int64, error)
-	getUserByEmailFn       func(ctx context.Context, email string) (db.User, error)
-	getUserByNameFn        func(ctx context.Context, name string) (db.User, error)
-	getUserByIDFn          func(ctx context.Context, id uuid.UUID) (db.User, error)
-	getUserByGoogleSubFn   func(ctx context.Context, googleSub pgtype.Text) (db.User, error)
-	linkGoogleSubFn        func(ctx context.Context, arg db.LinkGoogleSubParams) (db.User, error)
-	createUserFn           func(ctx context.Context, arg db.CreateUserParams) (db.User, error)
-	createRefreshFn        func(ctx context.Context, arg db.CreateRefreshTokenParams) (db.RefreshToken, error)
-	getRefreshForUpdateFn  func(ctx context.Context, hash string) (db.RefreshToken, error)
-	consumeRefreshFn       func(ctx context.Context, id uuid.UUID) (int64, error)
-	revokeFamilyFn         func(ctx context.Context, familyID uuid.UUID) error
+	getVerificationTokenFn    func(ctx context.Context, hash string) (db.VerificationToken, error)
+	deleteVerificationFn      func(ctx context.Context, id uuid.UUID) (int64, error)
+	deleteSignupByEmailHashFn func(ctx context.Context, emailHash pgtype.Text) error
+	createVerificationTokenFn func(ctx context.Context, arg db.CreateVerificationTokenParams) (db.VerificationToken, error)
+	incrementTokenVersionFn   func(ctx context.Context, id uuid.UUID) error
+	getUserByEmailFn          func(ctx context.Context, email string) (db.User, error)
+	getUserByNameFn           func(ctx context.Context, name string) (db.User, error)
+	getUserByIDFn             func(ctx context.Context, id uuid.UUID) (db.User, error)
+	getUserByGoogleSubFn      func(ctx context.Context, googleSub pgtype.Text) (db.User, error)
+	linkGoogleSubFn           func(ctx context.Context, arg db.LinkGoogleSubParams) (db.User, error)
+	createUserFn              func(ctx context.Context, arg db.CreateUserParams) (db.User, error)
+	createRefreshFn           func(ctx context.Context, arg db.CreateRefreshTokenParams) (db.RefreshToken, error)
+	getRefreshForUpdateFn     func(ctx context.Context, hash string) (db.RefreshToken, error)
+	consumeRefreshFn          func(ctx context.Context, id uuid.UUID) (int64, error)
+	revokeFamilyFn            func(ctx context.Context, familyID uuid.UUID) error
 }
 
 func (f *fakeAuthRepo) WithinTx(ctx context.Context, fn func(q db.Querier) error) error {
@@ -59,6 +62,27 @@ func (f *fakeAuthRepo) DeleteVerificationToken(ctx context.Context, id uuid.UUID
 		return f.deleteVerificationFn(ctx, id)
 	}
 	return 1, nil
+}
+
+func (f *fakeAuthRepo) DeleteSignupVerificationTokensByEmailHash(ctx context.Context, emailHash pgtype.Text) error {
+	if f.deleteSignupByEmailHashFn != nil {
+		return f.deleteSignupByEmailHashFn(ctx, emailHash)
+	}
+	return nil
+}
+
+func (f *fakeAuthRepo) CreateVerificationToken(ctx context.Context, arg db.CreateVerificationTokenParams) (db.VerificationToken, error) {
+	if f.createVerificationTokenFn != nil {
+		return f.createVerificationTokenFn(ctx, arg)
+	}
+	return db.VerificationToken{ID: arg.ID, TokenHash: arg.TokenHash, Purpose: arg.Purpose, EmailHash: arg.EmailHash}, nil
+}
+
+func (f *fakeAuthRepo) IncrementUserTokenVersion(ctx context.Context, id uuid.UUID) error {
+	if f.incrementTokenVersionFn != nil {
+		return f.incrementTokenVersionFn(ctx, id)
+	}
+	return nil
 }
 
 func (f *fakeAuthRepo) GetUserByEmail(ctx context.Context, email string) (db.User, error) {
@@ -143,7 +167,7 @@ func newTestEmailCipher(t *testing.T) *crypto.EmailCipher {
 
 func TestCompleteSignUpRollsBackWhenTokenAlreadyConsumed(t *testing.T) {
 	cipher := newTestEmailCipher(t)
-	token, err := cipher.Encrypt("alice@example.com")
+	token, err := cipher.Encrypt("alice@example.com", crypto.PurposeSignup)
 	if err != nil {
 		t.Fatalf("Encrypt: %v", err)
 	}
@@ -389,4 +413,125 @@ func TestGoogleEmailNormalizationAndBlank(t *testing.T) {
 			t.Errorf("outcome = %v, want googleRejected", outcome)
 		}
 	})
+}
+
+func TestSignUpReplacesPendingTokensByEmailHash(t *testing.T) {
+	cipher := newTestEmailCipher(t)
+	var deletedHashes []string
+	var created []db.CreateVerificationTokenParams
+	repo := &fakeAuthRepo{
+		deleteSignupByEmailHashFn: func(_ context.Context, emailHash pgtype.Text) error {
+			if emailHash.Valid {
+				deletedHashes = append(deletedHashes, emailHash.String)
+			}
+			return nil
+		},
+		createVerificationTokenFn: func(_ context.Context, arg db.CreateVerificationTokenParams) (db.VerificationToken, error) {
+			created = append(created, arg)
+			return db.VerificationToken{ID: arg.ID}, nil
+		},
+	}
+	svc := NewAuthService(repo, cipher, auth.NewTokenService([]byte("test-secret-0123456789abcdef0123"), time.Minute), time.Hour)
+
+	if err := svc.SignUp(context.Background(), "Alice@Example.COM"); err != nil {
+		t.Fatalf("SignUp: %v", err)
+	}
+	wantHash := cipher.HashEmail("alice@example.com")
+	if len(deletedHashes) != 1 || deletedHashes[0] != wantHash {
+		t.Errorf("deletedHashes = %v, want [%s]", deletedHashes, wantHash)
+	}
+	if len(created) != 1 || !created[0].EmailHash.Valid || created[0].EmailHash.String != wantHash {
+		t.Errorf("created = %+v, want EmailHash=%s", created, wantHash)
+	}
+	if repo.txCommits != 1 || repo.txRollbacks != 0 {
+		t.Errorf("tx commits=%d rollbacks=%d, want 1 and 0", repo.txCommits, repo.txRollbacks)
+	}
+}
+
+func TestVerifyEmailAndCompleteSignUpReturnErrInvalidTokenOnDecryptFailure(t *testing.T) {
+	cipher := newTestEmailCipher(t)
+	wrongPurposeToken, err := cipher.Encrypt("alice@example.com", crypto.PurposeEmailChange)
+	if err != nil {
+		t.Fatalf("Encrypt: %v", err)
+	}
+	repo := &fakeAuthRepo{
+		getVerificationTokenFn: func(_ context.Context, hash string) (db.VerificationToken, error) {
+			return db.VerificationToken{
+				ID:        uuid.New(),
+				TokenHash: hash,
+				Purpose:   tokenPurposeSignup,
+				ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+			}, nil
+		},
+	}
+	svc := NewAuthService(repo, cipher, auth.NewTokenService([]byte("test-secret-0123456789abcdef0123"), time.Minute), time.Hour)
+
+	if _, err := svc.VerifyEmail(context.Background(), wrongPurposeToken); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("VerifyEmail err = %v, want ErrInvalidToken", err)
+	}
+	if _, err := svc.CompleteSignUp(context.Background(), wrongPurposeToken, "alice", "valid-password-123"); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("CompleteSignUp err = %v, want ErrInvalidToken", err)
+	}
+}
+
+func TestLogoutTokenVersionIncrementConditions(t *testing.T) {
+	userID := uuid.New()
+	tests := []struct {
+		name     string
+		rt       db.RefreshToken
+		wantIncr bool
+	}{
+		{
+			name: "active refresh token increments token_version",
+			rt: db.RefreshToken{
+				ID:        uuid.New(),
+				FamilyID:  uuid.New(),
+				UserID:    userID,
+				ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+			},
+			wantIncr: true,
+		},
+		{
+			name: "revoked refresh token does not increment token_version",
+			rt: db.RefreshToken{
+				ID:        uuid.New(),
+				FamilyID:  uuid.New(),
+				UserID:    userID,
+				RevokedAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Minute), Valid: true},
+				ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+			},
+			wantIncr: false,
+		},
+		{
+			name: "expired refresh token does not increment token_version",
+			rt: db.RefreshToken{
+				ID:        uuid.New(),
+				FamilyID:  uuid.New(),
+				UserID:    userID,
+				ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Minute), Valid: true},
+			},
+			wantIncr: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var incremented bool
+			repo := &fakeAuthRepo{
+				getRefreshForUpdateFn: func(_ context.Context, _ string) (db.RefreshToken, error) {
+					return tt.rt, nil
+				},
+				incrementTokenVersionFn: func(_ context.Context, got uuid.UUID) error {
+					incremented = (got == userID)
+					return nil
+				},
+			}
+			svc := NewAuthService(repo, newTestEmailCipher(t), auth.NewTokenService([]byte("test-secret-0123456789abcdef0123"), time.Minute), time.Hour)
+			if err := svc.Logout(context.Background(), "some-refresh-token"); err != nil {
+				t.Fatalf("Logout: %v", err)
+			}
+			if incremented != tt.wantIncr {
+				t.Errorf("incremented = %v, want %v", incremented, tt.wantIncr)
+			}
+		})
+	}
 }

@@ -110,8 +110,6 @@ func (h *Handler) RequestEmailChange(ctx context.Context, req *api.EmailChangeRe
 			return apiError[api.RequestEmailChangeForbidden](ctx, errCodeForbidden, err.Error()), nil
 		case errors.Is(err, service.ErrInvalidInput):
 			return apiError[api.RequestEmailChangeBadRequest](ctx, errCodeInvalidRequest, err.Error()), nil
-		case errors.Is(err, service.ErrConflict):
-			return apiError[api.RequestEmailChangeConflict](ctx, errCodeConflict, err.Error()), nil
 		default:
 			return nil, err
 		}

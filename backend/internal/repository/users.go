@@ -14,6 +14,8 @@ type pgxTimestamptz = pgtype.Timestamptz
 // UserRepository defines the user lookup, creation, update, and deletion operations.
 type UserRepository interface {
 	GetUserByID(ctx context.Context, id uuid.UUID) (db.User, error)
+	GetUserTokenVersion(ctx context.Context, id uuid.UUID) (int32, error)
+	IncrementUserTokenVersion(ctx context.Context, id uuid.UUID) error
 	GetUserByEmail(ctx context.Context, email string) (db.User, error)
 	GetUserByGoogleSub(ctx context.Context, googleSub pgtype.Text) (db.User, error)
 	GetUserByName(ctx context.Context, name string) (db.User, error)

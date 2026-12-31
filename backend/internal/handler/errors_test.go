@@ -75,7 +75,7 @@ func TestRequireUserID(t *testing.T) {
 	t.Run("returns user ID when present in context", func(t *testing.T) {
 		tokens := auth.NewTokenService([]byte("test-secret-key-at-least-32-bytes"), time.Hour)
 		want := uuid.New()
-		tok, err := tokens.Issue(want)
+		tok, err := tokens.Issue(want, 1)
 		if err != nil {
 			t.Fatalf("Issue: %v", err)
 		}

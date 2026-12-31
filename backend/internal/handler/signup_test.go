@@ -186,7 +186,7 @@ func seedVerificationToken(t *testing.T, h *testHandler, email string, expiresAt
 	t.Helper()
 	ctx := context.Background()
 
-	token, err := h.emailCipher.Encrypt(email)
+	token, err := h.emailCipher.Encrypt(email, crypto.PurposeSignup)
 	if err != nil {
 		t.Fatalf("Encrypt: %v", err)
 	}
@@ -195,6 +195,7 @@ func seedVerificationToken(t *testing.T, h *testHandler, email string, expiresAt
 		TokenHash: crypto.HashToken(token),
 		Purpose:   "signup",
 		UserID:    pgtype.UUID{},
+		EmailHash: pgtype.Text{String: h.emailCipher.HashEmail(email), Valid: true},
 		ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
 	})
 	if err != nil {
@@ -357,12 +358,12 @@ func TestCompleteSignUp(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing %s cookie", auth.AccessCookieName)
 		}
-		gotUserID, err := h.tokens.Parse(acc)
+		gotClaims, err := h.tokens.Parse(acc)
 		if err != nil {
 			t.Fatalf("parse issued access JWT: %v", err)
 		}
-		if gotUserID != user.ID {
-			t.Errorf("JWT subject = %q, want %q", gotUserID, user.ID)
+		if gotClaims.UserID != user.ID {
+			t.Errorf("JWT subject = %q, want %q", gotClaims.UserID, user.ID)
 		}
 
 		if _, err := h.queries.GetVerificationTokenByHash(ctx, crypto.HashToken(token)); !errors.Is(err, pgx.ErrNoRows) {

@@ -90,19 +90,26 @@ func (s *AuthService) SignUp(ctx context.Context, rawEmail string) error {
 		return err
 	}
 
-	token, err := s.emailCipher.Encrypt(email)
+	token, err := s.emailCipher.Encrypt(email, crypto.PurposeSignup)
 	if err != nil {
 		return err
 	}
+	emailHash := pgtype.Text{String: s.emailCipher.HashEmail(email), Valid: true}
 
-	_, err = s.repo.CreateVerificationToken(ctx, db.CreateVerificationTokenParams{
-		ID:        uuid.New(),
-		TokenHash: crypto.HashToken(token),
-		Purpose:   tokenPurposeSignup,
-		UserID:    pgtype.UUID{},
-		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(verificationTokenTTL), Valid: true},
+	return s.repo.WithinTx(ctx, func(q db.Querier) error {
+		if txErr := q.DeleteSignupVerificationTokensByEmailHash(ctx, emailHash); txErr != nil {
+			return txErr
+		}
+		_, txErr := q.CreateVerificationToken(ctx, db.CreateVerificationTokenParams{
+			ID:        uuid.New(),
+			TokenHash: crypto.HashToken(token),
+			Purpose:   tokenPurposeSignup,
+			UserID:    pgtype.UUID{},
+			EmailHash: emailHash,
+			ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(verificationTokenTTL), Valid: true},
+		})
+		return txErr
 	})
-	return err
 }
 
 // VerifyEmail checks that a verification token exists and has not expired.
@@ -113,9 +120,9 @@ func (s *AuthService) VerifyEmail(ctx context.Context, token string) (string, er
 		return "", ErrInvalidToken
 	}
 
-	email, err := s.emailCipher.Decrypt(token)
+	email, err := s.emailCipher.Decrypt(token, crypto.PurposeSignup)
 	if err != nil {
-		return "", err
+		return "", ErrInvalidToken
 	}
 	return normalizeEmail(email), nil
 }
@@ -138,9 +145,9 @@ func (s *AuthService) CompleteSignUp(ctx context.Context, token, name, password 
 		return SessionResult{}, invalidInput("invalid password: " + err.Error())
 	}
 
-	rawEmail, err := s.emailCipher.Decrypt(token)
+	rawEmail, err := s.emailCipher.Decrypt(token, crypto.PurposeSignup)
 	if err != nil {
-		return SessionResult{}, err
+		return SessionResult{}, ErrInvalidToken
 	}
 	email, err := validateAndNormalizeEmail(rawEmail)
 	if err != nil {
@@ -290,7 +297,7 @@ func (s *AuthService) RefreshSession(ctx context.Context, rawToken string) (Refr
 			return txErr
 		}
 
-		newAccess, txErr := s.tokens.Issue(user.ID)
+		newAccess, txErr := s.tokens.Issue(user.ID, user.TokenVersion)
 		if txErr != nil {
 			return txErr
 		}
@@ -337,7 +344,13 @@ func (s *AuthService) Logout(ctx context.Context, rawToken string) error {
 		if err != nil {
 			return err
 		}
-		return q.RevokeRefreshTokenFamily(ctx, rt.FamilyID)
+		if err := q.RevokeRefreshTokenFamily(ctx, rt.FamilyID); err != nil {
+			return err
+		}
+		if !rt.RevokedAt.Valid && !rt.ExpiresAt.Time.Before(time.Now()) {
+			return q.IncrementUserTokenVersion(ctx, rt.UserID)
+		}
+		return nil
 	})
 }
 
@@ -432,7 +445,7 @@ func (s *AuthService) GetMe(ctx context.Context, userID uuid.UUID) (User, error)
 }
 
 func (s *AuthService) issueSession(ctx context.Context, user db.User) (SessionResult, error) {
-	accessToken, err := s.tokens.Issue(user.ID)
+	accessToken, err := s.tokens.Issue(user.ID, user.TokenVersion)
 	if err != nil {
 		return SessionResult{}, err
 	}
