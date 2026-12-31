@@ -68,10 +68,12 @@ The dev server listens on port 5173 only. If it is taken, for instance by anothe
 
 The app calls the API under `/api` (`/api/bookmarks` for `/bookmarks`) so that API paths do not collide with page URLs. The backend mounts the API under `/api/` in both development and production; in production, setting `STATIC_DIR` makes the Go server also serve the built `frontend/dist` assets and SPA fallback from `/` on the same origin.
 
-To build and run the production container locally (using `vellichor_production` after `make db-up` and `make migrate-production`):
+To build and run the production container locally (using `vellichor_production`; `.env` and `PROD_DATABASE_URL` are required, and the `migrate` service runs automatically before `app` starts):
 
 ```sh
-docker compose --profile prod up --build
+make db-up
+PROD_DATABASE_URL=postgres://vellichor:vellichor@db:5432/vellichor_production?sslmode=disable \
+  docker compose --profile prod up --build
 ```
 
 To build a feature's page:
@@ -93,7 +95,7 @@ one database per environment:
 | --- | --- |
 | `vellichor_development` | `make dev`, through `DATABASE_URL` in `.env` |
 | `vellichor_test` | the Go tests (`make test`, `make backend-test`, CI), through `TEST_DATABASE_URL` |
-| `vellichor_production` | the production container (`docker compose --profile prod up --build`). Run `make db-up` and `make migrate-production` before starting it |
+| `vellichor_production` | the production container (`docker compose --profile prod up --build`). Requires `.env` and `PROD_DATABASE_URL`; the `migrate` service runs automatically before `app` starts |
 
 The project name is fixed, so every git worktree of this repository shares the same container and data volume.
 Port 5432 must be free, so stop any other PostgreSQL that publishes it before `make db-up`.

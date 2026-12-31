@@ -7,7 +7,7 @@ name: vellichor
 
 services:
   db:
-    image: postgres:17
+    image: postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
     environment:
       POSTGRES_USER: vellichor
       POSTGRES_PASSWORD: vellichor
@@ -25,20 +25,48 @@ services:
       timeout: 5s
       retries: 5
 
+  migrate:
+    profiles: ["prod"]
+    image: vellichor:local
+    build: .
+    command: ["migrate"]
+    restart: "no"
+    environment:
+      # Intentionally defaults to empty so Compose v5 does not fail when parsing
+      # the inactive prod profile, while overriding any DATABASE_URL in .env.
+      # The migrate subcommand fails fast if DATABASE_URL is empty.
+      DATABASE_URL: ${PROD_DATABASE_URL:-}
+    depends_on:
+      db:
+        condition: service_healthy
+
   app:
     profiles: ["prod"]
+    image: vellichor:local
     build: .
+    restart: unless-stopped
+    cpus: "1.0"
+    mem_limit: 512m
     ports:
       - "127.0.0.1:8080:8080"
     env_file:
       - path: .env
-        required: false
+        required: true
     environment:
-      # Override host-side 127.0.0.1 in .env with the compose service name.
-      DATABASE_URL: ${PROD_DATABASE_URL:-postgres://vellichor:vellichor@db:5432/vellichor_production?sslmode=disable}
+      # Override host-side DATABASE_URL in .env with PROD_DATABASE_URL (empty
+      # when unset so the server fails fast rather than falling back).
+      DATABASE_URL: ${PROD_DATABASE_URL:-}
+    healthcheck:
+      test: ["CMD", "/server", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   postgres_data:
