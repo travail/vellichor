@@ -1,6 +1,6 @@
 -- name: CreateBookmark :one
-INSERT INTO bookmarks (id, user_id, page_id, rate, note, is_public)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO bookmarks (id, user_id, page_id, rate, note, custom_title, custom_description, is_public)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING *;
 
 -- name: GetBookmarkWithPageByIDAndUserIDForUpdate :one

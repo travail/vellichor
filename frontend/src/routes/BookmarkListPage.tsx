@@ -32,6 +32,8 @@ export function BookmarkListPage() {
   const hasPendingMeta = Boolean(data?.items.some((item) => item.page.metaStatus === 'pending'))
   const pollCountRef = useRef(0)
 
+  // Note: silentReload swallows transient errors without changing `data`, so
+  // polling intentionally stops after a failed poll until the next load.
   useEffect(() => {
     if (!hasPendingMeta) {
       pollCountRef.current = 0

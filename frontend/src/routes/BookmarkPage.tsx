@@ -211,7 +211,7 @@ export function BookmarkPage() {
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<ApiError>()
   const [failedFaviconUrl, setFailedFaviconUrl] = useState<string>()
-  const { data, error, loading, reload, silentReload } = useApiResource(
+  const { data, error, loading, reload, silentReload, setData } = useApiResource(
     (signal) => getBookmark(id, signal),
     [id],
     { cacheKey: bookmarkDetailCacheKey(id) },
@@ -222,6 +222,12 @@ export function BookmarkPage() {
   const isPendingMeta = data?.page.metaStatus === 'pending'
   const pollCountRef = useRef(0)
 
+  useEffect(() => {
+    pollCountRef.current = 0
+  }, [id])
+
+  // Note: silentReload swallows transient errors without changing `data`, so
+  // polling intentionally stops after a failed poll until the next manual load.
   useEffect(() => {
     if (!isPendingMeta) {
       pollCountRef.current = 0
@@ -242,7 +248,6 @@ export function BookmarkPage() {
     try {
       const updated = await refreshBookmarkMeta(data.id)
       invalidateBookmarksCache()
-      setCachedResource(bookmarkDetailCacheKey(data.id), updated)
       pollCountRef.current = 0
       showToast(
         updated.page.metaStatus === 'pending'
@@ -250,7 +255,9 @@ export function BookmarkPage() {
           : 'Metadata refresh is temporarily skipped due to cooldown.',
       )
       if (isMounted()) {
-        silentReload()
+        setData(updated)
+      } else {
+        setCachedResource(bookmarkDetailCacheKey(data.id), updated)
       }
     } catch (caught) {
       if (!isMounted()) return

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Bookmark } from '../api/bookmarks'
 import { bookmarkDetailCacheKey, getCachedResource, setCachedResource } from '../api/resourceCache'
 import { AuthContext, type AuthState } from '../auth/auth-context'
@@ -48,6 +48,10 @@ function renderPage(...responses: (Response | Error)[]) {
   )
   return { fetch, router }
 }
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 const found = () => Response.json(bookmark)
 const noContent = () => new Response(null, { status: 204 })
@@ -259,19 +263,63 @@ describe('BookmarkPage', () => {
     })
   })
 
-  it('schedules metadata refresh without leaving the page', async () => {
+  it('schedules metadata refresh without leaving the page or sending an extra GET', async () => {
     const pendingBookmark: Bookmark = {
       ...bookmark,
       page: { ...bookmark.page, metaStatus: 'pending' },
     }
-    const { fetch, router } = renderPage(found(), Response.json(pendingBookmark), Response.json(pendingBookmark))
+    const { fetch, router } = renderPage(found(), Response.json(pendingBookmark))
     await loaded()
 
     click('Refresh metadata')
 
     expect(await screen.findByRole('status')).toHaveTextContent('Metadata refresh scheduled.')
     expect(router.state.location.pathname).toBe('/bookmarks/b1')
+    expect(fetch).toHaveBeenCalledTimes(2)
     expect(fetch.mock.calls[1][0]).toBe('/api/bookmarks/b1/refresh-meta')
     expect(fetch.mock.calls[1][1].method).toBe('POST')
+  })
+
+  it('polls while metadata is pending and stops once fetched', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const pendingBookmark: Bookmark = {
+      ...bookmark,
+      page: { ...bookmark.page, metaStatus: 'pending' },
+    }
+    const fetchedBookmark: Bookmark = {
+      ...bookmark,
+      page: { ...bookmark.page, metaStatus: 'fetched', title: 'Fetched title' },
+    }
+    const { fetch } = renderPage(Response.json(pendingBookmark), Response.json(fetchedBookmark))
+    await loaded()
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000)
+    })
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('heading', { name: 'Fetched title' })).toBeInTheDocument()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_000)
+    })
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops polling when unmounted while metadata is pending', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const pendingBookmark: Bookmark = {
+      ...bookmark,
+      page: { ...bookmark.page, metaStatus: 'pending' },
+    }
+    const { fetch, router } = renderPage(Response.json(pendingBookmark))
+    await loaded()
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    await act(() => router.navigate('/other'))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_000)
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 })

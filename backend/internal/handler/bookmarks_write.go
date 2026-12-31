@@ -31,7 +31,8 @@ func (h *Handler) CreateBookmark(ctx context.Context, req *api.BookmarkInput) (a
 	return &res, nil
 }
 
-// UpdateBookmark replaces the tags, rate, note and visibility of one bookmark.
+// UpdateBookmark replaces the tags, rate, note, customTitle, customDescription
+// and visibility of one bookmark.
 func (h *Handler) UpdateBookmark(ctx context.Context, req *api.BookmarkInput, params api.UpdateBookmarkParams) (api.UpdateBookmarkRes, error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {

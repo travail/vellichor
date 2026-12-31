@@ -13,18 +13,20 @@ import (
 )
 
 const createBookmark = `-- name: CreateBookmark :one
-INSERT INTO bookmarks (id, user_id, page_id, rate, note, is_public)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO bookmarks (id, user_id, page_id, rate, note, custom_title, custom_description, is_public)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING id, user_id, page_id, rate, is_public, created_at, updated_at, note, custom_title, custom_description
 `
 
 type CreateBookmarkParams struct {
-	ID       uuid.UUID   `json:"id"`
-	UserID   uuid.UUID   `json:"user_id"`
-	PageID   uuid.UUID   `json:"page_id"`
-	Rate     pgtype.Int2 `json:"rate"`
-	Note     pgtype.Text `json:"note"`
-	IsPublic bool        `json:"is_public"`
+	ID                uuid.UUID   `json:"id"`
+	UserID            uuid.UUID   `json:"user_id"`
+	PageID            uuid.UUID   `json:"page_id"`
+	Rate              pgtype.Int2 `json:"rate"`
+	Note              pgtype.Text `json:"note"`
+	CustomTitle       pgtype.Text `json:"custom_title"`
+	CustomDescription pgtype.Text `json:"custom_description"`
+	IsPublic          bool        `json:"is_public"`
 }
 
 func (q *Queries) CreateBookmark(ctx context.Context, arg CreateBookmarkParams) (Bookmark, error) {
@@ -34,6 +36,8 @@ func (q *Queries) CreateBookmark(ctx context.Context, arg CreateBookmarkParams) 
 		arg.PageID,
 		arg.Rate,
 		arg.Note,
+		arg.CustomTitle,
+		arg.CustomDescription,
 		arg.IsPublic,
 	)
 	var i Bookmark

@@ -224,7 +224,7 @@ func (w *Worker) recordFailure(ctx context.Context, pageID uuid.UUID, currentAtt
 		MaxAttempts: w.maxAttempts,
 		NextRetryAt: nextRetry,
 	}); err != nil && !errors.Is(err, context.Canceled) {
-		slog.ErrorContext(ctx, "pagemeta: update page metadata failed failed",
+		slog.ErrorContext(ctx, "pagemeta: record failed attempt failed",
 			"page_id", pageID,
 			"error", err,
 		)

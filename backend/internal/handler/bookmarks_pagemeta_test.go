@@ -3,8 +3,10 @@ package handler
 import (
 	"context"
 	"errors"
+	"io"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 
@@ -288,6 +290,58 @@ func TestRefreshBookmarkMeta(t *testing.T) {
 	if page.MetaStatus != "fetched" || page.Title.String != "Refreshed title" {
 		t.Errorf("after refresh worker: status=%q title=%q, want fetched / Refreshed title", page.MetaStatus, page.Title.String)
 	}
+
+	// Edge cases for pending pages:
+	// (a) Initial pending wait (meta_attempts=0, meta_next_retry_at=NULL) is skipped.
+	if _, err := h.pool.Exec(context.Background(),
+		"UPDATE pages SET meta_status = 'pending', meta_attempts = 0, meta_next_retry_at = NULL, meta_fetched_at = NULL WHERE id = $1",
+		b.Page.ID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	res, err = h.RefreshBookmarkMeta(ownerCtx, api.RefreshBookmarkMetaParams{ID: b.ID})
+	if err != nil {
+		t.Fatalf("RefreshBookmarkMeta(initial pending): %v", err)
+	}
+	if got := res.(*api.Bookmark); got.Page.MetaStatus.Value != api.PageMetaStatusPending {
+		t.Errorf("initial pending metaStatus = %q, want pending", got.Page.MetaStatus.Value)
+	}
+
+	// (b) 3rd attempt active lease right after 10m backoff expires must NOT be reset.
+	if _, err := h.pool.Exec(context.Background(),
+		"UPDATE pages SET meta_status = 'pending', meta_attempts = 2, meta_next_retry_at = NOW() + INTERVAL '55 seconds', meta_fetched_at = NOW() - INTERVAL '10 minutes' WHERE id = $1",
+		b.Page.ID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	res, err = h.RefreshBookmarkMeta(ownerCtx, api.RefreshBookmarkMetaParams{ID: b.ID})
+	if err != nil {
+		t.Fatalf("RefreshBookmarkMeta(active lease): %v", err)
+	}
+	_ = res
+	page = storedPage(t, h, pageURL)
+	if page.MetaAttempts != 2 || !page.MetaNextRetryAt.Valid {
+		t.Errorf("active lease page was unexpectedly reset: attempts=%d next_retry_at_valid=%v", page.MetaAttempts, page.MetaNextRetryAt.Valid)
+	}
+
+	// (c) Backoff wait beyond lease window after cooldown IS reset to immediate retry.
+	if _, err := h.pool.Exec(context.Background(),
+		"UPDATE pages SET meta_status = 'pending', meta_attempts = 2, meta_next_retry_at = NOW() + INTERVAL '10 minutes', meta_fetched_at = NOW() - INTERVAL '2 minutes' WHERE id = $1",
+		b.Page.ID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	res, err = h.RefreshBookmarkMeta(ownerCtx, api.RefreshBookmarkMetaParams{ID: b.ID})
+	if err != nil {
+		t.Fatalf("RefreshBookmarkMeta(backoff wait): %v", err)
+	}
+	if got := res.(*api.Bookmark); got.Page.MetaStatus.Value != api.PageMetaStatusPending {
+		t.Errorf("backoff wait metaStatus = %q, want pending", got.Page.MetaStatus.Value)
+	}
+	page = storedPage(t, h, pageURL)
+	if page.MetaAttempts != 0 || page.MetaNextRetryAt.Valid {
+		t.Errorf("backoff wait page was not reset: attempts=%d next_retry_at_valid=%v", page.MetaAttempts, page.MetaNextRetryAt.Valid)
+	}
 }
 
 func TestBookmarkCustomTitleAndDescription(t *testing.T) {
@@ -340,14 +394,50 @@ func TestBookmarkCustomTitleAndDescription(t *testing.T) {
 		t.Errorf("shared page.title = %q, want Original Title", v)
 	}
 
-	// Search hits customTitle.
-	listRes, err := h.ListBookmarks(ctx, api.ListBookmarksParams{Q: api.NewOptString("Alice Custom")})
+	// Search hits customTitle and customDescription.
+	for _, query := range []string{"Alice Custom", "Custom Desc"} {
+		listRes, err := h.ListBookmarks(ctx, api.ListBookmarksParams{Q: api.NewOptString(query)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		list := listRes.(*api.BookmarkList)
+		if list.Total != 1 || list.Items[0].ID != aliceB.ID {
+			t.Errorf("search by %q got total=%d items=%v, want 1 (%s)", query, list.Total, list.Items, aliceB.ID)
+		}
+	}
+
+	// Export uses customTitle / customDescription overrides.
+	expRes, err := h.ExportBookmarks(ctx)
+	if err != nil {
+		t.Fatalf("ExportBookmarks: %v", err)
+	}
+	expBody, err := io.ReadAll(expRes.(*api.ExportBookmarksOKHeaders).Response.Data)
+	if err != nil {
+		t.Fatalf("ReadAll export: %v", err)
+	}
+	expHTML := string(expBody)
+	if !strings.Contains(expHTML, "Alice Custom Title") || !strings.Contains(expHTML, "Alice") {
+		t.Errorf("export HTML missing overrides: %s", expHTML)
+	}
+
+	// Public list exposes customTitle / customDescription while omitting note.
+	aliceUser, err := h.queries.GetUserByID(context.Background(), alice)
 	if err != nil {
 		t.Fatal(err)
 	}
-	list := listRes.(*api.BookmarkList)
-	if list.Total != 1 || list.Items[0].ID != aliceB.ID {
-		t.Errorf("search by customTitle got total=%d items=%v, want 1 (%s)", list.Total, list.Items, aliceB.ID)
+	pubRes, err := h.ListUserBookmarks(context.Background(), api.ListUserBookmarksParams{Username: aliceUser.Name})
+	if err != nil {
+		t.Fatalf("ListUserBookmarks: %v", err)
+	}
+	pubList := pubRes.(*api.BookmarkList)
+	if pubList.Total != 1 || pubList.Items[0].CustomTitle.Value != "Alice Custom Title" {
+		t.Errorf("public list missing customTitle: %+v", pubList.Items)
+	}
+	if pubList.Items[0].CustomDescription.Value != "Alice\nCustom Desc" {
+		t.Errorf("public list missing customDescription: %+v", pubList.Items)
+	}
+	if pubList.Items[0].Note.IsSet() && !pubList.Items[0].Note.IsNull() {
+		t.Errorf("public list must omit note, got %+v", pubList.Items[0].Note)
 	}
 
 	// Clearing with blank strings stores NULL.

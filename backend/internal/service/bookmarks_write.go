@@ -41,12 +41,14 @@ func (s *BookmarkService) Create(ctx context.Context, userID uuid.UUID, req Book
 		}
 
 		bookmark, txErr = q.CreateBookmark(ctx, db.CreateBookmarkParams{
-			ID:       uuid.New(),
-			UserID:   userID,
-			PageID:   page.ID,
-			Rate:     input.rate,
-			Note:     input.note,
-			IsPublic: req.IsPublic,
+			ID:                uuid.New(),
+			UserID:            userID,
+			PageID:            page.ID,
+			Rate:              input.rate,
+			Note:              input.note,
+			CustomTitle:       input.customTitle,
+			CustomDescription: input.customDescription,
+			IsPublic:          req.IsPublic,
 		})
 		if txErr != nil {
 			if repository.IsUniqueViolation(txErr, repository.BookmarksUserPageKey) {
