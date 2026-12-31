@@ -13,7 +13,7 @@ const signedInAuth: AuthState = {
   user: { id: 'u1', name: 'tester', createdAt: '2026-01-02T03:04:05Z', updatedAt: '2026-01-02T03:04:05Z' },
 }
 
-function renderPage(response?: Response) {
+function renderPage(response?: Response, initialEntry = '/bookmarks/new') {
   const fetch = vi.fn().mockResolvedValue(response)
   vi.stubGlobal('fetch', fetch)
   const router = createMemoryRouter(
@@ -22,7 +22,7 @@ function renderPage(response?: Response) {
       { path: '/bookmarks/new', element: <NewBookmarkPage /> },
       { path: '/other', element: <h1>other</h1> },
     ],
-    { initialEntries: ['/bookmarks/new'] },
+    { initialEntries: [initialEntry] },
   )
   render(
     <QueryClientProvider client={queryClient}>
@@ -75,6 +75,7 @@ describe('NewBookmarkPage', () => {
     expect(init.method).toBe('POST')
     expect(JSON.parse(init.body)).toEqual({
       url: 'https://example.com/a',
+      customTitle: null,
       tags: ['go', 'a,b'],
       rate: 4,
       note: 'Read later',
@@ -91,11 +92,43 @@ describe('NewBookmarkPage', () => {
     await screen.findByRole('heading', { name: 'list' })
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
       url: 'https://example.com/a',
+      customTitle: null,
       tags: [],
       rate: null,
       note: null,
       isPublic: false,
     })
+  })
+
+  it('prefills URL and sanitized title from query parameters', async () => {
+    const longEmojiTitle = '  Hello\n\tWorld ' + '😀'.repeat(260)
+    const entry = `/bookmarks/new?url=${encodeURIComponent('https://example.com/from-query')}&title=${encodeURIComponent(longEmojiTitle)}`
+    const { fetch } = renderPage(Response.json({}, { status: 201 }), entry)
+
+    expect(screen.getByLabelText('URL')).toHaveValue('https://example.com/from-query')
+    const titleInput = screen.getByLabelText(/^Title/) as HTMLInputElement
+    expect([...titleInput.value]).toHaveLength(255)
+    expect(titleInput.value.startsWith('Hello World ')).toBe(true)
+
+    save()
+
+    await screen.findByRole('heading', { name: 'list' })
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+      url: 'https://example.com/from-query',
+      customTitle: titleInput.value,
+      tags: [],
+      rate: null,
+      note: null,
+      isPublic: false,
+    })
+  })
+
+  it('ignores non-http(s) url query parameters', () => {
+    const entry = `/bookmarks/new?url=${encodeURIComponent('javascript:alert(1)')}&title=${encodeURIComponent('Safe Title')}`
+    renderPage(undefined, entry)
+
+    expect(screen.getByLabelText('URL')).toHaveValue('')
+    expect(screen.getByLabelText(/^Title/)).toHaveValue('Safe Title')
   })
 
   it('shows the public page hint only while Public is checked', () => {

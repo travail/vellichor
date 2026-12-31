@@ -56,6 +56,12 @@ type Handler interface {
 	//
 	// POST /auth/password-reset/confirm
 	ConfirmPasswordReset(ctx context.Context, req *PasswordResetConfirmInput) (ConfirmPasswordResetRes, error)
+	// CreateAPIToken implements createAPIToken operation.
+	//
+	// Create an API token.
+	//
+	// POST /tokens
+	CreateAPIToken(ctx context.Context, req *CreateAPITokenInput) (CreateAPITokenRes, error)
 	// CreateBookmark implements createBookmark operation.
 	//
 	// Create a bookmark.
@@ -113,6 +119,12 @@ type Handler interface {
 	//
 	// POST /bookmarks/import
 	ImportBookmarks(ctx context.Context, req *ImportBookmarksReq) (ImportBookmarksRes, error)
+	// ListAPITokens implements listAPITokens operation.
+	//
+	// List API tokens.
+	//
+	// GET /tokens
+	ListAPITokens(ctx context.Context) (ListAPITokensRes, error)
 	// ListBookmarks implements listBookmarks operation.
 	//
 	// List bookmarks.
@@ -179,6 +191,12 @@ type Handler interface {
 	//
 	// POST /auth/password-reset
 	RequestPasswordReset(ctx context.Context, req *PasswordResetRequestInput) (RequestPasswordResetRes, error)
+	// RevokeAPIToken implements revokeAPIToken operation.
+	//
+	// Revoke an API token.
+	//
+	// DELETE /tokens/{id}
+	RevokeAPIToken(ctx context.Context, params RevokeAPITokenParams) (RevokeAPITokenRes, error)
 	// SignIn implements signIn operation.
 	//
 	// Sign in with email and password.

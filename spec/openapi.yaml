@@ -20,6 +20,9 @@ components:
       type: apiKey
       in: cookie
       name: vellichor_access
+    bearerAuth:
+      type: http
+      scheme: bearer
 
   schemas:
     Page:
@@ -669,6 +672,97 @@ components:
         state:
           type: string
 
+    APITokenScope:
+      type: string
+      enum:
+        - bookmarks:read
+        - bookmarks:write
+
+    APIToken:
+      type: object
+      required:
+        - id
+        - name
+        - tokenPrefix
+        - scopes
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        tokenPrefix:
+          type: string
+          description: Short non-secret prefix identifying the token.
+        scopes:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/APITokenScope"
+        expiresAt:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: "null"
+        lastUsedAt:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: "null"
+        revokedAt:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: "null"
+        createdAt:
+          type: string
+          format: date-time
+
+    APITokenList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/APIToken"
+
+    CreateAPITokenInput:
+      type: object
+      required:
+        - name
+        - scopes
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        scopes:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/APITokenScope"
+        expiresInDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+          description: Optional token lifetime in days. Omit for no expiration.
+
+    CreateAPITokenResponse:
+      type: object
+      required:
+        - token
+        - apiToken
+      properties:
+        token:
+          type: string
+          description: Plaintext token value. Returned only once at creation time.
+        apiToken:
+          $ref: "#/components/schemas/APIToken"
+
     Error:
       type: object
       required:
@@ -1141,10 +1235,94 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /tokens:
+    get:
+      summary: List API tokens
+      operationId: listAPITokens
+      responses:
+        "200":
+          description: List of the authenticated user's API tokens
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APITokenList"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    post:
+      summary: Create an API token
+      operationId: createAPIToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAPITokenInput"
+      responses:
+        "201":
+          description: The created API token and its one-time plaintext value
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateAPITokenResponse"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Active API token limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /tokens/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+
+    delete:
+      summary: Revoke an API token
+      operationId: revokeAPIToken
+      responses:
+        "204":
+          description: Token revoked (idempotent if already revoked)
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /tags:
     get:
       summary: List tags
       operationId: listTags
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - name: q
           in: query
@@ -1166,6 +1344,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Insufficient token scope
           content:
             application/json:
               schema:
@@ -1329,6 +1513,9 @@ paths:
     get:
       summary: List bookmarks
       operationId: listBookmarks
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - name: page
           in: query
@@ -1394,10 +1581,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: Insufficient token scope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
     post:
       summary: Create a bookmark
       operationId: createBookmark
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -1419,6 +1615,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Insufficient token scope
           content:
             application/json:
               schema:
@@ -1528,6 +1730,9 @@ paths:
         requested format: Netscape bookmark HTML (default), JSON (all bookmark
         and page fields), or CSV (RFC 4180).
       operationId: exportBookmarks
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       parameters:
         - name: format
           in: query
@@ -1572,6 +1777,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: Insufficient token scope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /bookmarks/import:
     post:
@@ -1581,6 +1792,9 @@ paths:
         vellichor JSON export file (version 1). Invalid rows are isolated and
         reported in the response errors array without rolling back valid rows.
       operationId: importBookmarks
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -1624,6 +1838,12 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Insufficient token scope
           content:
             application/json:
               schema:
@@ -1697,6 +1917,9 @@ paths:
     get:
       summary: Get a bookmark
       operationId: getBookmark
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       responses:
         "200":
           description: A bookmark
@@ -1706,6 +1929,12 @@ paths:
                 $ref: "#/components/schemas/Bookmark"
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Insufficient token scope
           content:
             application/json:
               schema:
@@ -1720,6 +1949,9 @@ paths:
     put:
       summary: Update a bookmark
       operationId: updateBookmark
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -1745,6 +1977,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: Insufficient token scope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: Not found
           content:
@@ -1755,11 +1993,20 @@ paths:
     delete:
       summary: Delete a bookmark
       operationId: deleteBookmark
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       responses:
         "204":
           description: Successfully deleted
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Insufficient token scope
           content:
             application/json:
               schema:
@@ -1783,6 +2030,9 @@ paths:
     post:
       summary: Schedule an asynchronous metadata refresh for the bookmark's page
       operationId: refreshBookmarkMeta
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
       responses:
         "202":
           description: Refresh accepted (metaStatus reflects actual DB state if skipped due to cooldown or active lease)
@@ -1792,6 +2042,12 @@ paths:
                 $ref: "#/components/schemas/Bookmark"
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Insufficient token scope
           content:
             application/json:
               schema:

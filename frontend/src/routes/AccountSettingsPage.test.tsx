@@ -55,6 +55,7 @@ describe('AccountSettingsPage', () => {
         return Response.json({ id: 'u1', name: 'alice', createdAt: '', updatedAt: '' })
       }
       if (url === '/api/users/me/account') return Response.json(passwordAccount)
+      if (url === '/api/tokens') return Response.json({ items: [] })
       if (url === '/api/auth/refresh') {
         refreshCalls += 1
         return new Response(null, { status: 401 })

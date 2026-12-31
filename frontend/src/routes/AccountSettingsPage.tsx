@@ -12,7 +12,9 @@ import {
   usernameProblem,
 } from '../auth/authValidation'
 import { useIsMounted } from '../auth/useIsMounted'
+import { ApiTokensSection } from '../components/ApiTokensSection'
 import { BookmarkDataSection } from '../components/BookmarkDataSection'
+import { BookmarkletSection } from '../components/BookmarkletSection'
 import { ErrorNotice } from '../components/ErrorNotice'
 import { PageSkeleton } from '../components/Skeleton'
 import { dangerButtonClass, inputClass, primaryButtonClass } from '../components/ui'
@@ -230,6 +232,10 @@ export function AccountSettingsPage() {
       </section>
 
       <BookmarkDataSection />
+
+      <BookmarkletSection />
+
+      <ApiTokensSection />
 
       <section className="space-y-3 rounded border border-danger-line p-4">
         <h2 className="text-lg font-medium text-danger-text">Delete account</h2>

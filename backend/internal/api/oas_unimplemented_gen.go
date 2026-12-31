@@ -85,6 +85,15 @@ func (UnimplementedHandler) ConfirmPasswordReset(ctx context.Context, req *Passw
 	return r, ht.ErrNotImplemented
 }
 
+// CreateAPIToken implements createAPIToken operation.
+//
+// Create an API token.
+//
+// POST /tokens
+func (UnimplementedHandler) CreateAPIToken(ctx context.Context, req *CreateAPITokenInput) (r CreateAPITokenRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // CreateBookmark implements createBookmark operation.
 //
 // Create a bookmark.
@@ -166,6 +175,15 @@ func (UnimplementedHandler) GetMyAccount(ctx context.Context) (r GetMyAccountRes
 //
 // POST /bookmarks/import
 func (UnimplementedHandler) ImportBookmarks(ctx context.Context, req *ImportBookmarksReq) (r ImportBookmarksRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// ListAPITokens implements listAPITokens operation.
+//
+// List API tokens.
+//
+// GET /tokens
+func (UnimplementedHandler) ListAPITokens(ctx context.Context) (r ListAPITokensRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
@@ -265,6 +283,15 @@ func (UnimplementedHandler) RequestEmailChange(ctx context.Context, req *EmailCh
 //
 // POST /auth/password-reset
 func (UnimplementedHandler) RequestPasswordReset(ctx context.Context, req *PasswordResetRequestInput) (r RequestPasswordResetRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// RevokeAPIToken implements revokeAPIToken operation.
+//
+// Revoke an API token.
+//
+// DELETE /tokens/{id}
+func (UnimplementedHandler) RevokeAPIToken(ctx context.Context, params RevokeAPITokenParams) (r RevokeAPITokenRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
 

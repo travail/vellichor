@@ -33,6 +33,11 @@ export const accountKeys = {
   me: () => ['account', 'me'] as const,
 }
 
+export const apiTokenKeys = {
+  all: ['api-tokens'] as const,
+  list: () => ['api-tokens', 'list'] as const,
+}
+
 export const signUpKeys = {
   verify: (token: string) => ['signup', 'verify', token] as const,
 }

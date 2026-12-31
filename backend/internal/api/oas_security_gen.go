@@ -13,6 +13,8 @@ import (
 
 // SecurityHandler is handler for security parameters.
 type SecurityHandler interface {
+	// HandleBearerAuth handles bearerAuth security.
+	HandleBearerAuth(ctx context.Context, operationName OperationName, t BearerAuth) (context.Context, error)
 	// HandleCookieAuth handles cookieAuth security.
 	HandleCookieAuth(ctx context.Context, operationName OperationName, t CookieAuth) (context.Context, error)
 }
@@ -32,12 +34,47 @@ func findAuthorization(h http.Header, prefix string) (string, bool) {
 	return "", false
 }
 
+// operationRolesBearerAuth is a private map storing roles per operation.
+var operationRolesBearerAuth = map[string][]string{
+	CreateBookmarkOperation:      []string{},
+	DeleteBookmarkOperation:      []string{},
+	ExportBookmarksOperation:     []string{},
+	GetBookmarkOperation:         []string{},
+	ImportBookmarksOperation:     []string{},
+	ListBookmarksOperation:       []string{},
+	ListTagsOperation:            []string{},
+	RefreshBookmarkMetaOperation: []string{},
+	UpdateBookmarkOperation:      []string{},
+}
+
+// GetRolesForBearerAuth returns the required roles for the given operation.
+//
+// This is useful for authorization scenarios where you need to know which roles
+// are required for an operation.
+//
+// Example:
+//
+//	requiredRoles := GetRolesForBearerAuth(AddPetOperation)
+//
+// Returns nil if the operation has no role requirements or if the operation is unknown.
+func GetRolesForBearerAuth(operation string) []string {
+	roles, ok := operationRolesBearerAuth[operation]
+	if !ok {
+		return nil
+	}
+	// Return a copy to prevent external modification
+	result := make([]string, len(roles))
+	copy(result, roles)
+	return result
+}
+
 // operationRolesCookieAuth is a private map storing roles per operation.
 var operationRolesCookieAuth = map[string][]string{
 	BulkDeleteBookmarksOperation:          []string{},
 	BulkUpdateBookmarkTagsOperation:       []string{},
 	BulkUpdateBookmarkVisibilityOperation: []string{},
 	ConfirmEmailChangeOperation:           []string{},
+	CreateAPITokenOperation:               []string{},
 	CreateBookmarkOperation:               []string{},
 	DeleteBookmarkOperation:               []string{},
 	DeleteMeOperation:                     []string{},
@@ -47,6 +84,7 @@ var operationRolesCookieAuth = map[string][]string{
 	GetMeOperation:                        []string{},
 	GetMyAccountOperation:                 []string{},
 	ImportBookmarksOperation:              []string{},
+	ListAPITokensOperation:                []string{},
 	ListBookmarksOperation:                []string{},
 	ListManagedTagsOperation:              []string{},
 	ListTagsOperation:                     []string{},
@@ -54,6 +92,7 @@ var operationRolesCookieAuth = map[string][]string{
 	RefreshBookmarkMetaOperation:          []string{},
 	RenameTagOperation:                    []string{},
 	RequestEmailChangeOperation:           []string{},
+	RevokeAPITokenOperation:               []string{},
 	UpdateBookmarkOperation:               []string{},
 	UpdateMeOperation:                     []string{},
 }
@@ -77,6 +116,23 @@ func GetRolesForCookieAuth(operation string) []string {
 	result := make([]string, len(roles))
 	copy(result, roles)
 	return result
+}
+
+func (s *Server) securityBearerAuth(ctx context.Context, operationName OperationName, req *http.Request) (context.Context, bool, error) {
+	var t BearerAuth
+	token, ok := findAuthorization(req.Header, "Bearer")
+	if !ok {
+		return ctx, false, nil
+	}
+	t.Token = token
+	t.Roles = operationRolesBearerAuth[operationName]
+	rctx, err := s.sec.HandleBearerAuth(ctx, operationName, t)
+	if errors.Is(err, ogenerrors.ErrSkipServerSecurity) {
+		return nil, false, nil
+	} else if err != nil {
+		return nil, false, err
+	}
+	return rctx, true, err
 }
 
 func (s *Server) securityCookieAuth(ctx context.Context, operationName OperationName, req *http.Request) (context.Context, bool, error) {
@@ -104,10 +160,20 @@ func (s *Server) securityCookieAuth(ctx context.Context, operationName Operation
 
 // SecuritySource is provider of security values (tokens, passwords, etc.).
 type SecuritySource interface {
+	// BearerAuth provides bearerAuth security value.
+	BearerAuth(ctx context.Context, operationName OperationName) (BearerAuth, error)
 	// CookieAuth provides cookieAuth security value.
 	CookieAuth(ctx context.Context, operationName OperationName) (CookieAuth, error)
 }
 
+func (s *Client) securityBearerAuth(ctx context.Context, operationName OperationName, req *http.Request) error {
+	t, err := s.sec.BearerAuth(ctx, operationName)
+	if err != nil {
+		return errors.Wrap(err, "security source \"BearerAuth\"")
+	}
+	req.Header.Set("Authorization", "Bearer "+t.Token)
+	return nil
+}
 func (s *Client) securityCookieAuth(ctx context.Context, operationName OperationName, req *http.Request) error {
 	t, err := s.sec.CookieAuth(ctx, operationName)
 	if err != nil {
