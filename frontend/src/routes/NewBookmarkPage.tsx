@@ -1,9 +1,10 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { asApiError } from '../api/asApiError'
 import { createBookmark, type BookmarkInput } from '../api/bookmarks'
 import { ApiError } from '../api/client'
-import { invalidateBookmarksCache } from '../api/resourceCache'
+import { invalidateBookmarksQueries } from '../api/queryKeys'
 import { useIsMounted } from '../auth/useIsMounted'
 import { BookmarkFields } from '../components/BookmarkFields'
 import { mergeDraftTag, readBookmarkFields, validateBookmarkFields } from '../components/bookmarkForm'
@@ -25,42 +26,51 @@ function validate(input: BookmarkInput): string | undefined {
 
 export function NewBookmarkPage() {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { showToast } = useToast()
   const [tags, setTags] = useState<string[]>([])
   const [tagDraft, setTagDraft] = useState('')
   const [tagComposing, setTagComposing] = useState(false)
   const [isPublic, setPublic] = useState(false)
-  const [error, setError] = useState<ApiError>()
-  const [submitting, setSubmitting] = useState(false)
+  const [validationError, setValidationError] = useState<ApiError>()
   const isMounted = useIsMounted()
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  const createMutation = useMutation({
+    mutationFn: (input: BookmarkInput) => createBookmark(input),
+    // Hook-level callbacks still run after unmount so caches and feedback update.
+    onSuccess: () => {
+      void invalidateBookmarksQueries(queryClient)
+      showToast('Bookmark saved.')
+      if (isMounted()) navigate('/')
+    },
+  })
+
+  const error =
+    validationError ??
+    (createMutation.error
+      ? (() => {
+          const failure = asApiError(createMutation.error)
+          return failure.status === 409 ? new ApiError(409, 'You have already bookmarked this URL.') : failure
+        })()
+      : undefined)
+  const submitting = createMutation.isPending
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const nextTags = tagComposing ? tags : mergeDraftTag(tags, tagDraft)
     const input = readForm(event.currentTarget, nextTags)
     const message = validate(input)
     if (message) {
-      setError(new ApiError(400, message))
+      createMutation.reset()
+      setValidationError(new ApiError(400, message))
       return
     }
     if (nextTags !== tags) {
       setTags(nextTags)
       setTagDraft('')
     }
-    setError(undefined)
-    setSubmitting(true)
-    try {
-      await createBookmark(input)
-      // Always invalidate cache and notify even if the user navigated away mid-request.
-      invalidateBookmarksCache()
-      showToast('Bookmark saved.')
-      if (isMounted()) navigate('/')
-    } catch (caught) {
-      if (!isMounted()) return
-      const failure = asApiError(caught)
-      setError(failure.status === 409 ? new ApiError(409, 'You have already bookmarked this URL.') : failure)
-      setSubmitting(false)
-    }
+    setValidationError(undefined)
+    createMutation.mutate(input)
   }
 
   return (

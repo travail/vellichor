@@ -1,6 +1,8 @@
+import { QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { queryClient } from '../api/queryClient'
 import { BookmarkListPage } from './BookmarkListPage'
 
 function renderAt(path: string) {
@@ -11,7 +13,11 @@ function renderAt(path: string) {
     ],
     { initialEntries: [path] },
   )
-  render(<RouterProvider router={router} />)
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
   return router
 }
 
@@ -98,7 +104,11 @@ describe('BookmarkListPage', () => {
       ],
       { initialEntries: ['/?page=2'] },
     )
-    render(<RouterProvider router={router} />)
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
 
     fireEvent.click(await screen.findByRole('link', { name: 'Edit Title 21' }))
 

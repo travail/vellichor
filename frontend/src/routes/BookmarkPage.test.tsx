@@ -1,8 +1,10 @@
+import { QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Bookmark } from '../api/bookmarks'
-import { bookmarkDetailCacheKey, getCachedResource, setCachedResource } from '../api/resourceCache'
+import { queryClient } from '../api/queryClient'
+import { bookmarkKeys } from '../api/queryKeys'
 import { AuthContext, type AuthState } from '../auth/auth-context'
 import { ToastProvider } from '../components/ToastProvider'
 import { BookmarkPage } from './BookmarkPage'
@@ -40,13 +42,15 @@ function renderPage(...responses: (Response | Error)[]) {
     { initialEntries: [{ pathname: '/bookmarks/b1', state: { listSearch: '?page=2' } }] },
   )
   render(
-    <AuthContext.Provider
-      value={{ auth, signIn: vi.fn(), updateUser: vi.fn(), clearSession: vi.fn(), signOut: vi.fn(), retry: vi.fn() }}
-    >
-      <ToastProvider>
-        <RouterProvider router={router} />
-      </ToastProvider>
-    </AuthContext.Provider>,
+    <QueryClientProvider client={queryClient}>
+      <AuthContext.Provider
+        value={{ auth, signIn: vi.fn(), updateUser: vi.fn(), clearSession: vi.fn(), signOut: vi.fn(), retry: vi.fn() }}
+      >
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>
+      </AuthContext.Provider>
+    </QueryClientProvider>,
   )
   return { fetch, router }
 }
@@ -221,7 +225,8 @@ describe('BookmarkPage', () => {
   })
 
   it('does not pull a user who has left the page back to the list, but still updates caches', async () => {
-    setCachedResource('bookmarks:list:test', { items: [], total: 0 })
+    const listKey = bookmarkKeys.list({ page: 1, limit: 20, q: '', tag: '' })
+    queryClient.setQueryData(listKey, { items: [], total: 0 })
     const { fetch, router } = renderPage(found())
     await loaded()
     let respond: (response: Response) => void = () => {}
@@ -229,7 +234,7 @@ describe('BookmarkPage', () => {
 
     click('Save')
 
-    expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled()
     expect(screen.queryByRole('link', { name: 'Cancel' })).not.toBeInTheDocument()
 
@@ -240,8 +245,8 @@ describe('BookmarkPage', () => {
     })
 
     expect(router.state.location.pathname).toBe('/other')
-    expect(getCachedResource('bookmarks:list:test')?.invalidated).toBe(true)
-    expect(getCachedResource(bookmarkDetailCacheKey('b1'))?.data).toEqual(bookmark)
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryData(bookmarkKeys.detail('b1'))).toEqual(bookmark)
   })
 
   it.each([

@@ -1,6 +1,8 @@
+import { QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider, type NonIndexRouteObject, type RouteObject } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
+import { queryClient } from './api/queryClient'
 import { AuthProvider } from './auth/AuthProvider'
 import { routes } from './router'
 
@@ -18,9 +20,11 @@ function stubSession(response: () => Response) {
 function renderAt(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
   render(
-    <AuthProvider>
-      <RouterProvider router={router} />
-    </AuthProvider>,
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
+    </QueryClientProvider>,
   )
   return router
 }
@@ -135,9 +139,11 @@ describe('routes', () => {
       ]
       const router = createMemoryRouter(customRoutes, { initialEntries: ['/boom'] })
       render(
-        <AuthProvider>
-          <RouterProvider router={router} />
-        </AuthProvider>,
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <RouterProvider router={router} />
+          </AuthProvider>
+        </QueryClientProvider>,
       )
 
       expect(await screen.findByText('Something went wrong.')).toBeInTheDocument()

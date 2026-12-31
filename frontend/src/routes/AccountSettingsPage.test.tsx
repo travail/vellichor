@@ -1,6 +1,8 @@
+import { QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
+import { queryClient } from '../api/queryClient'
 import { AuthProvider } from '../auth/AuthProvider'
 import { routes } from '../router'
 
@@ -8,9 +10,11 @@ function renderSettings(fetchImpl: typeof fetch) {
   vi.stubGlobal('fetch', vi.fn(fetchImpl))
   const router = createMemoryRouter(routes, { initialEntries: ['/settings'] })
   render(
-    <AuthProvider>
-      <RouterProvider router={router} />
-    </AuthProvider>,
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
+    </QueryClientProvider>,
   )
   return router
 }

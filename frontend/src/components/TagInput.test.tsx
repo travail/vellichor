@@ -1,12 +1,18 @@
+import { QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { queryClient } from '../api/queryClient'
 import { TagInput } from './TagInput'
 
 function ControlledTagInput({ initial = [] as string[] }) {
   const [tags, setTags] = useState(initial)
   const [draft, setDraft] = useState('')
-  return <TagInput value={tags} onChange={setTags} draft={draft} onDraftChange={setDraft} />
+  return (
+    <QueryClientProvider client={queryClient}>
+      <TagInput value={tags} onChange={setTags} draft={draft} onDraftChange={setDraft} />
+    </QueryClientProvider>
+  )
 }
 
 describe('TagInput', () => {
@@ -58,7 +64,7 @@ describe('TagInput', () => {
   })
 
   it('fetches prefix suggestions on focus and selects via keyboard', async () => {
-    vi.useFakeTimers()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const fetch = vi.fn().mockImplementation(() =>
       Promise.resolve(
         Response.json({
@@ -79,15 +85,14 @@ describe('TagInput', () => {
     fireEvent.change(input, { target: { value: 'g' } })
     await act(async () => {
       await vi.advanceTimersByTimeAsync(250)
-    })
-    await act(async () => {
       await Promise.resolve()
       await Promise.resolve()
+      await vi.advanceTimersByTimeAsync(0)
     })
 
     // Already selected "go" is excluded.
+    expect(await screen.findByRole('option', { name: 'golang' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'go' })).not.toBeInTheDocument()
-    expect(screen.getByRole('option', { name: 'golang' })).toBeInTheDocument()
 
     fireEvent.keyDown(input, { key: 'ArrowDown' })
     fireEvent.keyDown(input, { key: 'Enter' })
@@ -96,7 +101,7 @@ describe('TagInput', () => {
   })
 
   it('resets active option after selection while open, closes on Escape, and stays closed on unfocused change', async () => {
-    vi.useFakeTimers()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const fetch = vi.fn().mockImplementation(() =>
       Promise.resolve(
         Response.json({
@@ -123,13 +128,13 @@ describe('TagInput', () => {
     fireEvent.focus(input)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(250)
-    })
-    await act(async () => {
       await Promise.resolve()
       await Promise.resolve()
+      await vi.advanceTimersByTimeAsync(0)
     })
 
     // Selecting while menu remains open clears aria-selected on remaining options.
+    expect(await screen.findByRole('option', { name: 'go' })).toBeInTheDocument()
     fireEvent.keyDown(input, { key: 'ArrowDown' })
     expect(screen.getByRole('option', { name: 'go' })).toHaveAttribute('aria-selected', 'true')
     fireEvent.mouseDown(screen.getByRole('option', { name: 'go' }))

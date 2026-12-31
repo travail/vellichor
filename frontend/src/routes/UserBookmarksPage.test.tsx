@@ -1,13 +1,19 @@
+import { QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
+import { queryClient } from '../api/queryClient'
 import { UserBookmarksPage } from './UserBookmarksPage'
 
 function renderAt(path: string) {
   const router = createMemoryRouter([{ path: '/:handle', element: <UserBookmarksPage /> }], {
     initialEntries: [path],
   })
-  render(<RouterProvider router={router} />)
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
   return router
 }
 

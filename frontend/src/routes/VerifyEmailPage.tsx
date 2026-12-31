@@ -1,9 +1,10 @@
+import { useQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { asApiError } from '../api/asApiError'
 import { ApiError } from '../api/client'
+import { signUpKeys } from '../api/queryKeys'
 import { completeSignUp, verifySignUpToken } from '../api/signup'
-import { useApiResource } from '../api/useApiResource'
 import { useAuth } from '../auth/auth-context'
 import {
   MAX_PASSWORD_BYTES,
@@ -131,7 +132,14 @@ function CompleteForm({ token, email }: { token: string; email: string }) {
 export function VerifyEmailPage() {
   const { auth } = useAuth()
   const { token = '' } = useParams()
-  const { data, error, loading, reload } = useApiResource((signal) => verifySignUpToken(token, signal), [token])
+  const { data, error: rawError, isLoading, refetch } = useQuery({
+    queryKey: signUpKeys.verify(token),
+    queryFn: ({ signal }) => verifySignUpToken(token, signal),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  })
+  const error = rawError ? asApiError(rawError) : undefined
 
   // Also where a completed sign-up goes: to the bookmark list.
   if (auth.status === 'signed-in') return <Navigate to="/" replace />
@@ -151,10 +159,10 @@ export function VerifyEmailPage() {
         </div>
       ) : error ? (
         <div className="mt-4">
-          <ErrorNotice error={error} onRetry={reload} />
+          <ErrorNotice error={error} onRetry={() => void refetch()} />
         </div>
       ) : (
-        loading && <p className="mt-4 text-gray-500">Loading…</p>
+        isLoading && <p className="mt-4 text-gray-500">Loading…</p>
       )}
     </div>
   )
