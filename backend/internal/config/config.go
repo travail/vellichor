@@ -22,6 +22,10 @@ const MinSecretKeySize = 32
 // DefaultServerAddr is the listen address used when SERVER_ADDR is unset.
 const DefaultServerAddr = ":8080"
 
+// DefaultTrustedProxyHops is the default number of trusted reverse proxy hops
+// when TRUSTED_PROXY_HOPS is unset.
+const DefaultTrustedProxyHops = 1
+
 // Environment variables read by FromEnv.
 const (
 	EnvDatabaseURL      = "DATABASE_URL"
@@ -33,6 +37,7 @@ const (
 	EnvCookieSecure     = "COOKIE_SECURE"
 	EnvAllowedOrigins   = "ALLOWED_ORIGINS"
 	EnvTrustProxy       = "TRUST_PROXY"
+	EnvTrustedProxyHops = "TRUSTED_PROXY_HOPS"
 
 	EnvGoogleClientID     = "GOOGLE_CLIENT_ID"
 	EnvGoogleClientSecret = "GOOGLE_CLIENT_SECRET"
@@ -86,6 +91,10 @@ type Config struct {
 	// X-Forwarded-Proto. Defaults to false.
 	TrustProxy bool
 
+	// TrustedProxyHops is the number of trusted reverse proxy hops counted from
+	// the right side of X-Forwarded-For when TrustProxy is true. Defaults to 1.
+	TrustedProxyHops int
+
 	// Google is zero when Google sign-in is not configured.
 	Google Google
 }
@@ -137,6 +146,12 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		errs = append(errs, err)
 	}
 	cfg.TrustProxy = trustProxy
+
+	trustedProxyHops, err := parsePositiveIntDefault(EnvTrustedProxyHops, getenv(EnvTrustedProxyHops), DefaultTrustedProxyHops)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.TrustedProxyHops = trustedProxyHops
 
 	cfg.AllowedOrigins = parseOrigins(getenv(EnvAllowedOrigins))
 
@@ -230,6 +245,17 @@ func parseBoolDefault(name, s string, defaultVal bool) (bool, error) {
 	v, err := strconv.ParseBool(strings.TrimSpace(s))
 	if err != nil {
 		return false, fmt.Errorf("%s: must be a boolean", name)
+	}
+	return v, nil
+}
+
+func parsePositiveIntDefault(name, s string, defaultVal int) (int, error) {
+	if strings.TrimSpace(s) == "" {
+		return defaultVal, nil
+	}
+	v, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil || v <= 0 {
+		return 0, fmt.Errorf("%s: must be a positive integer", name)
 	}
 	return v, nil
 }

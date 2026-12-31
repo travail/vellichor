@@ -2,13 +2,14 @@ package httpmw
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"log/slog"
 )
 
 func TestRequestID(t *testing.T) {
@@ -115,4 +116,151 @@ func TestAccessLog(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	okHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	tests := []struct {
+		name       string
+		trustProxy bool
+		tls        bool
+		xfp        string
+		wantHSTS   bool
+	}{
+		{"plain HTTP no HSTS", false, false, "", false},
+		{"untrusted proxy ignores X-Forwarded-Proto", false, false, "https", false},
+		{"direct TLS sets HSTS", false, true, "", true},
+		{"trusted proxy lowercase https", true, false, "https", true},
+		{"trusted proxy uppercase HTTPS", true, false, "HTTPS", true},
+		{"trusted proxy multi-value https first", true, false, "https, http", true},
+		{"trusted proxy http no HSTS", true, false, "http", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			if tt.tls {
+				req.TLS = &tls.ConnectionState{}
+			}
+			if tt.xfp != "" {
+				req.Header.Set("X-Forwarded-Proto", tt.xfp)
+			}
+			rec := httptest.NewRecorder()
+			SecurityHeaders(tt.trustProxy)(okHandler).ServeHTTP(rec, req)
+
+			if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+				t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
+			}
+			if got := rec.Header().Get("X-Frame-Options"); got != "DENY" {
+				t.Errorf("X-Frame-Options = %q, want DENY", got)
+			}
+			if got := rec.Header().Get("Referrer-Policy"); got != "strict-origin-when-cross-origin" {
+				t.Errorf("Referrer-Policy = %q", got)
+			}
+			if got := rec.Header().Get("Permissions-Policy"); got != "camera=(), microphone=(), geolocation=()" {
+				t.Errorf("Permissions-Policy = %q", got)
+			}
+			if got := rec.Header().Get("Content-Security-Policy"); got != defaultContentSecurityPolicy {
+				t.Errorf("Content-Security-Policy = %q, want %q", got, defaultContentSecurityPolicy)
+			}
+			gotHSTS := rec.Header().Get("Strict-Transport-Security")
+			if tt.wantHSTS && gotHSTS != "max-age=63072000; includeSubDomains" {
+				t.Errorf("Strict-Transport-Security = %q, want max-age=63072000; includeSubDomains", gotHSTS)
+			}
+			if !tt.wantHSTS && gotHSTS != "" {
+				t.Errorf("Strict-Transport-Security = %q, want empty", gotHSTS)
+			}
+		})
+	}
+}
+
+func TestMaxBodyBytes(t *testing.T) {
+	h := MaxBodyBytes(4)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := io.ReadAll(r.Body)
+		if err != nil {
+			NewErrorHandler()(r.Context(), w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	recSmall := httptest.NewRecorder()
+	h.ServeHTTP(recSmall, httptest.NewRequest(http.MethodPost, "/api/bookmarks", strings.NewReader("1234")))
+	if recSmall.Code != http.StatusOK {
+		t.Fatalf("small body status = %d, want 200", recSmall.Code)
+	}
+
+	recBig := httptest.NewRecorder()
+	h.ServeHTTP(recBig, httptest.NewRequest(http.MethodPost, "/api/bookmarks", strings.NewReader("12345")))
+	if recBig.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized body status = %d, want 413", recBig.Code)
+	}
+}
+
+func TestRecover(t *testing.T) {
+	t.Run("converts panic to 500 JSON and logs stack trace", func(t *testing.T) {
+		var buf bytes.Buffer
+		logger := slog.New(slog.NewJSONHandler(&buf, nil))
+
+		h := RequestID(AccessLog(logger)(Recover(logger)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			panic("boom")
+		}))))
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/boom", nil))
+
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500", rec.Code)
+		}
+		var resp ErrorResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("invalid JSON body: %v (%q)", err, rec.Body.String())
+		}
+		if resp.Code != "internal_error" || resp.Message != "internal server error" {
+			t.Errorf("resp = %+v", resp)
+		}
+		if !strings.Contains(buf.String(), `"panic":"boom"`) {
+			t.Errorf("expected panic log entry, got %s", buf.String())
+		}
+		if !strings.Contains(buf.String(), `"status":500`) {
+			t.Errorf("expected access log with status 500, got %s", buf.String())
+		}
+	})
+
+	t.Run("does not overwrite response when headers already written", func(t *testing.T) {
+		var buf bytes.Buffer
+		logger := slog.New(slog.NewJSONHandler(&buf, nil))
+
+		h := Recover(logger)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte("partial"))
+			panic("late boom")
+		}))
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/late", nil))
+
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("status = %d, want 202", rec.Code)
+		}
+		if rec.Body.String() != "partial" {
+			t.Fatalf("body = %q, want partial", rec.Body.String())
+		}
+	})
+
+	t.Run("re-panics http.ErrAbortHandler", func(t *testing.T) {
+		h := Recover(slog.New(slog.NewTextHandler(io.Discard, nil)))(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			panic(http.ErrAbortHandler)
+		}))
+
+		defer func() {
+			if rec := recover(); rec != http.ErrAbortHandler {
+				t.Fatalf("recovered = %v, want http.ErrAbortHandler", rec)
+			}
+		}()
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/abort", nil))
+	})
 }

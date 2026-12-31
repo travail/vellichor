@@ -1,17 +1,22 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/travail/vellichor/backend/internal/httpmw"
 )
 
 // freePort asks the OS for an available TCP port on localhost.
@@ -259,4 +264,110 @@ func TestNewRootHandler(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestDefaultRateLimitRules_ExpensiveEndpoints(t *testing.T) {
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		limit  int
+	}{
+		{"export", http.MethodGet, "/api/bookmarks/export", 5},
+		{"refresh-meta", http.MethodPost, "/api/bookmarks/abc-123/refresh-meta", 10},
+		{"update bookmark", http.MethodPut, "/api/bookmarks/abc-123", 30},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newRootHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			}), nil, rootOptions{
+				rateLimitRules:   defaultRateLimitRules(),
+				trustedProxyHops: 1,
+				readyCheck:       func(context.Context) error { return nil },
+			})
+
+			for i := 0; i < tt.limit; i++ {
+				req := httptest.NewRequest(tt.method, tt.path, nil)
+				req.RemoteAddr = "203.0.113.10:1234"
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("request %d/%d status = %d, want 200", i+1, tt.limit, rec.Code)
+				}
+			}
+
+			req := httptest.NewRequest(tt.method, tt.path, nil)
+			req.RemoteAddr = "203.0.113.10:1234"
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusTooManyRequests {
+				t.Fatalf("request %d status = %d, want 429", tt.limit+1, rec.Code)
+			}
+		})
+	}
+}
+
+func TestRunSafe_RecoversPanic(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buf, nil))
+
+	runSafe(logger, "test-worker", func() {
+		panic("worker crash")
+	})
+
+	out := buf.String()
+	if !strings.Contains(out, `"worker":"test-worker"`) || !strings.Contains(out, `"panic":"worker crash"`) {
+		t.Errorf("unexpected log output: %s", out)
+	}
+}
+
+func TestWaitWithTimeout(t *testing.T) {
+	t.Run("completes before timeout", func(t *testing.T) {
+		var buf bytes.Buffer
+		logger := slog.New(slog.NewJSONHandler(&buf, nil))
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+		}()
+		waitWithTimeout(logger, &wg, time.Second)
+		if buf.Len() != 0 {
+			t.Errorf("expected no warning log, got %s", buf.String())
+		}
+	})
+
+	t.Run("logs warning on timeout", func(t *testing.T) {
+		var buf bytes.Buffer
+		logger := slog.New(slog.NewJSONHandler(&buf, nil))
+		block := make(chan struct{})
+		defer close(block)
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-block
+		}()
+		waitWithTimeout(logger, &wg, 20*time.Millisecond)
+		if !strings.Contains(buf.String(), "did not stop before timeout") {
+			t.Errorf("expected timeout warning log, got %s", buf.String())
+		}
+	})
+}
+
+func TestRootHandlerWithSecurityHeaders(t *testing.T) {
+	root := newRootHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}), nil, rootOptions{readyCheck: func(context.Context) error { return nil }})
+	h := httpmw.SecurityHeaders(false)(root)
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("missing X-Content-Type-Options on /healthz")
+	}
+	if rec.Header().Get("X-Frame-Options") != "DENY" {
+		t.Errorf("missing X-Frame-Options on /healthz")
+	}
 }

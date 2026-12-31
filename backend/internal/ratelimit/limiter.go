@@ -3,10 +3,12 @@
 package ratelimit
 
 import (
+	"container/list"
 	"context"
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,35 +17,60 @@ import (
 	"github.com/travail/vellichor/backend/internal/httpmw"
 )
 
-type bucket struct {
-	tokens   float64
-	lastSeen time.Time
+const defaultMaxBuckets = 10000
+
+// Option configures a Limiter.
+type Option func(*Limiter)
+
+// WithMaxBuckets sets the maximum number of tracked keys in a Limiter.
+// Values <= 0 keep the default (10000).
+func WithMaxBuckets(n int) Option {
+	return func(l *Limiter) {
+		if n > 0 {
+			l.maxBuckets = n
+		}
+	}
 }
 
-// Limiter tracks per-key token buckets in memory.
+type bucket struct {
+	key      string
+	tokens   float64
+	lastSeen time.Time
+	elem     *list.Element
+}
+
+// Limiter tracks per-key token buckets in memory with an LRU capacity cap.
 type Limiter struct {
-	mu       sync.Mutex
-	buckets  map[string]*bucket
-	rate     float64 // tokens per second
-	capacity float64 // max burst
-	now      func() time.Time
+	mu         sync.Mutex
+	buckets    map[string]*bucket
+	order      *list.List // front = most recently used, back = least recently used
+	maxBuckets int
+	rate       float64 // tokens per second
+	capacity   float64 // max burst
+	now        func() time.Time
 }
 
 // New returns a Limiter that allows burst requests immediately and refills at
 // limit requests per window.
-func New(limit int, window time.Duration) *Limiter {
+func New(limit int, window time.Duration, opts ...Option) *Limiter {
 	if limit <= 0 {
 		limit = 1
 	}
 	if window <= 0 {
 		window = time.Minute
 	}
-	return &Limiter{
-		buckets:  make(map[string]*bucket),
-		rate:     float64(limit) / window.Seconds(),
-		capacity: float64(limit),
-		now:      time.Now,
+	l := &Limiter{
+		buckets:    make(map[string]*bucket),
+		order:      list.New(),
+		maxBuckets: defaultMaxBuckets,
+		rate:       float64(limit) / window.Seconds(),
+		capacity:   float64(limit),
+		now:        time.Now,
 	}
+	for _, opt := range opts {
+		opt(l)
+	}
+	return l
 }
 
 // Allow consumes one token for key if available. When denied, retryAfter is
@@ -55,10 +82,21 @@ func (l *Limiter) Allow(key string) (allowed bool, retryAfter time.Duration) {
 
 	b, ok := l.buckets[key]
 	if !ok {
-		l.buckets[key] = &bucket{tokens: l.capacity - 1, lastSeen: now}
+		for len(l.buckets) >= l.maxBuckets {
+			oldest := l.order.Back()
+			if oldest == nil {
+				break
+			}
+			l.order.Remove(oldest)
+			delete(l.buckets, oldest.Value.(*bucket).key)
+		}
+		b = &bucket{key: key, tokens: l.capacity - 1, lastSeen: now}
+		b.elem = l.order.PushFront(b)
+		l.buckets[key] = b
 		return true, 0
 	}
 
+	l.order.MoveToFront(b.elem)
 	elapsed := now.Sub(b.lastSeen).Seconds()
 	if elapsed > 0 {
 		b.tokens = math.Min(l.capacity, b.tokens+elapsed*l.rate)
@@ -80,6 +118,7 @@ func (l *Limiter) Cleanup(maxIdle time.Duration) {
 	defer l.mu.Unlock()
 	for k, b := range l.buckets {
 		if b.lastSeen.Before(cutoff) {
+			l.order.Remove(b.elem)
 			delete(l.buckets, k)
 		}
 	}
@@ -100,15 +139,26 @@ func (l *Limiter) RunCleanup(ctx context.Context, interval, maxIdle time.Duratio
 }
 
 // ClientIP extracts the client IP from r. By default it returns the host part
-// of r.RemoteAddr. Only when trustProxy is true does it inspect the first
-// entry of X-Forwarded-For, falling back to r.RemoteAddr if empty.
-func ClientIP(r *http.Request, trustProxy bool) string {
+// of r.RemoteAddr. When trustProxy is true, it parses valid IP addresses from
+// all X-Forwarded-For headers and selects the entry trustedHops from the right.
+// Values <= 0 for trustedHops default to 1. If X-Forwarded-For is empty or
+// contains fewer than trustedHops valid entries, it falls back to r.RemoteAddr.
+func ClientIP(r *http.Request, trustProxy bool, trustedHops int) string {
 	if trustProxy {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			first, _, _ := strings.Cut(xff, ",")
-			if ip := strings.TrimSpace(first); ip != "" {
-				return ip
+		if trustedHops <= 0 {
+			trustedHops = 1
+		}
+		var ips []string
+		for _, header := range r.Header.Values("X-Forwarded-For") {
+			for _, part := range strings.Split(header, ",") {
+				candidate := strings.TrimSpace(part)
+				if addr, err := netip.ParseAddr(candidate); err == nil {
+					ips = append(ips, addr.String())
+				}
 			}
+		}
+		if len(ips) >= trustedHops {
+			return ips[len(ips)-trustedHops]
 		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -138,7 +188,7 @@ type Rule struct {
 }
 
 // Middleware wraps next and enforces rules in order on matching requests.
-func Middleware(rules []Rule, trustProxy bool, next http.Handler) http.Handler {
+func Middleware(rules []Rule, trustProxy bool, trustedHops int, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for _, rule := range rules {
 			if rule.Method != "" && r.Method != rule.Method {
@@ -151,7 +201,7 @@ func Middleware(rules []Rule, trustProxy bool, next http.Handler) http.Handler {
 			if !matched {
 				continue
 			}
-			ip := ClientIP(r, trustProxy)
+			ip := ClientIP(r, trustProxy, trustedHops)
 			if allowed, retryAfter := rule.Limiter.Allow(ip); !allowed {
 				WriteTooManyRequests(r.Context(), w, retryAfter)
 				return
