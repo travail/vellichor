@@ -52,7 +52,7 @@ func (h *Handler) AuthGoogleCallback(ctx context.Context, req *api.GoogleCallbac
 		case errors.Is(err, service.ErrInvalidOAuthState),
 			errors.Is(err, service.ErrInvalidOAuthCode),
 			errors.Is(err, service.ErrGoogleRejected):
-			return &api.AuthGoogleCallbackBadRequest{Message: err.Error()}, nil
+			return apiError[api.AuthGoogleCallbackBadRequest](ctx, errCodeInvalidRequest, err.Error()), nil
 		default:
 			return nil, err
 		}

@@ -18,9 +18,9 @@ func (h *Handler) ListUserBookmarks(ctx context.Context, params api.ListUserBook
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrInvalidInput):
-			return &api.ListUserBookmarksBadRequest{Message: err.Error()}, nil
+			return apiError[api.ListUserBookmarksBadRequest](ctx, errCodeInvalidRequest, err.Error()), nil
 		case errors.Is(err, service.ErrUserNotFound):
-			return &api.ListUserBookmarksNotFound{Message: err.Error()}, nil
+			return apiError[api.ListUserBookmarksNotFound](ctx, errCodeNotFound, err.Error()), nil
 		default:
 			return nil, err
 		}

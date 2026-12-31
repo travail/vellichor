@@ -14,7 +14,7 @@ func (h *Handler) SignIn(ctx context.Context, req *api.SignInInput) (api.SignInR
 	session, err := h.auth.SignIn(ctx, req.Email, req.Password)
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidCredentials) {
-			return &api.SignInUnauthorized{Message: err.Error()}, nil
+			return apiError[api.SignInUnauthorized](ctx, errCodeUnauthorized, err.Error()), nil
 		}
 		return nil, err
 	}
