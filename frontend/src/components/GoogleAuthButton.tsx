@@ -4,6 +4,7 @@ import { getGoogleAuthUrl } from '../api/auth'
 import { ApiError } from '../api/client'
 import { savePendingGoogleSignIn } from '../auth/googleSignIn'
 import { useIsMounted } from '../auth/useIsMounted'
+import { secondaryButtonClass } from './ui'
 
 type GoogleAuthButtonProps = {
   label: string
@@ -57,7 +58,7 @@ export function GoogleAuthButton({ label, from, disabled, onPendingChange, onErr
         type="button"
         onClick={handleGoogle}
         disabled={disabled || unavailable}
-        className="w-full rounded border border-gray-300 px-3 py-2 hover:bg-gray-50 disabled:opacity-50"
+        className={`${secondaryButtonClass} w-full`}
       >
         {label}
       </button>

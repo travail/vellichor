@@ -4,21 +4,27 @@ import { asApiError } from '../api/asApiError'
 import { confirmPasswordReset } from '../api/account'
 import { ApiError } from '../api/client'
 import { useAuth } from '../auth/auth-context'
+import { MAX_PASSWORD_BYTES, MIN_PASSWORD_LENGTH, passwordProblem, passwordTooLong } from '../auth/authValidation'
 import { ErrorNotice } from '../components/ErrorNotice'
-
-const inputClass = 'mt-1 w-full rounded border border-gray-300 px-3 py-2'
+import { inputClass, primaryButtonClass } from '../components/ui'
 
 export function PasswordResetConfirmPage() {
   const { clearSession } = useAuth()
   const [searchParams] = useSearchParams()
   const [token, setToken] = useState(() => searchParams.get('token') ?? '')
   const [password, setPassword] = useState('')
+  const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState<ApiError>()
   const [pending, setPending] = useState(false)
   const [done, setDone] = useState(false)
 
+  // A password that is too long is reported at once; typing cannot fix it.
+  const passwordError = submitted ? passwordProblem(password) : passwordTooLong(password)
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    setSubmitted(true)
+    if (passwordProblem(password)) return
     setError(undefined)
     setPending(true)
     try {
@@ -66,23 +72,24 @@ export function PasswordResetConfirmPage() {
             className={inputClass}
           />
         </label>
-        <label className="block text-sm">
-          New password
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={12}
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            className={inputClass}
-          />
-        </label>
-        <button
-          type="submit"
-          disabled={pending}
-          className="w-full rounded bg-gray-900 px-3 py-2 text-white hover:bg-gray-700 disabled:opacity-50"
-        >
+        <div>
+          <label className="block text-sm">
+            New password
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              aria-invalid={passwordError !== undefined}
+              aria-describedby="password-help"
+              className={inputClass}
+            />
+          </label>
+          <p id="password-help" className={`mt-1 text-xs ${passwordError ? 'text-red-700' : 'text-gray-600'}`}>
+            {passwordError ?? `At least ${MIN_PASSWORD_LENGTH} characters and at most ${MAX_PASSWORD_BYTES} bytes.`}
+          </p>
+        </div>
+        <button type="submit" disabled={pending} className={`${primaryButtonClass} w-full`}>
           Reset password
         </button>
       </form>

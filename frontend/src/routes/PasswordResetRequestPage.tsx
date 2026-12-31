@@ -4,8 +4,7 @@ import { asApiError } from '../api/asApiError'
 import { requestPasswordReset } from '../api/account'
 import { ApiError } from '../api/client'
 import { ErrorNotice } from '../components/ErrorNotice'
-
-const inputClass = 'mt-1 w-full rounded border border-gray-300 px-3 py-2'
+import { inputClass, primaryButtonClass } from '../components/ui'
 
 export function PasswordResetRequestPage() {
   const [email, setEmail] = useState('')
@@ -65,11 +64,7 @@ export function PasswordResetRequestPage() {
                 className={inputClass}
               />
             </label>
-            <button
-              type="submit"
-              disabled={pending}
-              className="w-full rounded bg-gray-900 px-3 py-2 text-white hover:bg-gray-700 disabled:opacity-50"
-            >
+            <button type="submit" disabled={pending} className={`${primaryButtonClass} w-full`}>
               Request password reset
             </button>
           </form>

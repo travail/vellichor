@@ -99,4 +99,45 @@ describe('AccountSettingsPage', () => {
     expect(router.state.location.state).toBeNull()
     expect(logoutCalls).toBe(0)
   })
+
+  it('shows a retry button when loading account fails and recovers on retry', async () => {
+    let attempts = 0
+    renderSettings(async (url) => {
+      if (url === '/api/users/me') return Response.json({ id: 'u1', name: 'alice', createdAt: '', updatedAt: '' })
+      if (url === '/api/users/me/account') {
+        attempts += 1
+        if (attempts === 1) return Response.json({ message: 'temporary failure' }, { status: 500 })
+        return Response.json(passwordAccount)
+      }
+      return new Response(null, { status: 404 })
+    })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('temporary failure')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    expect(await screen.findByText('alice@example.com')).toBeInTheDocument()
+    expect(attempts).toBe(2)
+  })
+
+  it('validates username before sending PATCH request', async () => {
+    let patchCalls = 0
+    renderSettings(async (url, init) => {
+      if (url === '/api/users/me' && !init?.method) {
+        return Response.json({ id: 'u1', name: 'alice', createdAt: '', updatedAt: '' })
+      }
+      if (url === '/api/users/me/account') return Response.json(passwordAccount)
+      if (url === '/api/users/me' && init?.method === 'PATCH') {
+        patchCalls += 1
+        return Response.json({ id: 'u1', name: 'alice', createdAt: '', updatedAt: '' })
+      }
+      return new Response(null, { status: 404 })
+    })
+
+    expect(await screen.findByText('alice@example.com')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('New username'), { target: { value: 'ab' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save username' }))
+
+    expect(screen.getByText('Use 3 to 30 characters.')).toBeInTheDocument()
+    expect(patchCalls).toBe(0)
+  })
 })
