@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { asApiError } from '../api/asApiError'
-import { deleteAccount, getMyAccount, requestEmailChange, updateUsername } from '../api/account'
+import { deleteAccount, getMyAccount, requestEmailChange, updateUsername, type Account } from '../api/account'
 import { ApiError } from '../api/client'
 import { accountKeys } from '../api/queryKeys'
 import { useAuth } from '../auth/auth-context'
@@ -61,10 +61,10 @@ export function AccountSettingsPage() {
     try {
       const updated = await updateUsername({ name })
       updateUser(updated)
-      // Keep cached account state consistent even if the user navigated away.
-      if (account) {
-        queryClient.setQueryData(accountKeys.me(), { ...account, name: updated.name, updatedAt: updated.updatedAt })
-      }
+      // Keep cached account state consistent only if the entry is still active in cache.
+      queryClient.setQueryData<Account>(accountKeys.me(), (prev) =>
+        prev ? { ...prev, name: updated.name, updatedAt: updated.updatedAt } : prev,
+      )
       if (!isMounted()) return
       setNameDraft(undefined)
       setNameSubmitted(false)
