@@ -50,7 +50,7 @@ func newFakeHandler(t *testing.T, getUserByEmail func(ctx context.Context, email
 // cleanup.
 func seedPasswordUser(t *testing.T, h *testHandler, email, password string) db.User {
 	t.Helper()
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
 	if err != nil {
 		t.Fatalf("GenerateFromPassword: %v", err)
 	}
