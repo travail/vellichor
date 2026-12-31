@@ -34,7 +34,13 @@ export function useApiResource<T>(
   fetcher: (signal: AbortSignal) => Promise<T>,
   deps: DependencyList,
   options?: UseApiResourceOptions,
-): { data: T | undefined; error: ApiError | undefined; loading: boolean; reload: () => void } {
+): {
+  data: T | undefined
+  error: ApiError | undefined
+  loading: boolean
+  reload: () => void
+  silentReload: () => void
+} {
   const cacheKey = options?.cacheKey
   const staleTimeMs = options?.staleTimeMs ?? DEFAULT_STALE_TIME_MS
   const enabled = options?.enabled ?? true
@@ -42,6 +48,7 @@ export function useApiResource<T>(
   const [state, setState] = useState<ApiResourceState<T>>(initialState)
   const [attempt, setAttempt] = useState(0)
   const lastAttemptRef = useRef(0)
+  const silentRef = useRef(false)
 
   const cached = cacheKey !== undefined ? getCachedResource<T>(cacheKey) : undefined
 
@@ -82,7 +89,10 @@ export function useApiResource<T>(
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
         if (cacheKey !== undefined && getSessionEpoch() !== startedEpoch) return
+        const wasSilent = silentRef.current
+        silentRef.current = false
         lastAttemptRef.current = attempt
+        if (wasSilent) return
         const apiError = asApiError(error)
         setState((previous) => {
           const fallback =
@@ -98,6 +108,7 @@ export function useApiResource<T>(
   }, [...deps, cacheKey, staleTimeMs, enabled, attempt])
 
   const reload = useCallback(() => {
+    silentRef.current = false
     setState((previous) => {
       if (cacheKey !== undefined) {
         const data = previous.cacheKey === cacheKey ? previous.data : getCachedResource<T>(cacheKey)?.data
@@ -108,28 +119,33 @@ export function useApiResource<T>(
     setAttempt((n) => n + 1)
   }, [cacheKey])
 
+  const silentReload = useCallback(() => {
+    silentRef.current = true
+    setAttempt((n) => n + 1)
+  }, [])
+
   if (!enabled) {
     if (cacheKey !== undefined) {
       const data = state.cacheKey === cacheKey ? state.data : cached?.data
       const error = state.cacheKey === cacheKey ? state.error : undefined
-      return { data, error, loading: false, reload }
+      return { data, error, loading: false, reload, silentReload }
     }
-    return { data: undefined, error: undefined, loading: false, reload }
+    return { data: undefined, error: undefined, loading: false, reload, silentReload }
   }
 
   if (cacheKey !== undefined) {
     if (state.cacheKey === cacheKey) {
-      return { data: state.data, error: state.error, loading: state.loading, reload }
+      return { data: state.data, error: state.error, loading: state.loading, reload, silentReload }
     }
     if (cached !== undefined) {
-      return { data: cached.data, error: undefined, loading: false, reload }
+      return { data: cached.data, error: undefined, loading: false, reload, silentReload }
     }
-    return { data: undefined, error: undefined, loading: true, reload }
+    return { data: undefined, error: undefined, loading: true, reload, silentReload }
   }
 
   if (state.cacheKey !== undefined) {
-    return { data: undefined, error: undefined, loading: true, reload }
+    return { data: undefined, error: undefined, loading: true, reload, silentReload }
   }
 
-  return { data: state.data, error: state.error, loading: state.loading, reload }
+  return { data: state.data, error: state.error, loading: state.loading, reload, silentReload }
 }

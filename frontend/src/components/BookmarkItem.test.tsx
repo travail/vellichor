@@ -47,4 +47,41 @@ describe('BookmarkItem', () => {
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
     expect(screen.getByText('Private')).toBeInTheDocument()
   })
+
+  it('shows favicon, description, customTitle override, and optional pending status', () => {
+    const { rerender } = render(
+      <BookmarkItem
+        showMetaStatus
+        bookmark={{
+          ...bookmark,
+          customTitle: 'Custom title',
+          customDescription: 'Custom description',
+          page: {
+            ...bookmark.page,
+            description: 'Fetched description',
+            faviconUrl: 'https://example.com/favicon.png',
+            metaStatus: 'pending',
+          },
+        }}
+      />,
+    )
+
+    expect(screen.getByRole('link', { name: 'Custom title' })).toBeInTheDocument()
+    expect(screen.getByText('Custom description')).toBeInTheDocument()
+    expect(screen.getByText('Fetching metadata…')).toBeInTheDocument()
+    const favicon = document.querySelector('img[src="https://example.com/favicon.png"]')
+    expect(favicon).toHaveAttribute('alt', '')
+    expect(favicon).toHaveAttribute('width', '16')
+    expect(favicon).toHaveAttribute('height', '16')
+
+    rerender(
+      <BookmarkItem
+        bookmark={{
+          ...bookmark,
+          page: { ...bookmark.page, metaStatus: 'pending' },
+        }}
+      />,
+    )
+    expect(screen.queryByText('Fetching metadata…')).not.toBeInTheDocument()
+  })
 })

@@ -8,17 +8,20 @@ RETURNING *;
 -- bookmarks row only: pages rows are shared by every user who bookmarked the
 -- same URL, and locking them would make unrelated requests wait.
 SELECT
-    b.id          AS bookmark_id,
+    b.id                 AS bookmark_id,
     b.rate,
     b.note,
+    b.custom_title,
+    b.custom_description,
     b.is_public,
-    b.created_at  AS bookmark_created_at,
-    b.updated_at  AS bookmark_updated_at,
-    p.id          AS page_id,
-    p.url         AS page_url,
-    p.title       AS page_title,
-    p.description AS page_description,
-    p.favicon_url AS page_favicon_url
+    b.created_at         AS bookmark_created_at,
+    b.updated_at         AS bookmark_updated_at,
+    p.id                 AS page_id,
+    p.url                AS page_url,
+    p.title              AS page_title,
+    p.description        AS page_description,
+    p.favicon_url        AS page_favicon_url,
+    p.meta_status        AS page_meta_status
 FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
 WHERE b.id = @id AND b.user_id = @user_id
@@ -27,10 +30,12 @@ FOR UPDATE OF b;
 -- name: UpdateBookmarkRateNoteAndVisibility :one
 -- Updates the owner-scoped mutable fields of a bookmark. Tags live in bookmark_tags.
 UPDATE bookmarks
-SET rate       = @rate,
-    note       = @note,
-    is_public  = @is_public,
-    updated_at = NOW()
+SET rate               = @rate,
+    note               = @note,
+    custom_title       = @custom_title,
+    custom_description = @custom_description,
+    is_public          = @is_public,
+    updated_at         = NOW()
 WHERE id = @id AND user_id = @user_id
 RETURNING updated_at;
 

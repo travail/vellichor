@@ -14,6 +14,7 @@ type Page struct {
 	Title       *string
 	Description *string
 	FaviconURL  *url.URL
+	MetaStatus  string
 }
 
 // Tag is a bookmark tag.
@@ -26,14 +27,16 @@ type Tag struct {
 
 // Bookmark is a user's bookmark joined with its page and tags.
 type Bookmark struct {
-	ID        uuid.UUID
-	Page      Page
-	Tags      []Tag
-	Rate      *int
-	Note      *string
-	IsPublic  bool
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID                uuid.UUID
+	Page              Page
+	Tags              []Tag
+	Rate              *int
+	Note              *string
+	CustomTitle       *string
+	CustomDescription *string
+	IsPublic          bool
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 // BookmarkList is a single page of bookmarks with the total matching count.
@@ -44,11 +47,13 @@ type BookmarkList struct {
 
 // BookmarkInput represents the fields for creating or updating a bookmark.
 type BookmarkInput struct {
-	URL      url.URL
-	Tags     []string
-	Rate     *int
-	Note     *string
-	IsPublic bool
+	URL               url.URL
+	Tags              []string
+	Rate              *int
+	Note              *string
+	CustomTitle       *string
+	CustomDescription *string
+	IsPublic          bool
 }
 
 // ListBookmarksParams holds optional filters and pagination for listing a

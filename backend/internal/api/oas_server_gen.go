@@ -81,6 +81,12 @@ type Handler interface {
 	//
 	// POST /auth/logout
 	Logout(ctx context.Context) (LogoutRes, error)
+	// RefreshBookmarkMeta implements refreshBookmarkMeta operation.
+	//
+	// Schedule an asynchronous metadata refresh for the bookmark's page.
+	//
+	// POST /bookmarks/{id}/refresh-meta
+	RefreshBookmarkMeta(ctx context.Context, params RefreshBookmarkMetaParams) (RefreshBookmarkMetaRes, error)
 	// RefreshSession implements refreshSession operation.
 	//
 	// Rotate refresh token and issue new session cookies.

@@ -14,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
-	"github.com/travail/vellichor/backend/internal/pagemeta"
 	"github.com/travail/vellichor/backend/internal/repository"
 )
 
@@ -26,6 +25,7 @@ type fakeBookmarkRepo struct {
 	getOrCreatePageFn       func(ctx context.Context, arg db.GetOrCreatePageParams) (db.Page, error)
 	createBookmarkFn        func(ctx context.Context, arg db.CreateBookmarkParams) (db.Bookmark, error)
 	updatePageMetaIfEmptyFn func(ctx context.Context, arg db.UpdatePageMetaIfEmptyParams) (db.Page, error)
+	requestPageMetaRefFn    func(ctx context.Context, arg db.RequestPageMetaRefreshParams) (db.Page, error)
 	getOrCreateTagFn        func(ctx context.Context, arg db.GetOrCreateTagParams) (db.Tag, error)
 	createBookmarkTagFn     func(ctx context.Context, arg db.CreateBookmarkTagParams) error
 	getTagsByBookmarkIDFn   func(ctx context.Context, bookmarkID uuid.UUID) ([]db.Tag, error)
@@ -53,7 +53,7 @@ func (f *fakeBookmarkRepo) GetOrCreatePage(ctx context.Context, arg db.GetOrCrea
 	if f.getOrCreatePageFn != nil {
 		return f.getOrCreatePageFn(ctx, arg)
 	}
-	return db.Page{ID: arg.ID, Url: arg.Url}, nil
+	return db.Page{ID: arg.ID, Url: arg.Url, MetaStatus: "pending"}, nil
 }
 
 func (f *fakeBookmarkRepo) CreateBookmark(ctx context.Context, arg db.CreateBookmarkParams) (db.Bookmark, error) {
@@ -68,6 +68,13 @@ func (f *fakeBookmarkRepo) UpdatePageMetaIfEmpty(ctx context.Context, arg db.Upd
 		return f.updatePageMetaIfEmptyFn(ctx, arg)
 	}
 	return db.Page{ID: arg.ID, Title: arg.Title, Description: arg.Description, FaviconUrl: arg.FaviconUrl}, nil
+}
+
+func (f *fakeBookmarkRepo) RequestPageMetaRefresh(ctx context.Context, arg db.RequestPageMetaRefreshParams) (db.Page, error) {
+	if f.requestPageMetaRefFn != nil {
+		return f.requestPageMetaRefFn(ctx, arg)
+	}
+	return db.Page{}, pgx.ErrNoRows
 }
 
 func (f *fakeBookmarkRepo) GetOrCreateTag(ctx context.Context, arg db.GetOrCreateTagParams) (db.Tag, error) {
@@ -133,32 +140,19 @@ func (f *fakeBookmarkRepo) GetTagsByBookmarkIDs(ctx context.Context, ids []uuid.
 	return nil, nil
 }
 
-type staticFetcher struct {
-	meta pagemeta.Meta
-	err  error
-}
-
-func (s staticFetcher) Fetch(ctx context.Context, u *url.URL) (pagemeta.Meta, error) {
-	return s.meta, s.err
-}
-
-func TestBookmarkServiceCreateTagsSortedAndMetaApplied(t *testing.T) {
+func TestBookmarkServiceCreateTagsSortedAndNotifiesWorker(t *testing.T) {
 	var createdTagOrder []string
-	var metaUpdated bool
+	var notified bool
 	repo := &fakeBookmarkRepo{
 		getOrCreateTagFn: func(ctx context.Context, arg db.GetOrCreateTagParams) (db.Tag, error) {
 			createdTagOrder = append(createdTagOrder, arg.Name)
 			return db.Tag{ID: arg.ID, Name: arg.Name}, nil
 		},
-		updatePageMetaIfEmptyFn: func(ctx context.Context, arg db.UpdatePageMetaIfEmptyParams) (db.Page, error) {
-			metaUpdated = true
-			return db.Page{ID: arg.ID, Url: "https://example.com", Title: arg.Title}, nil
-		},
 	}
 
-	svc := NewBookmarkService(repo, WithPageMetaFetcher(staticFetcher{meta: pagemeta.Meta{Title: "Example"}}))
+	svc := NewBookmarkService(repo, WithPageMetaNotifier(func() { notified = true }))
 	u, _ := url.Parse("https://example.com")
-	_, err := svc.Create(context.Background(), uuid.New(), BookmarkInput{
+	got, err := svc.Create(context.Background(), uuid.New(), BookmarkInput{
 		URL:  *u,
 		Tags: []string{"zeta", " alpha ", "alpha", "beta"},
 	})
@@ -168,8 +162,11 @@ func TestBookmarkServiceCreateTagsSortedAndMetaApplied(t *testing.T) {
 	if !repo.txCalled {
 		t.Errorf("expected WithinTx to be called")
 	}
-	if !metaUpdated {
-		t.Errorf("expected page metadata update to run")
+	if !notified {
+		t.Errorf("expected metadata worker notifier to be called")
+	}
+	if got.Page.MetaStatus != "pending" {
+		t.Errorf("MetaStatus = %q, want pending", got.Page.MetaStatus)
 	}
 	want := []string{"alpha", "beta", "zeta"}
 	if !slices.Equal(createdTagOrder, want) {
@@ -177,25 +174,21 @@ func TestBookmarkServiceCreateTagsSortedAndMetaApplied(t *testing.T) {
 	}
 }
 
-func TestBookmarkServiceCreateDuplicateReturnsAlreadyExistsWithoutMetaUpdate(t *testing.T) {
-	metaUpdated := false
+func TestBookmarkServiceCreateDuplicateReturnsAlreadyExistsWithoutNotify(t *testing.T) {
+	notified := false
 	repo := &fakeBookmarkRepo{
 		createBookmarkFn: func(ctx context.Context, arg db.CreateBookmarkParams) (db.Bookmark, error) {
 			return db.Bookmark{}, &pgconn.PgError{Code: "23505", ConstraintName: repository.BookmarksUserPageKey}
 		},
-		updatePageMetaIfEmptyFn: func(ctx context.Context, arg db.UpdatePageMetaIfEmptyParams) (db.Page, error) {
-			metaUpdated = true
-			return db.Page{}, nil
-		},
 	}
-	svc := NewBookmarkService(repo, WithPageMetaFetcher(staticFetcher{meta: pagemeta.Meta{Title: "Example"}}))
+	svc := NewBookmarkService(repo, WithPageMetaNotifier(func() { notified = true }))
 	u, _ := url.Parse("https://example.com")
 	_, err := svc.Create(context.Background(), uuid.New(), BookmarkInput{URL: *u})
 	if !errors.Is(err, ErrBookmarkAlreadyExists) {
 		t.Fatalf("err = %v, want ErrBookmarkAlreadyExists", err)
 	}
-	if metaUpdated {
-		t.Errorf("metadata must not be updated when CreateBookmark fails with conflict")
+	if notified {
+		t.Errorf("notifier must not be called when CreateBookmark fails with conflict")
 	}
 }
 

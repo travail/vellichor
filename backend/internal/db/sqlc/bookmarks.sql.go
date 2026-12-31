@@ -15,7 +15,7 @@ import (
 const createBookmark = `-- name: CreateBookmark :one
 INSERT INTO bookmarks (id, user_id, page_id, rate, note, is_public)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, user_id, page_id, rate, is_public, created_at, updated_at, note
+RETURNING id, user_id, page_id, rate, is_public, created_at, updated_at, note, custom_title, custom_description
 `
 
 type CreateBookmarkParams struct {
@@ -46,6 +46,8 @@ func (q *Queries) CreateBookmark(ctx context.Context, arg CreateBookmarkParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Note,
+		&i.CustomTitle,
+		&i.CustomDescription,
 	)
 	return i, err
 }
@@ -66,17 +68,20 @@ func (q *Queries) DeleteBookmarkByIDAndUserID(ctx context.Context, arg DeleteBoo
 
 const getBookmarkWithPageByIDAndUserIDForUpdate = `-- name: GetBookmarkWithPageByIDAndUserIDForUpdate :one
 SELECT
-    b.id          AS bookmark_id,
+    b.id                 AS bookmark_id,
     b.rate,
     b.note,
+    b.custom_title,
+    b.custom_description,
     b.is_public,
-    b.created_at  AS bookmark_created_at,
-    b.updated_at  AS bookmark_updated_at,
-    p.id          AS page_id,
-    p.url         AS page_url,
-    p.title       AS page_title,
-    p.description AS page_description,
-    p.favicon_url AS page_favicon_url
+    b.created_at         AS bookmark_created_at,
+    b.updated_at         AS bookmark_updated_at,
+    p.id                 AS page_id,
+    p.url                AS page_url,
+    p.title              AS page_title,
+    p.description        AS page_description,
+    p.favicon_url        AS page_favicon_url,
+    p.meta_status        AS page_meta_status
 FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
 WHERE b.id = $1 AND b.user_id = $2
@@ -92,6 +97,8 @@ type GetBookmarkWithPageByIDAndUserIDForUpdateRow struct {
 	BookmarkID        uuid.UUID          `json:"bookmark_id"`
 	Rate              pgtype.Int2        `json:"rate"`
 	Note              pgtype.Text        `json:"note"`
+	CustomTitle       pgtype.Text        `json:"custom_title"`
+	CustomDescription pgtype.Text        `json:"custom_description"`
 	IsPublic          bool               `json:"is_public"`
 	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
 	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
@@ -100,6 +107,7 @@ type GetBookmarkWithPageByIDAndUserIDForUpdateRow struct {
 	PageTitle         pgtype.Text        `json:"page_title"`
 	PageDescription   pgtype.Text        `json:"page_description"`
 	PageFaviconUrl    pgtype.Text        `json:"page_favicon_url"`
+	PageMetaStatus    string             `json:"page_meta_status"`
 }
 
 // Same columns as GetBookmarkWithPageByIDAndUserID. FOR UPDATE OF b locks the
@@ -112,6 +120,8 @@ func (q *Queries) GetBookmarkWithPageByIDAndUserIDForUpdate(ctx context.Context,
 		&i.BookmarkID,
 		&i.Rate,
 		&i.Note,
+		&i.CustomTitle,
+		&i.CustomDescription,
 		&i.IsPublic,
 		&i.BookmarkCreatedAt,
 		&i.BookmarkUpdatedAt,
@@ -120,26 +130,31 @@ func (q *Queries) GetBookmarkWithPageByIDAndUserIDForUpdate(ctx context.Context,
 		&i.PageTitle,
 		&i.PageDescription,
 		&i.PageFaviconUrl,
+		&i.PageMetaStatus,
 	)
 	return i, err
 }
 
 const updateBookmarkRateNoteAndVisibility = `-- name: UpdateBookmarkRateNoteAndVisibility :one
 UPDATE bookmarks
-SET rate       = $1,
-    note       = $2,
-    is_public  = $3,
-    updated_at = NOW()
-WHERE id = $4 AND user_id = $5
+SET rate               = $1,
+    note               = $2,
+    custom_title       = $3,
+    custom_description = $4,
+    is_public          = $5,
+    updated_at         = NOW()
+WHERE id = $6 AND user_id = $7
 RETURNING updated_at
 `
 
 type UpdateBookmarkRateNoteAndVisibilityParams struct {
-	Rate     pgtype.Int2 `json:"rate"`
-	Note     pgtype.Text `json:"note"`
-	IsPublic bool        `json:"is_public"`
-	ID       uuid.UUID   `json:"id"`
-	UserID   uuid.UUID   `json:"user_id"`
+	Rate              pgtype.Int2 `json:"rate"`
+	Note              pgtype.Text `json:"note"`
+	CustomTitle       pgtype.Text `json:"custom_title"`
+	CustomDescription pgtype.Text `json:"custom_description"`
+	IsPublic          bool        `json:"is_public"`
+	ID                uuid.UUID   `json:"id"`
+	UserID            uuid.UUID   `json:"user_id"`
 }
 
 // Updates the owner-scoped mutable fields of a bookmark. Tags live in bookmark_tags.
@@ -147,6 +162,8 @@ func (q *Queries) UpdateBookmarkRateNoteAndVisibility(ctx context.Context, arg U
 	row := q.db.QueryRow(ctx, updateBookmarkRateNoteAndVisibility,
 		arg.Rate,
 		arg.Note,
+		arg.CustomTitle,
+		arg.CustomDescription,
 		arg.IsPublic,
 		arg.ID,
 		arg.UserID,

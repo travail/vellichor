@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/url"
 	"sort"
 
@@ -12,13 +11,11 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
-	"github.com/travail/vellichor/backend/internal/httpmw"
-	"github.com/travail/vellichor/backend/internal/pagemeta"
 	"github.com/travail/vellichor/backend/internal/repository"
 )
 
-// Create registers a URL for userID in a single transaction, fetching page
-// metadata before the transaction opens.
+// Create registers a URL for userID in a single transaction and schedules
+// asynchronous page metadata fetching when the page is still pending.
 func (s *BookmarkService) Create(ctx context.Context, userID uuid.UUID, req BookmarkInput) (Bookmark, error) {
 	if (req.URL.Scheme != "http" && req.URL.Scheme != "https") || req.URL.Host == "" {
 		return Bookmark{}, invalidInput("url must be an absolute http or https URL")
@@ -26,12 +23,6 @@ func (s *BookmarkService) Create(ctx context.Context, userID uuid.UUID, req Book
 	input, err := parseBookmarkInput(req)
 	if err != nil {
 		return Bookmark{}, invalidInput(err.Error())
-	}
-
-	// The fetch can take seconds, so it runs before the transaction opens.
-	meta, err := s.fetchPageMeta(ctx, req.URL)
-	if err != nil {
-		return Bookmark{}, err
 	}
 
 	var (
@@ -64,20 +55,6 @@ func (s *BookmarkService) Create(ctx context.Context, userID uuid.UUID, req Book
 			return txErr
 		}
 
-		// Store fetched metadata only after the bookmark succeeds so a 409
-		// leaves the page untouched.
-		if meta != (pagemeta.Meta{}) {
-			page, txErr = q.UpdatePageMetaIfEmpty(ctx, db.UpdatePageMetaIfEmptyParams{
-				ID:          page.ID,
-				Title:       textOrNull(meta.Title),
-				Description: textOrNull(meta.Description),
-				FaviconUrl:  textOrNull(meta.FaviconURL),
-			})
-			if txErr != nil {
-				return txErr
-			}
-		}
-
 		// input.tagNames is sorted so concurrent requests lock tag rows in the same order.
 		for _, name := range input.tagNames {
 			if txErr := addBookmarkTag(ctx, q, bookmark.ID, name); txErr != nil {
@@ -92,46 +69,25 @@ func (s *BookmarkService) Create(ctx context.Context, userID uuid.UUID, req Book
 		return Bookmark{}, err
 	}
 
+	if page.MetaStatus == "pending" && s.metaNotifier != nil {
+		s.metaNotifier()
+	}
+
 	return bookmarkToDomain(bookmarkRow{
-		bookmarkID: bookmark.ID,
-		rate:       bookmark.Rate,
-		note:       bookmark.Note,
-		isPublic:   bookmark.IsPublic,
-		createdAt:  bookmark.CreatedAt,
-		updatedAt:  bookmark.UpdatedAt,
-		page:       page,
+		bookmarkID:        bookmark.ID,
+		rate:              bookmark.Rate,
+		note:              bookmark.Note,
+		customTitle:       bookmark.CustomTitle,
+		customDescription: bookmark.CustomDescription,
+		isPublic:          bookmark.IsPublic,
+		createdAt:         bookmark.CreatedAt,
+		updatedAt:         bookmark.UpdatedAt,
+		page:              page,
 	}, tagsToDomain(tags))
 }
 
-func (s *BookmarkService) fetchPageMeta(ctx context.Context, pageURL url.URL) (pagemeta.Meta, error) {
-	if s.meta == nil {
-		return pagemeta.Meta{}, nil
-	}
-	page, err := s.repo.GetPageByURL(ctx, pageURL.String())
-	switch {
-	case err == nil:
-		if page.Title.Valid || page.Description.Valid || page.FaviconUrl.Valid {
-			return pagemeta.Meta{}, nil
-		}
-	case errors.Is(err, pgx.ErrNoRows):
-	default:
-		return pagemeta.Meta{}, err
-	}
-
-	meta, err := s.meta.Fetch(ctx, &pageURL)
-	if err != nil {
-		// Log the host only: the query string of the URL may hold a secret.
-		slog.WarnContext(ctx, "fetch page metadata failed",
-			"request_id", httpmw.RequestIDFromContext(ctx),
-			"host", pageURL.Hostname(),
-			"error", err,
-		)
-		return pagemeta.Meta{}, nil
-	}
-	return meta, nil
-}
-
-// Update replaces tags, rate, note and visibility of a bookmark owned by userID.
+// Update replaces tags, rate, note, customTitle, customDescription and
+// visibility of a bookmark owned by userID.
 func (s *BookmarkService) Update(ctx context.Context, userID, bookmarkID uuid.UUID, req BookmarkInput) (Bookmark, error) {
 	input, err := parseBookmarkInput(req)
 	if err != nil {
@@ -170,11 +126,13 @@ func (s *BookmarkService) Update(ctx context.Context, userID, bookmarkID uuid.UU
 		}
 
 		ts, txErr := q.UpdateBookmarkRateNoteAndVisibility(ctx, db.UpdateBookmarkRateNoteAndVisibilityParams{
-			ID:       row.BookmarkID,
-			UserID:   userID,
-			Rate:     input.rate,
-			Note:     input.note,
-			IsPublic: req.IsPublic,
+			ID:                row.BookmarkID,
+			UserID:            userID,
+			Rate:              input.rate,
+			Note:              input.note,
+			CustomTitle:       input.customTitle,
+			CustomDescription: input.customDescription,
+			IsPublic:          req.IsPublic,
 		})
 		if txErr != nil {
 			return txErr
@@ -192,20 +150,52 @@ func (s *BookmarkService) Update(ctx context.Context, userID, bookmarkID uuid.UU
 	}
 
 	return bookmarkToDomain(bookmarkRow{
-		bookmarkID: row.BookmarkID,
-		rate:       input.rate,
-		note:       input.note,
-		isPublic:   req.IsPublic,
-		createdAt:  row.BookmarkCreatedAt,
-		updatedAt:  updatedAt.updatedAt,
+		bookmarkID:        row.BookmarkID,
+		rate:              input.rate,
+		note:              input.note,
+		customTitle:       input.customTitle,
+		customDescription: input.customDescription,
+		isPublic:          req.IsPublic,
+		createdAt:         row.BookmarkCreatedAt,
+		updatedAt:         updatedAt.updatedAt,
 		page: db.Page{
 			ID:          row.PageID,
 			Url:         row.PageUrl,
 			Title:       row.PageTitle,
 			Description: row.PageDescription,
 			FaviconUrl:  row.PageFaviconUrl,
+			MetaStatus:  row.PageMetaStatus,
 		},
 	}, tagsToDomain(tags))
+}
+
+// RefreshMeta schedules an asynchronous metadata refresh for the page of a
+// bookmark owned by userID. When skipped due to cooldown, initial queue wait,
+// or active lease, the worker is not notified and the returned Bookmark
+// reflects the actual DB state.
+func (s *BookmarkService) RefreshMeta(ctx context.Context, userID, bookmarkID uuid.UUID) (Bookmark, error) {
+	item, err := s.Get(ctx, userID, bookmarkID)
+	if err != nil {
+		return Bookmark{}, err
+	}
+
+	updated, err := s.repo.RequestPageMetaRefresh(ctx, db.RequestPageMetaRefreshParams{
+		ID:           item.Page.ID,
+		LeaseSeconds: float64(s.leaseSeconds),
+	})
+	switch {
+	case err == nil:
+		item.Page.MetaStatus = updated.MetaStatus
+		if s.metaNotifier != nil {
+			s.metaNotifier()
+		}
+	case errors.Is(err, pgx.ErrNoRows):
+		// Skipped due to cooldown, initial queue wait, or active lease; keep actual DB state.
+	default:
+		return Bookmark{}, err
+	}
+
+	return item, nil
 }
 
 // Delete removes one bookmark owned by userID.

@@ -253,6 +253,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/bookmarks/{id}/refresh-meta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Schedule an asynchronous metadata refresh for the bookmark's page */
+        post: operations["refreshBookmarkMeta"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -265,6 +284,11 @@ export interface components {
             title?: string | null;
             description?: string | null;
             faviconUrl?: string | null;
+            /**
+             * @description Asynchronous metadata fetch status for the page.
+             * @enum {string}
+             */
+            metaStatus?: "pending" | "fetched" | "failed";
         };
         Tag: {
             /** Format: uuid */
@@ -287,6 +311,10 @@ export interface components {
             rate?: number | null;
             /** @description The owner's private memo. Null when there is none. It is never returned by the public list of a user's bookmarks, even for a public bookmark. */
             note?: string | null;
+            /** @description User-specific title override for this bookmark. Null when not set (display falls back to page.title). Unlike note, this is also returned by the public list (GET /bookmarks/@{username}). */
+            customTitle?: string | null;
+            /** @description User-specific description override for this bookmark. Null when not set (display falls back to page.description). Unlike note, this is also returned by the public list (GET /bookmarks/@{username}). */
+            customDescription?: string | null;
             isPublic: boolean;
             /** Format: date-time */
             createdAt: string;
@@ -304,6 +332,10 @@ export interface components {
             rate?: number | null;
             /** @description A private memo of at most 2000 characters. Surrounding whitespace is removed, and a blank memo is stored as none. Control characters other than newline and tab are rejected. Omitted or null means no memo; on update it clears the memo. */
             note?: string | null;
+            /** @description Optional user-specific title override of at most 255 characters. Surrounding whitespace is removed, and a blank value is stored as null. Control characters are rejected. */
+            customTitle?: string | null;
+            /** @description Optional user-specific description override of at most 1000 characters. Surrounding whitespace is removed, and a blank value is stored as null. Control characters other than newline and tab are rejected. */
+            customDescription?: string | null;
             /** @default false */
             isPublic?: boolean;
         };
@@ -748,7 +780,7 @@ export interface operations {
             query?: {
                 page?: number;
                 limit?: number;
-                /** @description Case-insensitive (ASCII; other characters depend on the database locale) substring search over the page title, description and URL and the bookmark note. Leading and trailing whitespace is ignored and a blank value is the same as omitting it. A value containing invalid UTF-8 or a NUL character is rejected with 400. */
+                /** @description Case-insensitive (ASCII; other characters depend on the database locale) substring search over the page title, description and URL, the bookmark customTitle and customDescription, and the bookmark note. Leading and trailing whitespace is ignored and a blank value is the same as omitting it. A value containing invalid UTF-8 or a NUL character is rejected with 400. */
                 q?: string;
                 /** @description Exact tag name (case-sensitive). Leading and trailing whitespace is ignored and a blank value is the same as omitting it. A value containing invalid UTF-8 or a control character is rejected with 400. */
                 tag?: string;
@@ -1026,6 +1058,46 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    refreshBookmarkMeta: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Refresh accepted (metaStatus reflects actual DB state if skipped due to cooldown or active lease) */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bookmark"];
+                };
             };
             /** @description Unauthorized */
             401: {

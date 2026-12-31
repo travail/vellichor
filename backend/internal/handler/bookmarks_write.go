@@ -53,6 +53,24 @@ func (h *Handler) UpdateBookmark(ctx context.Context, req *api.BookmarkInput, pa
 	return &res, nil
 }
 
+// RefreshBookmarkMeta schedules an asynchronous metadata refresh for one bookmark.
+func (h *Handler) RefreshBookmarkMeta(ctx context.Context, params api.RefreshBookmarkMetaParams) (api.RefreshBookmarkMetaRes, error) {
+	userID, ok := auth.UserIDFromContext(ctx)
+	if !ok {
+		return nil, errors.New("handler: authenticated user ID missing from context")
+	}
+
+	item, err := h.bookmarks.RefreshMeta(ctx, userID, params.ID)
+	if err != nil {
+		if errors.Is(err, service.ErrBookmarkNotFound) {
+			return &api.RefreshBookmarkMetaNotFound{Message: err.Error()}, nil
+		}
+		return nil, err
+	}
+	res := bookmarkToAPI(item)
+	return &res, nil
+}
+
 // DeleteBookmark deletes one bookmark of the authenticated user.
 func (h *Handler) DeleteBookmark(ctx context.Context, params api.DeleteBookmarkParams) (api.DeleteBookmarkRes, error) {
 	userID, ok := auth.UserIDFromContext(ctx)

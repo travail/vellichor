@@ -10,14 +10,16 @@ import (
 )
 
 type Bookmark struct {
-	ID        uuid.UUID          `json:"id"`
-	UserID    uuid.UUID          `json:"user_id"`
-	PageID    uuid.UUID          `json:"page_id"`
-	Rate      pgtype.Int2        `json:"rate"`
-	IsPublic  bool               `json:"is_public"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
-	Note      pgtype.Text        `json:"note"`
+	ID                uuid.UUID          `json:"id"`
+	UserID            uuid.UUID          `json:"user_id"`
+	PageID            uuid.UUID          `json:"page_id"`
+	Rate              pgtype.Int2        `json:"rate"`
+	IsPublic          bool               `json:"is_public"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	Note              pgtype.Text        `json:"note"`
+	CustomTitle       pgtype.Text        `json:"custom_title"`
+	CustomDescription pgtype.Text        `json:"custom_description"`
 }
 
 type BookmarkTag struct {
@@ -32,13 +34,17 @@ type OauthState struct {
 }
 
 type Page struct {
-	ID          uuid.UUID          `json:"id"`
-	Url         string             `json:"url"`
-	Title       pgtype.Text        `json:"title"`
-	Description pgtype.Text        `json:"description"`
-	FaviconUrl  pgtype.Text        `json:"favicon_url"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	ID              uuid.UUID          `json:"id"`
+	Url             string             `json:"url"`
+	Title           pgtype.Text        `json:"title"`
+	Description     pgtype.Text        `json:"description"`
+	FaviconUrl      pgtype.Text        `json:"favicon_url"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	MetaStatus      string             `json:"meta_status"`
+	MetaAttempts    int16              `json:"meta_attempts"`
+	MetaNextRetryAt pgtype.Timestamptz `json:"meta_next_retry_at"`
+	MetaFetchedAt   pgtype.Timestamptz `json:"meta_fetched_at"`
 }
 
 type RefreshToken struct {

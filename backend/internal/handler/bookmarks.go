@@ -19,6 +19,14 @@ func bookmarkInputToService(req *api.BookmarkInput) service.BookmarkInput {
 		v := req.Note.Value
 		in.Note = &v
 	}
+	if req.CustomTitle.IsSet() && !req.CustomTitle.IsNull() {
+		v := req.CustomTitle.Value
+		in.CustomTitle = &v
+	}
+	if req.CustomDescription.IsSet() && !req.CustomDescription.IsNull() {
+		v := req.CustomDescription.Value
+		in.CustomDescription = &v
+	}
 	return in
 }
 
@@ -44,6 +52,16 @@ func bookmarkToAPI(b service.Bookmark) api.Bookmark {
 		res.Note = api.NewOptNilString(*b.Note)
 	} else {
 		res.Note.SetToNull()
+	}
+	if b.CustomTitle != nil {
+		res.CustomTitle = api.NewOptNilString(*b.CustomTitle)
+	} else {
+		res.CustomTitle.SetToNull()
+	}
+	if b.CustomDescription != nil {
+		res.CustomDescription = api.NewOptNilString(*b.CustomDescription)
+	} else {
+		res.CustomDescription.SetToNull()
 	}
 	return res
 }
@@ -72,6 +90,9 @@ func pageToAPI(p service.Page) api.Page {
 		res.FaviconUrl = api.NewOptNilURI(*p.FaviconURL)
 	} else {
 		res.FaviconUrl.SetToNull()
+	}
+	if p.MetaStatus != "" {
+		res.MetaStatus = api.NewOptPageMetaStatus(api.PageMetaStatus(p.MetaStatus))
 	}
 	return res
 }

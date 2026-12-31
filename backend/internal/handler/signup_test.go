@@ -39,10 +39,17 @@ type testHandler struct {
 	refreshTTL  time.Duration
 }
 
-// setPageMetaFetcher replaces the bookmark service with one configured to use f.
-func (h *testHandler) setPageMetaFetcher(f pagemeta.Fetcher) {
+// setPageMetaFetcher replaces the bookmark service with one backed by a
+// pagemeta.Worker using f, so tests can trigger async metadata processing.
+func (h *testHandler) setPageMetaFetcher(f pagemeta.Fetcher) *pagemeta.Worker {
 	h.meta = f
-	h.bookmarks = service.NewBookmarkService(h.store, service.WithPageMetaFetcher(f))
+	w := pagemeta.NewWorker(h.store, f)
+	h.bookmarks = service.NewBookmarkService(
+		h.store,
+		service.WithPageMetaNotifier(w.Notify),
+		service.WithPageMetaLeaseSeconds(pagemeta.DefaultLeaseSeconds),
+	)
+	return w
 }
 
 // setAuthRepo replaces the auth service with one backed by repo (used by race tests).

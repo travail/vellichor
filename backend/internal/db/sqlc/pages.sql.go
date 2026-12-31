@@ -12,11 +12,70 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimPendingPages = `-- name: ClaimPendingPages :many
+WITH candidates AS (
+    SELECT id
+    FROM pages
+    WHERE meta_status = 'pending'
+      AND (meta_next_retry_at IS NULL OR meta_next_retry_at <= NOW())
+    ORDER BY meta_next_retry_at NULLS FIRST, created_at ASC
+    LIMIT $2
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE pages p
+SET meta_next_retry_at = NOW() + make_interval(secs => $1::double precision),
+    updated_at         = NOW()
+FROM candidates c
+WHERE p.id = c.id
+RETURNING p.id, p.url, p.title, p.description, p.favicon_url, p.created_at, p.updated_at, p.meta_status, p.meta_attempts, p.meta_next_retry_at, p.meta_fetched_at
+`
+
+type ClaimPendingPagesParams struct {
+	LeaseSeconds float64 `json:"lease_seconds"`
+	RowLimit     int32   `json:"row_limit"`
+}
+
+// Atomically leases up to @row_limit pending pages whose retry time has arrived
+// by setting meta_next_retry_at to NOW() + lease_seconds, so concurrent
+// workers and polls never fetch the same page twice and crashed leases expire
+// automatically.
+func (q *Queries) ClaimPendingPages(ctx context.Context, arg ClaimPendingPagesParams) ([]Page, error) {
+	rows, err := q.db.Query(ctx, claimPendingPages, arg.LeaseSeconds, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Page
+	for rows.Next() {
+		var i Page
+		if err := rows.Scan(
+			&i.ID,
+			&i.Url,
+			&i.Title,
+			&i.Description,
+			&i.FaviconUrl,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.MetaStatus,
+			&i.MetaAttempts,
+			&i.MetaNextRetryAt,
+			&i.MetaFetchedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getOrCreatePage = `-- name: GetOrCreatePage :one
 INSERT INTO pages (id, url)
 VALUES ($1, $2)
 ON CONFLICT (url) DO UPDATE SET url = EXCLUDED.url
-RETURNING id, url, title, description, favicon_url, created_at, updated_at
+RETURNING id, url, title, description, favicon_url, created_at, updated_at, meta_status, meta_attempts, meta_next_retry_at, meta_fetched_at
 `
 
 type GetOrCreatePageParams struct {
@@ -24,8 +83,8 @@ type GetOrCreatePageParams struct {
 	Url string    `json:"url"`
 }
 
-// Keeps an existing page's metadata (title, description, favicon_url). The
-// no-op DO UPDATE is needed so RETURNING yields the row.
+// Keeps an existing page's metadata (title, description, favicon_url, meta_status).
+// The no-op DO UPDATE is needed so RETURNING yields the row.
 func (q *Queries) GetOrCreatePage(ctx context.Context, arg GetOrCreatePageParams) (Page, error) {
 	row := q.db.QueryRow(ctx, getOrCreatePage, arg.ID, arg.Url)
 	var i Page
@@ -37,12 +96,16 @@ func (q *Queries) GetOrCreatePage(ctx context.Context, arg GetOrCreatePageParams
 		&i.FaviconUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MetaStatus,
+		&i.MetaAttempts,
+		&i.MetaNextRetryAt,
+		&i.MetaFetchedAt,
 	)
 	return i, err
 }
 
 const getPageByURL = `-- name: GetPageByURL :one
-SELECT id, url, title, description, favicon_url, created_at, updated_at FROM pages WHERE url = $1
+SELECT id, url, title, description, favicon_url, created_at, updated_at, meta_status, meta_attempts, meta_next_retry_at, meta_fetched_at FROM pages WHERE url = $1
 `
 
 func (q *Queries) GetPageByURL(ctx context.Context, url string) (Page, error) {
@@ -56,6 +119,102 @@ func (q *Queries) GetPageByURL(ctx context.Context, url string) (Page, error) {
 		&i.FaviconUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MetaStatus,
+		&i.MetaAttempts,
+		&i.MetaNextRetryAt,
+		&i.MetaFetchedAt,
+	)
+	return i, err
+}
+
+const requestPageMetaRefresh = `-- name: RequestPageMetaRefresh :one
+UPDATE pages
+SET meta_status        = 'pending',
+    meta_attempts      = 0,
+    meta_next_retry_at = NULL,
+    updated_at         = NOW()
+WHERE id = $1
+  AND (
+        (meta_status IN ('fetched', 'failed')
+            AND (meta_fetched_at IS NULL OR meta_fetched_at < NOW() - INTERVAL '1 minute'))
+     OR (meta_status = 'pending'
+            AND meta_attempts > 0
+            AND meta_next_retry_at > NOW() + make_interval(secs => $2::double precision)
+            AND (meta_fetched_at IS NULL OR meta_fetched_at < NOW() - INTERVAL '1 minute'))
+  )
+RETURNING id, url, title, description, favicon_url, created_at, updated_at, meta_status, meta_attempts, meta_next_retry_at, meta_fetched_at
+`
+
+type RequestPageMetaRefreshParams struct {
+	ID           uuid.UUID `json:"id"`
+	LeaseSeconds float64   `json:"lease_seconds"`
+}
+
+// Schedules a manual metadata refresh when allowed:
+//   - fetched/failed pages after a 1-minute cooldown since meta_fetched_at
+//   - pending pages only when waiting on backoff (meta_attempts > 0 and
+//     meta_next_retry_at beyond the lease window) after the 1-minute cooldown
+//
+// Returns no rows when skipped due to cooldown, initial queue wait, or active lease.
+func (q *Queries) RequestPageMetaRefresh(ctx context.Context, arg RequestPageMetaRefreshParams) (Page, error) {
+	row := q.db.QueryRow(ctx, requestPageMetaRefresh, arg.ID, arg.LeaseSeconds)
+	var i Page
+	err := row.Scan(
+		&i.ID,
+		&i.Url,
+		&i.Title,
+		&i.Description,
+		&i.FaviconUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MetaStatus,
+		&i.MetaAttempts,
+		&i.MetaNextRetryAt,
+		&i.MetaFetchedAt,
+	)
+	return i, err
+}
+
+const updatePageMetaFailed = `-- name: UpdatePageMetaFailed :one
+UPDATE pages
+SET meta_attempts      = meta_attempts + 1,
+    meta_status        = CASE
+        WHEN meta_attempts + 1 >= $1::smallint THEN 'failed'
+        ELSE 'pending'
+    END,
+    meta_next_retry_at = CASE
+        WHEN meta_attempts + 1 >= $1::smallint THEN NULL
+        ELSE $2::timestamptz
+    END,
+    meta_fetched_at    = NOW(),
+    updated_at         = NOW()
+WHERE id = $3
+RETURNING id, url, title, description, favicon_url, created_at, updated_at, meta_status, meta_attempts, meta_next_retry_at, meta_fetched_at
+`
+
+type UpdatePageMetaFailedParams struct {
+	MaxAttempts int16              `json:"max_attempts"`
+	NextRetryAt pgtype.Timestamptz `json:"next_retry_at"`
+	ID          uuid.UUID          `json:"id"`
+}
+
+// Records a failed fetch attempt. Transitions to 'failed' once attempts reach
+// @max_attempts, otherwise keeps 'pending' with the next retry timestamp.
+func (q *Queries) UpdatePageMetaFailed(ctx context.Context, arg UpdatePageMetaFailedParams) (Page, error) {
+	row := q.db.QueryRow(ctx, updatePageMetaFailed, arg.MaxAttempts, arg.NextRetryAt, arg.ID)
+	var i Page
+	err := row.Scan(
+		&i.ID,
+		&i.Url,
+		&i.Title,
+		&i.Description,
+		&i.FaviconUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MetaStatus,
+		&i.MetaAttempts,
+		&i.MetaNextRetryAt,
+		&i.MetaFetchedAt,
 	)
 	return i, err
 }
@@ -67,7 +226,7 @@ SET title       = COALESCE(title, $1),
     favicon_url = COALESCE(favicon_url, $3),
     updated_at  = NOW()
 WHERE id = $4
-RETURNING id, url, title, description, favicon_url, created_at, updated_at
+RETURNING id, url, title, description, favicon_url, created_at, updated_at, meta_status, meta_attempts, meta_next_retry_at, meta_fetched_at
 `
 
 type UpdatePageMetaIfEmptyParams struct {
@@ -77,10 +236,8 @@ type UpdatePageMetaIfEmptyParams struct {
 	ID          uuid.UUID   `json:"id"`
 }
 
-// Fills only the metadata columns that are still NULL, so a page shared by
-// many users never has a stored value overwritten. Pass NULL, not an empty
-// string, for a value that was not found: COALESCE would store ” and the
-// column would no longer count as empty.
+// Fills only the metadata columns that are still NULL. Used by test fixtures
+// and kept for callers that must not overwrite existing values.
 func (q *Queries) UpdatePageMetaIfEmpty(ctx context.Context, arg UpdatePageMetaIfEmptyParams) (Page, error) {
 	row := q.db.QueryRow(ctx, updatePageMetaIfEmpty,
 		arg.Title,
@@ -97,6 +254,58 @@ func (q *Queries) UpdatePageMetaIfEmpty(ctx context.Context, arg UpdatePageMetaI
 		&i.FaviconUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MetaStatus,
+		&i.MetaAttempts,
+		&i.MetaNextRetryAt,
+		&i.MetaFetchedAt,
+	)
+	return i, err
+}
+
+const updatePageMetaSucceeded = `-- name: UpdatePageMetaSucceeded :one
+UPDATE pages
+SET title              = COALESCE($1, title),
+    description        = COALESCE($2, description),
+    favicon_url        = COALESCE($3, favicon_url),
+    meta_status        = 'fetched',
+    meta_attempts      = 0,
+    meta_next_retry_at = NULL,
+    meta_fetched_at    = NOW(),
+    updated_at         = NOW()
+WHERE id = $4
+RETURNING id, url, title, description, favicon_url, created_at, updated_at, meta_status, meta_attempts, meta_next_retry_at, meta_fetched_at
+`
+
+type UpdatePageMetaSucceededParams struct {
+	Title       pgtype.Text `json:"title"`
+	Description pgtype.Text `json:"description"`
+	FaviconUrl  pgtype.Text `json:"favicon_url"`
+	ID          uuid.UUID   `json:"id"`
+}
+
+// Updates metadata columns with newly fetched non-NULL values while preserving
+// existing values when a fetched field is NULL. Marks the page as fetched.
+// Pass NULL, not an empty string, for a value that was not found.
+func (q *Queries) UpdatePageMetaSucceeded(ctx context.Context, arg UpdatePageMetaSucceededParams) (Page, error) {
+	row := q.db.QueryRow(ctx, updatePageMetaSucceeded,
+		arg.Title,
+		arg.Description,
+		arg.FaviconUrl,
+		arg.ID,
+	)
+	var i Page
+	err := row.Scan(
+		&i.ID,
+		&i.Url,
+		&i.Title,
+		&i.Description,
+		&i.FaviconUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MetaStatus,
+		&i.MetaAttempts,
+		&i.MetaNextRetryAt,
+		&i.MetaFetchedAt,
 	)
 	return i, err
 }

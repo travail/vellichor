@@ -49,6 +49,10 @@ type LogoutRes interface {
 	logoutRes()
 }
 
+type RefreshBookmarkMetaRes interface {
+	refreshBookmarkMetaRes()
+}
+
 type RefreshSessionRes interface {
 	refreshSessionRes()
 }

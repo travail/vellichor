@@ -47,6 +47,13 @@ components:
             - type: string
               format: uri
             - type: "null"
+        metaStatus:
+          type: string
+          enum:
+            - pending
+            - fetched
+            - failed
+          description: Asynchronous metadata fetch status for the page.
 
     Tag:
       type: object
@@ -116,6 +123,24 @@ components:
             - type: string
               maxLength: 2000
             - type: "null"
+        customTitle:
+          description: >-
+            User-specific title override for this bookmark. Null when not set
+            (display falls back to page.title). Unlike note, this is also
+            returned by the public list (GET /bookmarks/@{username}).
+          anyOf:
+            - type: string
+              maxLength: 255
+            - type: "null"
+        customDescription:
+          description: >-
+            User-specific description override for this bookmark. Null when not
+            set (display falls back to page.description). Unlike note, this is
+            also returned by the public list (GET /bookmarks/@{username}).
+          anyOf:
+            - type: string
+              maxLength: 1000
+            - type: "null"
         isPublic:
           type: boolean
         createdAt:
@@ -158,6 +183,25 @@ components:
           anyOf:
             - type: string
               maxLength: 2000
+            - type: "null"
+        customTitle:
+          description: >-
+            Optional user-specific title override of at most 255 characters.
+            Surrounding whitespace is removed, and a blank value is stored as
+            null. Control characters are rejected.
+          anyOf:
+            - type: string
+              maxLength: 255
+            - type: "null"
+        customDescription:
+          description: >-
+            Optional user-specific description override of at most 1000
+            characters. Surrounding whitespace is removed, and a blank value is
+            stored as null. Control characters other than newline and tab are
+            rejected.
+          anyOf:
+            - type: string
+              maxLength: 1000
             - type: "null"
         isPublic:
           type: boolean
@@ -581,10 +625,11 @@ paths:
           in: query
           description: >-
             Case-insensitive (ASCII; other characters depend on the database
-            locale) substring search over the page title, description and URL
-            and the bookmark note. Leading and trailing whitespace is ignored
-            and a blank value is the same as omitting it. A value containing invalid UTF-8
-            or a NUL character is rejected with 400.
+            locale) substring search over the page title, description and URL,
+            the bookmark customTitle and customDescription, and the bookmark
+            note. Leading and trailing whitespace is ignored and a blank value
+            is the same as omitting it. A value containing invalid UTF-8 or a
+            NUL character is rejected with 400.
           schema:
             type: string
             maxLength: 200
@@ -814,6 +859,38 @@ paths:
       responses:
         "204":
           description: Successfully deleted
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /bookmarks/{id}/refresh-meta:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+
+    post:
+      summary: Schedule an asynchronous metadata refresh for the bookmark's page
+      operationId: refreshBookmarkMeta
+      responses:
+        "202":
+          description: Refresh accepted (metaStatus reflects actual DB state if skipped due to cooldown or active lease)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bookmark"
         "401":
           description: Unauthorized
           content:

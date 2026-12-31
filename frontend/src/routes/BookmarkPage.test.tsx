@@ -98,6 +98,8 @@ describe('BookmarkPage', () => {
       tags: ['web', 'tools'],
       rate: null,
       note: null,
+      customTitle: null,
+      customDescription: null,
       isPublic: false,
     })
   })
@@ -240,5 +242,36 @@ describe('BookmarkPage', () => {
     click('Retry')
 
     expect(await loaded()).toBeInTheDocument()
+  })
+
+  it('saves customTitle and customDescription overrides', async () => {
+    const { fetch } = renderPage(found(), found())
+    await loaded()
+
+    fill(/^Title/, 'My Custom Title')
+    fill(/^Description/, 'Line 1\nLine 2')
+    click('Save')
+
+    await screen.findByRole('heading', { name: 'list' })
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
+      customTitle: 'My Custom Title',
+      customDescription: 'Line 1\nLine 2',
+    })
+  })
+
+  it('schedules metadata refresh without leaving the page', async () => {
+    const pendingBookmark: Bookmark = {
+      ...bookmark,
+      page: { ...bookmark.page, metaStatus: 'pending' },
+    }
+    const { fetch, router } = renderPage(found(), Response.json(pendingBookmark), Response.json(pendingBookmark))
+    await loaded()
+
+    click('Refresh metadata')
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Metadata refresh scheduled.')
+    expect(router.state.location.pathname).toBe('/bookmarks/b1')
+    expect(fetch.mock.calls[1][0]).toBe('/api/bookmarks/b1/refresh-meta')
+    expect(fetch.mock.calls[1][1].method).toBe('POST')
   })
 })

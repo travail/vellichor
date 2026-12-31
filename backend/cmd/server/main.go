@@ -109,7 +109,13 @@ func run(logger *slog.Logger) error {
 		RefreshTTL: refreshTokenTTL,
 	}
 	store := repository.NewStore(pool)
-	bookmarkSvc := service.NewBookmarkService(store, service.WithPageMetaFetcher(pagemeta.NewHTTPFetcher()))
+	queries := db.New(pool)
+	metaWorker := pagemeta.NewWorker(queries, pagemeta.NewHTTPFetcher())
+	bookmarkSvc := service.NewBookmarkService(
+		store,
+		service.WithPageMetaNotifier(metaWorker.Notify),
+		service.WithPageMetaLeaseSeconds(pagemeta.DefaultLeaseSeconds),
+	)
 	authSvc := service.NewAuthService(store, emailCipher, tokens, refreshTokenTTL)
 	tagSvc := service.NewTagService(store)
 	h := handler.New(
@@ -147,8 +153,11 @@ func run(logger *slog.Logger) error {
 
 	cleanupCtx, cancelCleanup := context.WithCancel(ctx)
 	var wg sync.WaitGroup
-	queries := db.New(pool)
-	wg.Add(2)
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		metaWorker.Run(cleanupCtx)
+	}()
 	go func() {
 		defer wg.Done()
 		cleanup.RunVerificationTokens(cleanupCtx, queries, verificationTokenCleanupInterval)
