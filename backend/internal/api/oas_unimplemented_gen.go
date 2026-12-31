@@ -40,6 +40,24 @@ func (UnimplementedHandler) CompleteSignUp(ctx context.Context, req *CompleteSig
 	return r, ht.ErrNotImplemented
 }
 
+// ConfirmEmailChange implements confirmEmailChange operation.
+//
+// Confirm an email address change with a verification token.
+//
+// POST /users/me/email-change/confirm
+func (UnimplementedHandler) ConfirmEmailChange(ctx context.Context, req *EmailChangeConfirmInput) (r ConfirmEmailChangeRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// ConfirmPasswordReset implements confirmPasswordReset operation.
+//
+// Confirm password reset with a verification token and new password.
+//
+// POST /auth/password-reset/confirm
+func (UnimplementedHandler) ConfirmPasswordReset(ctx context.Context, req *PasswordResetConfirmInput) (r ConfirmPasswordResetRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // CreateBookmark implements createBookmark operation.
 //
 // Create a bookmark.
@@ -55,6 +73,15 @@ func (UnimplementedHandler) CreateBookmark(ctx context.Context, req *BookmarkInp
 //
 // DELETE /bookmarks/{id}
 func (UnimplementedHandler) DeleteBookmark(ctx context.Context, params DeleteBookmarkParams) (r DeleteBookmarkRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// DeleteMe implements deleteMe operation.
+//
+// Delete the authenticated user's account.
+//
+// DELETE /users/me
+func (UnimplementedHandler) DeleteMe(ctx context.Context, req *DeleteAccountInput) (r DeleteMeRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
@@ -83,6 +110,15 @@ func (UnimplementedHandler) GetBookmark(ctx context.Context, params GetBookmarkP
 //
 // GET /users/me
 func (UnimplementedHandler) GetMe(ctx context.Context) (r GetMeRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// GetMyAccount implements getMyAccount operation.
+//
+// Get account details for the authenticated user.
+//
+// GET /users/me/account
+func (UnimplementedHandler) GetMyAccount(ctx context.Context) (r GetMyAccountRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
@@ -140,6 +176,24 @@ func (UnimplementedHandler) RefreshSession(ctx context.Context) (r RefreshSessio
 	return r, ht.ErrNotImplemented
 }
 
+// RequestEmailChange implements requestEmailChange operation.
+//
+// Request an email address change.
+//
+// POST /users/me/email-change
+func (UnimplementedHandler) RequestEmailChange(ctx context.Context, req *EmailChangeRequestInput) (r RequestEmailChangeRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// RequestPasswordReset implements requestPasswordReset operation.
+//
+// Request a password reset email.
+//
+// POST /auth/password-reset
+func (UnimplementedHandler) RequestPasswordReset(ctx context.Context, req *PasswordResetRequestInput) (r RequestPasswordResetRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // SignIn implements signIn operation.
 //
 // Sign in with email and password.
@@ -164,6 +218,15 @@ func (UnimplementedHandler) SignUp(ctx context.Context, req *SignUpInput) (r Sig
 //
 // PUT /bookmarks/{id}
 func (UnimplementedHandler) UpdateBookmark(ctx context.Context, req *BookmarkInput, params UpdateBookmarkParams) (r UpdateBookmarkRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// UpdateMe implements updateMe operation.
+//
+// Update the authenticated user's name.
+//
+// PATCH /users/me
+func (UnimplementedHandler) UpdateMe(ctx context.Context, req *UpdateUsernameInput) (r UpdateMeRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
 

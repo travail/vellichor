@@ -80,4 +80,6 @@ type VerificationToken struct {
 	TokenHash string             `json:"token_hash"`
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	Purpose   string             `json:"purpose"`
+	UserID    pgtype.UUID        `json:"user_id"`
 }

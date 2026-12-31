@@ -26,6 +26,18 @@ type Handler interface {
 	//
 	// POST /signup/complete
 	CompleteSignUp(ctx context.Context, req *CompleteSignUpInput) (CompleteSignUpRes, error)
+	// ConfirmEmailChange implements confirmEmailChange operation.
+	//
+	// Confirm an email address change with a verification token.
+	//
+	// POST /users/me/email-change/confirm
+	ConfirmEmailChange(ctx context.Context, req *EmailChangeConfirmInput) (ConfirmEmailChangeRes, error)
+	// ConfirmPasswordReset implements confirmPasswordReset operation.
+	//
+	// Confirm password reset with a verification token and new password.
+	//
+	// POST /auth/password-reset/confirm
+	ConfirmPasswordReset(ctx context.Context, req *PasswordResetConfirmInput) (ConfirmPasswordResetRes, error)
 	// CreateBookmark implements createBookmark operation.
 	//
 	// Create a bookmark.
@@ -38,6 +50,12 @@ type Handler interface {
 	//
 	// DELETE /bookmarks/{id}
 	DeleteBookmark(ctx context.Context, params DeleteBookmarkParams) (DeleteBookmarkRes, error)
+	// DeleteMe implements deleteMe operation.
+	//
+	// Delete the authenticated user's account.
+	//
+	// DELETE /users/me
+	DeleteMe(ctx context.Context, req *DeleteAccountInput) (DeleteMeRes, error)
 	// ExportBookmarks implements exportBookmarks operation.
 	//
 	// Returns every bookmark of the authenticated user, oldest first, as a Netscape bookmark file that
@@ -57,6 +75,12 @@ type Handler interface {
 	//
 	// GET /users/me
 	GetMe(ctx context.Context) (GetMeRes, error)
+	// GetMyAccount implements getMyAccount operation.
+	//
+	// Get account details for the authenticated user.
+	//
+	// GET /users/me/account
+	GetMyAccount(ctx context.Context) (GetMyAccountRes, error)
 	// ListBookmarks implements listBookmarks operation.
 	//
 	// List bookmarks.
@@ -93,6 +117,18 @@ type Handler interface {
 	//
 	// POST /auth/refresh
 	RefreshSession(ctx context.Context) (RefreshSessionRes, error)
+	// RequestEmailChange implements requestEmailChange operation.
+	//
+	// Request an email address change.
+	//
+	// POST /users/me/email-change
+	RequestEmailChange(ctx context.Context, req *EmailChangeRequestInput) (RequestEmailChangeRes, error)
+	// RequestPasswordReset implements requestPasswordReset operation.
+	//
+	// Request a password reset email.
+	//
+	// POST /auth/password-reset
+	RequestPasswordReset(ctx context.Context, req *PasswordResetRequestInput) (RequestPasswordResetRes, error)
 	// SignIn implements signIn operation.
 	//
 	// Sign in with email and password.
@@ -111,6 +147,12 @@ type Handler interface {
 	//
 	// PUT /bookmarks/{id}
 	UpdateBookmark(ctx context.Context, req *BookmarkInput, params UpdateBookmarkParams) (UpdateBookmarkRes, error)
+	// UpdateMe implements updateMe operation.
+	//
+	// Update the authenticated user's name.
+	//
+	// PATCH /users/me
+	UpdateMe(ctx context.Context, req *UpdateUsernameInput) (UpdateMeRes, error)
 	// VerifyEmail implements verifyEmail operation.
 	//
 	// Verify email address.

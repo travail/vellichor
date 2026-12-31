@@ -13,12 +13,24 @@ type CompleteSignUpRes interface {
 	completeSignUpRes()
 }
 
+type ConfirmEmailChangeRes interface {
+	confirmEmailChangeRes()
+}
+
+type ConfirmPasswordResetRes interface {
+	confirmPasswordResetRes()
+}
+
 type CreateBookmarkRes interface {
 	createBookmarkRes()
 }
 
 type DeleteBookmarkRes interface {
 	deleteBookmarkRes()
+}
+
+type DeleteMeRes interface {
+	deleteMeRes()
 }
 
 type ExportBookmarksRes interface {
@@ -31,6 +43,10 @@ type GetBookmarkRes interface {
 
 type GetMeRes interface {
 	getMeRes()
+}
+
+type GetMyAccountRes interface {
+	getMyAccountRes()
 }
 
 type ListBookmarksRes interface {
@@ -57,6 +73,14 @@ type RefreshSessionRes interface {
 	refreshSessionRes()
 }
 
+type RequestEmailChangeRes interface {
+	requestEmailChangeRes()
+}
+
+type RequestPasswordResetRes interface {
+	requestPasswordResetRes()
+}
+
 type SignInRes interface {
 	signInRes()
 }
@@ -67,6 +91,10 @@ type SignUpRes interface {
 
 type UpdateBookmarkRes interface {
 	updateBookmarkRes()
+}
+
+type UpdateMeRes interface {
+	updateMeRes()
 }
 
 type VerifyEmailRes interface {

@@ -23,6 +23,8 @@ var (
 	ErrUnauthorized = errors.New("unauthorized")
 	// ErrInvalidCredentials indicates email/password sign-in failed.
 	ErrInvalidCredentials = errors.New("invalid email or password")
+	// ErrInvalidPassword indicates password re-authentication failed for an authenticated user.
+	ErrInvalidPassword = errors.New("invalid password")
 	// ErrGoogleNotEnabled indicates Google sign-in has not been configured.
 	ErrGoogleNotEnabled = errors.New("google sign-in not enabled")
 	// ErrInvalidOAuthState indicates the OAuth2 state token is invalid or already consumed.

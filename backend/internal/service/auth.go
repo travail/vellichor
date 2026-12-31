@@ -24,6 +24,10 @@ import (
 const (
 	verificationTokenTTL = time.Hour
 
+	tokenPurposeSignup        = "signup"
+	tokenPurposePasswordReset = "password_reset"
+	tokenPurposeEmailChange   = "email_change"
+
 	// dummyPasswordHash is a pre-generated bcrypt hash (cost bcrypt.DefaultCost)
 	// compared when no real hash exists to equalize sign-in timing.
 	dummyPasswordHash = "$2a$10$dIHPNAMBUOnrlpdU3r10juO67bzdqzKm3CZk56ef7ETCjCpyPelxm"
@@ -93,6 +97,8 @@ func (s *AuthService) SignUp(ctx context.Context, rawEmail string) error {
 	_, err = s.repo.CreateVerificationToken(ctx, db.CreateVerificationTokenParams{
 		ID:        uuid.New(),
 		TokenHash: crypto.HashToken(token),
+		Purpose:   tokenPurposeSignup,
+		UserID:    pgtype.UUID{},
 		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(verificationTokenTTL), Valid: true},
 	})
 	return err
@@ -100,7 +106,7 @@ func (s *AuthService) SignUp(ctx context.Context, rawEmail string) error {
 
 // VerifyEmail checks that a verification token exists and has not expired.
 func (s *AuthService) VerifyEmail(ctx context.Context, token string) (string, error) {
-	if _, ok, err := s.lookupVerificationToken(ctx, s.repo, token); err != nil {
+	if _, ok, err := s.lookupVerificationToken(ctx, s.repo, token, tokenPurposeSignup); err != nil {
 		return "", err
 	} else if !ok {
 		return "", ErrInvalidToken
@@ -118,7 +124,7 @@ func (s *AuthService) VerifyEmail(ctx context.Context, token string) (string, er
 // issues a new session.
 func (s *AuthService) CompleteSignUp(ctx context.Context, token, name, password string) (SessionResult, error) {
 	// Pre-check token before running CPU-heavy bcrypt and decryption outside the transaction.
-	if _, ok, err := s.lookupVerificationToken(ctx, s.repo, token); err != nil {
+	if _, ok, err := s.lookupVerificationToken(ctx, s.repo, token, tokenPurposeSignup); err != nil {
 		return SessionResult{}, err
 	} else if !ok {
 		return SessionResult{}, ErrInvalidToken
@@ -148,7 +154,7 @@ func (s *AuthService) CompleteSignUp(ctx context.Context, token, name, password 
 
 	var user db.User
 	err = s.repo.WithinTx(ctx, func(q db.Querier) error {
-		vt, ok, txErr := s.lookupVerificationToken(ctx, q, token)
+		vt, ok, txErr := s.lookupVerificationToken(ctx, q, token, tokenPurposeSignup)
 		if txErr != nil {
 			return txErr
 		}
@@ -448,7 +454,7 @@ type verificationTokenGetter interface {
 	GetVerificationTokenByHash(ctx context.Context, tokenHash string) (db.VerificationToken, error)
 }
 
-func (s *AuthService) lookupVerificationToken(ctx context.Context, q verificationTokenGetter, token string) (db.VerificationToken, bool, error) {
+func (s *AuthService) lookupVerificationToken(ctx context.Context, q verificationTokenGetter, token, expectedPurpose string) (db.VerificationToken, bool, error) {
 	vt, err := q.GetVerificationTokenByHash(ctx, crypto.HashToken(token))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return db.VerificationToken{}, false, nil
@@ -456,7 +462,7 @@ func (s *AuthService) lookupVerificationToken(ctx context.Context, q verificatio
 	if err != nil {
 		return db.VerificationToken{}, false, err
 	}
-	if vt.ExpiresAt.Time.Before(time.Now()) {
+	if vt.Purpose != expectedPurpose || vt.ExpiresAt.Time.Before(time.Now()) {
 		return db.VerificationToken{}, false, nil
 	}
 	return vt, true, nil

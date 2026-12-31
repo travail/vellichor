@@ -43,6 +43,9 @@ type Querier interface {
 	DeleteExpiredOAuthStates(ctx context.Context) error
 	DeleteExpiredOrRevokedRefreshTokens(ctx context.Context) error
 	DeleteExpiredVerificationTokens(ctx context.Context) error
+	DeleteUser(ctx context.Context, id uuid.UUID) (int64, error)
+	DeleteUserVerificationTokens(ctx context.Context, userID pgtype.UUID) error
+	DeleteUserVerificationTokensByPurpose(ctx context.Context, arg DeleteUserVerificationTokensByPurposeParams) error
 	DeleteVerificationToken(ctx context.Context, id uuid.UUID) (int64, error)
 	GetBookmarkWithPageByIDAndUserID(ctx context.Context, arg GetBookmarkWithPageByIDAndUserIDParams) (GetBookmarkWithPageByIDAndUserIDRow, error)
 	// Same columns as GetBookmarkWithPageByIDAndUserID. FOR UPDATE OF b locks the
@@ -82,6 +85,7 @@ type Querier interface {
 	// Returns no rows when skipped due to cooldown, initial queue wait, or active lease.
 	RequestPageMetaRefresh(ctx context.Context, arg RequestPageMetaRefreshParams) (Page, error)
 	RevokeRefreshTokenFamily(ctx context.Context, familyID uuid.UUID) error
+	RevokeUserRefreshTokens(ctx context.Context, userID uuid.UUID) error
 	// Updates the owner-scoped mutable fields of a bookmark. Tags live in bookmark_tags.
 	UpdateBookmarkRateNoteAndVisibility(ctx context.Context, arg UpdateBookmarkRateNoteAndVisibilityParams) (pgtype.Timestamptz, error)
 	// Records a failed fetch attempt. Transitions to 'failed' once attempts reach
@@ -94,6 +98,9 @@ type Querier interface {
 	// existing values when a fetched field is NULL. Marks the page as fetched.
 	// Pass NULL, not an empty string, for a value that was not found.
 	UpdatePageMetaSucceeded(ctx context.Context, arg UpdatePageMetaSucceededParams) (Page, error)
+	UpdateUserEmail(ctx context.Context, arg UpdateUserEmailParams) (User, error)
+	UpdateUserName(ctx context.Context, arg UpdateUserNameParams) (User, error)
+	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (User, error)
 }
 
 var _ Querier = (*Queries)(nil)

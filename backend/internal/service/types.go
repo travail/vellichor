@@ -83,6 +83,17 @@ type User struct {
 	UpdatedAt time.Time
 }
 
+// Account carries private account details for the authenticated user.
+type Account struct {
+	ID          uuid.UUID
+	Name        string
+	Email       string
+	HasPassword bool
+	HasGoogle   bool
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
 // SessionTokens carries the freshly issued access and refresh tokens for the
 // handler layer to write into HttpOnly cookies.
 type SessionTokens struct {

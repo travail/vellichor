@@ -11,6 +11,89 @@ import (
 	"github.com/google/uuid"
 )
 
+// Ref: #/components/schemas/Account
+type Account struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	Email       string    `json:"email"`
+	HasPassword bool      `json:"hasPassword"`
+	HasGoogle   bool      `json:"hasGoogle"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+}
+
+// GetID returns the value of ID.
+func (s *Account) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetName returns the value of Name.
+func (s *Account) GetName() string {
+	return s.Name
+}
+
+// GetEmail returns the value of Email.
+func (s *Account) GetEmail() string {
+	return s.Email
+}
+
+// GetHasPassword returns the value of HasPassword.
+func (s *Account) GetHasPassword() bool {
+	return s.HasPassword
+}
+
+// GetHasGoogle returns the value of HasGoogle.
+func (s *Account) GetHasGoogle() bool {
+	return s.HasGoogle
+}
+
+// GetCreatedAt returns the value of CreatedAt.
+func (s *Account) GetCreatedAt() time.Time {
+	return s.CreatedAt
+}
+
+// GetUpdatedAt returns the value of UpdatedAt.
+func (s *Account) GetUpdatedAt() time.Time {
+	return s.UpdatedAt
+}
+
+// SetID sets the value of ID.
+func (s *Account) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetName sets the value of Name.
+func (s *Account) SetName(val string) {
+	s.Name = val
+}
+
+// SetEmail sets the value of Email.
+func (s *Account) SetEmail(val string) {
+	s.Email = val
+}
+
+// SetHasPassword sets the value of HasPassword.
+func (s *Account) SetHasPassword(val bool) {
+	s.HasPassword = val
+}
+
+// SetHasGoogle sets the value of HasGoogle.
+func (s *Account) SetHasGoogle(val bool) {
+	s.HasGoogle = val
+}
+
+// SetCreatedAt sets the value of CreatedAt.
+func (s *Account) SetCreatedAt(val time.Time) {
+	s.CreatedAt = val
+}
+
+// SetUpdatedAt sets the value of UpdatedAt.
+func (s *Account) SetUpdatedAt(val time.Time) {
+	s.UpdatedAt = val
+}
+
+func (*Account) getMyAccountRes() {}
+
 type AuthGoogleCallbackBadRequest Error
 
 func (*AuthGoogleCallbackBadRequest) authGoogleCallbackRes() {}
@@ -337,6 +420,40 @@ type CompleteSignUpTooManyRequests Error
 
 func (*CompleteSignUpTooManyRequests) completeSignUpRes() {}
 
+type ConfirmEmailChangeBadRequest Error
+
+func (*ConfirmEmailChangeBadRequest) confirmEmailChangeRes() {}
+
+type ConfirmEmailChangeConflict Error
+
+func (*ConfirmEmailChangeConflict) confirmEmailChangeRes() {}
+
+// ConfirmEmailChangeNoContent is response for ConfirmEmailChange operation.
+type ConfirmEmailChangeNoContent struct{}
+
+func (*ConfirmEmailChangeNoContent) confirmEmailChangeRes() {}
+
+type ConfirmEmailChangeTooManyRequests Error
+
+func (*ConfirmEmailChangeTooManyRequests) confirmEmailChangeRes() {}
+
+type ConfirmEmailChangeUnauthorized Error
+
+func (*ConfirmEmailChangeUnauthorized) confirmEmailChangeRes() {}
+
+type ConfirmPasswordResetBadRequest Error
+
+func (*ConfirmPasswordResetBadRequest) confirmPasswordResetRes() {}
+
+// ConfirmPasswordResetNoContent is response for ConfirmPasswordReset operation.
+type ConfirmPasswordResetNoContent struct{}
+
+func (*ConfirmPasswordResetNoContent) confirmPasswordResetRes() {}
+
+type ConfirmPasswordResetTooManyRequests Error
+
+func (*ConfirmPasswordResetTooManyRequests) confirmPasswordResetRes() {}
+
 type CookieAuth struct {
 	APIKey string
 	Roles  []string
@@ -374,6 +491,32 @@ type CreateBookmarkUnauthorized Error
 
 func (*CreateBookmarkUnauthorized) createBookmarkRes() {}
 
+// Ref: #/components/schemas/DeleteAccountInput
+type DeleteAccountInput struct {
+	Password    OptString `json:"password"`
+	ConfirmName OptString `json:"confirmName"`
+}
+
+// GetPassword returns the value of Password.
+func (s *DeleteAccountInput) GetPassword() OptString {
+	return s.Password
+}
+
+// GetConfirmName returns the value of ConfirmName.
+func (s *DeleteAccountInput) GetConfirmName() OptString {
+	return s.ConfirmName
+}
+
+// SetPassword sets the value of Password.
+func (s *DeleteAccountInput) SetPassword(val OptString) {
+	s.Password = val
+}
+
+// SetConfirmName sets the value of ConfirmName.
+func (s *DeleteAccountInput) SetConfirmName(val OptString) {
+	s.ConfirmName = val
+}
+
 // DeleteBookmarkNoContent is response for DeleteBookmark operation.
 type DeleteBookmarkNoContent struct{}
 
@@ -386,6 +529,68 @@ func (*DeleteBookmarkNotFound) deleteBookmarkRes() {}
 type DeleteBookmarkUnauthorized Error
 
 func (*DeleteBookmarkUnauthorized) deleteBookmarkRes() {}
+
+type DeleteMeBadRequest Error
+
+func (*DeleteMeBadRequest) deleteMeRes() {}
+
+type DeleteMeForbidden Error
+
+func (*DeleteMeForbidden) deleteMeRes() {}
+
+// DeleteMeNoContent is response for DeleteMe operation.
+type DeleteMeNoContent struct{}
+
+func (*DeleteMeNoContent) deleteMeRes() {}
+
+type DeleteMeTooManyRequests Error
+
+func (*DeleteMeTooManyRequests) deleteMeRes() {}
+
+type DeleteMeUnauthorized Error
+
+func (*DeleteMeUnauthorized) deleteMeRes() {}
+
+// Ref: #/components/schemas/EmailChangeConfirmInput
+type EmailChangeConfirmInput struct {
+	Token string `json:"token"`
+}
+
+// GetToken returns the value of Token.
+func (s *EmailChangeConfirmInput) GetToken() string {
+	return s.Token
+}
+
+// SetToken sets the value of Token.
+func (s *EmailChangeConfirmInput) SetToken(val string) {
+	s.Token = val
+}
+
+// Ref: #/components/schemas/EmailChangeRequestInput
+type EmailChangeRequestInput struct {
+	NewEmail string    `json:"newEmail"`
+	Password OptString `json:"password"`
+}
+
+// GetNewEmail returns the value of NewEmail.
+func (s *EmailChangeRequestInput) GetNewEmail() string {
+	return s.NewEmail
+}
+
+// GetPassword returns the value of Password.
+func (s *EmailChangeRequestInput) GetPassword() OptString {
+	return s.Password
+}
+
+// SetNewEmail sets the value of NewEmail.
+func (s *EmailChangeRequestInput) SetNewEmail(val string) {
+	s.NewEmail = val
+}
+
+// SetPassword sets the value of Password.
+func (s *EmailChangeRequestInput) SetPassword(val OptString) {
+	s.Password = val
+}
 
 // Ref: #/components/schemas/Error
 type Error struct {
@@ -430,6 +635,7 @@ func (s *Error) SetRequestId(val OptString) {
 func (*Error) authGoogleRes()      {}
 func (*Error) exportBookmarksRes() {}
 func (*Error) getMeRes()           {}
+func (*Error) getMyAccountRes()    {}
 func (*Error) logoutRes()          {}
 
 type ExportBookmarksOK struct {
@@ -1045,6 +1251,49 @@ func (s *PageMetaStatus) UnmarshalText(data []byte) error {
 	}
 }
 
+// Ref: #/components/schemas/PasswordResetConfirmInput
+type PasswordResetConfirmInput struct {
+	Token string `json:"token"`
+	// Password. At least 12 characters (Unicode code points) and at most 72 bytes in UTF-8. No mix of
+	// character classes is required. Anything else is answered with 400.
+	Password string `json:"password"`
+}
+
+// GetToken returns the value of Token.
+func (s *PasswordResetConfirmInput) GetToken() string {
+	return s.Token
+}
+
+// GetPassword returns the value of Password.
+func (s *PasswordResetConfirmInput) GetPassword() string {
+	return s.Password
+}
+
+// SetToken sets the value of Token.
+func (s *PasswordResetConfirmInput) SetToken(val string) {
+	s.Token = val
+}
+
+// SetPassword sets the value of Password.
+func (s *PasswordResetConfirmInput) SetPassword(val string) {
+	s.Password = val
+}
+
+// Ref: #/components/schemas/PasswordResetRequestInput
+type PasswordResetRequestInput struct {
+	Email string `json:"email"`
+}
+
+// GetEmail returns the value of Email.
+func (s *PasswordResetRequestInput) GetEmail() string {
+	return s.Email
+}
+
+// SetEmail sets the value of Email.
+func (s *PasswordResetRequestInput) SetEmail(val string) {
+	s.Email = val
+}
+
 type RefreshBookmarkMetaNotFound Error
 
 func (*RefreshBookmarkMetaNotFound) refreshBookmarkMetaRes() {}
@@ -1060,6 +1309,44 @@ func (*RefreshSessionTooManyRequests) refreshSessionRes() {}
 type RefreshSessionUnauthorized Error
 
 func (*RefreshSessionUnauthorized) refreshSessionRes() {}
+
+type RequestEmailChangeBadRequest Error
+
+func (*RequestEmailChangeBadRequest) requestEmailChangeRes() {}
+
+type RequestEmailChangeConflict Error
+
+func (*RequestEmailChangeConflict) requestEmailChangeRes() {}
+
+type RequestEmailChangeForbidden Error
+
+func (*RequestEmailChangeForbidden) requestEmailChangeRes() {}
+
+// RequestEmailChangeNoContent is response for RequestEmailChange operation.
+type RequestEmailChangeNoContent struct{}
+
+func (*RequestEmailChangeNoContent) requestEmailChangeRes() {}
+
+type RequestEmailChangeTooManyRequests Error
+
+func (*RequestEmailChangeTooManyRequests) requestEmailChangeRes() {}
+
+type RequestEmailChangeUnauthorized Error
+
+func (*RequestEmailChangeUnauthorized) requestEmailChangeRes() {}
+
+type RequestPasswordResetBadRequest Error
+
+func (*RequestPasswordResetBadRequest) requestPasswordResetRes() {}
+
+// RequestPasswordResetNoContent is response for RequestPasswordReset operation.
+type RequestPasswordResetNoContent struct{}
+
+func (*RequestPasswordResetNoContent) requestPasswordResetRes() {}
+
+type RequestPasswordResetTooManyRequests Error
+
+func (*RequestPasswordResetTooManyRequests) requestPasswordResetRes() {}
 
 // Ref: #/components/schemas/SignInInput
 type SignInInput struct {
@@ -1211,6 +1498,36 @@ type UpdateBookmarkUnauthorized Error
 
 func (*UpdateBookmarkUnauthorized) updateBookmarkRes() {}
 
+type UpdateMeBadRequest Error
+
+func (*UpdateMeBadRequest) updateMeRes() {}
+
+type UpdateMeConflict Error
+
+func (*UpdateMeConflict) updateMeRes() {}
+
+type UpdateMeUnauthorized Error
+
+func (*UpdateMeUnauthorized) updateMeRes() {}
+
+// Ref: #/components/schemas/UpdateUsernameInput
+type UpdateUsernameInput struct {
+	// User name. 3 to 30 characters of lowercase letters, digits, "-" and "_", starting and ending with a
+	// letter or a digit. Reserved names (for example "admin" or "api") are rejected. Anything else is
+	// answered with 400.
+	Name string `json:"name"`
+}
+
+// GetName returns the value of Name.
+func (s *UpdateUsernameInput) GetName() string {
+	return s.Name
+}
+
+// SetName sets the value of Name.
+func (s *UpdateUsernameInput) SetName(val string) {
+	s.Name = val
+}
+
 // Ref: #/components/schemas/User
 type User struct {
 	ID        uuid.UUID `json:"id"`
@@ -1264,6 +1581,7 @@ func (*User) completeSignUpRes()     {}
 func (*User) getMeRes()              {}
 func (*User) refreshSessionRes()     {}
 func (*User) signInRes()             {}
+func (*User) updateMeRes()           {}
 
 type VerifyEmailBadRequest Error
 
