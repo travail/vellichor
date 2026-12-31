@@ -82,13 +82,19 @@ func TestLogoutRevokesSessionAndClearsCookies(t *testing.T) {
 	h := newTestHandler(t)
 	ctx := context.Background()
 	email := uniqueEmail()
-	seedPasswordUser(t, h, email, "correct-password")
+	user := seedPasswordUser(t, h, email, "correct-password")
 
 	signInCtx, signInJar := auth.WithCookieJarContext(ctx)
 	if _, err := h.SignIn(signInCtx, &api.SignInInput{Email: email, Password: "correct-password"}); err != nil {
 		t.Fatalf("SignIn: %v", err)
 	}
+	access, _ := cookieValueByName(signInJar, auth.AccessCookieName)
 	refresh, _ := cookieValueByName(signInJar, auth.RefreshCookieName)
+
+	sec := auth.NewSecurityHandler(h.tokens, auth.WithTokenVersionChecker(h.store))
+	if _, err := sec.HandleCookieAuth(ctx, api.GetMeOperation, api.CookieAuth{APIKey: access}); err != nil {
+		t.Fatalf("HandleCookieAuth before logout: %v", err)
+	}
 
 	logoutCtx, logoutJar := auth.WithCookieJarContext(auth.WithRequestCookieContext(ctx, map[string]string{
 		auth.RefreshCookieName: refresh,
@@ -99,6 +105,17 @@ func TestLogoutRevokesSessionAndClearsCookies(t *testing.T) {
 	}
 	if _, ok := logoutRes.(*api.LogoutNoContent); !ok {
 		t.Fatalf("Logout result = %T, want *api.LogoutNoContent", logoutRes)
+	}
+
+	reloaded, err := h.queries.GetUserByID(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("GetUserByID after logout: %v", err)
+	}
+	if reloaded.TokenVersion != user.TokenVersion+1 {
+		t.Errorf("token_version after logout = %d, want %d", reloaded.TokenVersion, user.TokenVersion+1)
+	}
+	if _, err := sec.HandleCookieAuth(ctx, api.GetMeOperation, api.CookieAuth{APIKey: access}); err == nil {
+		t.Error("HandleCookieAuth with pre-logout access JWT succeeded, want error")
 	}
 	if len(logoutJar.Cookies()) != 2 {
 		t.Fatalf("expected 2 cleared cookies on logout, got %d", len(logoutJar.Cookies()))

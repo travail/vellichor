@@ -186,7 +186,7 @@ func seedVerificationToken(t *testing.T, h *testHandler, email string, expiresAt
 	t.Helper()
 	ctx := context.Background()
 
-	token, err := h.emailCipher.Encrypt(email)
+	token, err := h.emailCipher.Encrypt(email, crypto.PurposeSignup)
 	if err != nil {
 		t.Fatalf("Encrypt: %v", err)
 	}
@@ -195,6 +195,7 @@ func seedVerificationToken(t *testing.T, h *testHandler, email string, expiresAt
 		TokenHash: crypto.HashToken(token),
 		Purpose:   "signup",
 		UserID:    pgtype.UUID{},
+		EmailHash: pgtype.Text{String: h.emailCipher.HashEmail(email), Valid: true},
 		ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
 	})
 	if err != nil {
@@ -238,6 +239,30 @@ func TestSignUp(t *testing.T) {
 		}
 		if after != before+1 {
 			t.Errorf("verification_tokens count = %d, want %d", after, before+1)
+		}
+	})
+
+	t.Run("repeated signup for the same email replaces pending token case-insensitively", func(t *testing.T) {
+		email := uniqueEmail()
+		upper := "  " + strings.ToUpper(email) + "  "
+
+		for _, input := range []string{email, upper} {
+			res, err := h.SignUp(ctx, &api.SignUpInput{Email: input})
+			if err != nil {
+				t.Fatalf("SignUp(%q): %v", input, err)
+			}
+			if _, ok := res.(*api.SignUpNoContent); !ok {
+				t.Fatalf("SignUp(%q) result = %#v, want *api.SignUpNoContent", input, res)
+			}
+		}
+
+		var count int
+		emailHash := h.emailCipher.HashEmail(email)
+		if err := h.pool.QueryRow(ctx, "SELECT COUNT(*) FROM verification_tokens WHERE purpose = 'signup' AND email_hash = $1", emailHash).Scan(&count); err != nil {
+			t.Fatalf("count signup tokens by email_hash: %v", err)
+		}
+		if count != 1 {
+			t.Errorf("pending signup token count = %d, want 1", count)
 		}
 	})
 
@@ -357,12 +382,12 @@ func TestCompleteSignUp(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing %s cookie", auth.AccessCookieName)
 		}
-		gotUserID, err := h.tokens.Parse(acc)
+		gotClaims, err := h.tokens.Parse(acc)
 		if err != nil {
 			t.Fatalf("parse issued access JWT: %v", err)
 		}
-		if gotUserID != user.ID {
-			t.Errorf("JWT subject = %q, want %q", gotUserID, user.ID)
+		if gotClaims.UserID != user.ID {
+			t.Errorf("JWT subject = %q, want %q", gotClaims.UserID, user.ID)
 		}
 
 		if _, err := h.queries.GetVerificationTokenByHash(ctx, crypto.HashToken(token)); !errors.Is(err, pgx.ErrNoRows) {

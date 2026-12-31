@@ -108,14 +108,19 @@ func run(logger *slog.Logger) error {
 		return fmt.Errorf("build email cipher: %w", err)
 	}
 
-	tokens := auth.NewTokenService(cfg.JWTSecret, accessTokenTTL)
-	securityHandler := auth.NewSecurityHandler(tokens)
+	tokens := auth.NewTokenService(
+		cfg.JWTSecret,
+		accessTokenTTL,
+		auth.WithKeyID(cfg.JWTKeyID),
+		auth.WithPreviousKeys(cfg.JWTPreviousKeys),
+	)
+	store := repository.NewStore(pool)
+	securityHandler := auth.NewSecurityHandler(tokens, auth.WithTokenVersionChecker(store))
 	sessionCfg := auth.SessionCookieConfig{
 		Secure:     cfg.CookieSecure,
 		AccessTTL:  accessTokenTTL,
 		RefreshTTL: refreshTokenTTL,
 	}
-	store := repository.NewStore(pool)
 	metaWorker := pagemeta.NewWorker(store, pagemeta.NewHTTPFetcher())
 	bookmarkSvc := service.NewBookmarkService(
 		store,

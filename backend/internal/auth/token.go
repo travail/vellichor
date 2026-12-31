@@ -4,6 +4,8 @@
 package auth
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"time"
 
@@ -11,44 +13,165 @@ import (
 	"github.com/google/uuid"
 )
 
-// TokenService issues and verifies HS256 JWTs identifying a user by ID.
+const (
+	// DefaultIssuer is the default JWT iss claim.
+	DefaultIssuer = "vellichor"
+	// DefaultAudience is the default JWT aud claim.
+	DefaultAudience = "vellichor"
+	// DefaultKeyID is the default JWT header kid when JWT_KEY_ID is unset.
+	DefaultKeyID = "default"
+)
+
+// Claims contains the verified identity and token version extracted from an
+// access JWT.
+type Claims struct {
+	UserID       uuid.UUID
+	TokenVersion int32
+}
+
+type accessClaims struct {
+	jwt.RegisteredClaims
+	TokenVersion int32 `json:"ver"`
+}
+
+// TokenServiceOption configures optional TokenService settings.
+type TokenServiceOption func(*TokenService)
+
+// WithKeyID sets the kid header value used for signing new tokens.
+// Empty values are ignored.
+func WithKeyID(kid string) TokenServiceOption {
+	return func(s *TokenService) {
+		if kid != "" {
+			s.activeKID = kid
+		}
+	}
+}
+
+// WithPreviousKeys registers verification-only HMAC keys keyed by kid.
+// The map and key slices are defensively copied.
+func WithPreviousKeys(keys map[string][]byte) TokenServiceOption {
+	return func(s *TokenService) {
+		for kid, secret := range keys {
+			if kid == "" || len(secret) == 0 {
+				continue
+			}
+			s.previousKeys[kid] = bytes.Clone(secret)
+		}
+	}
+}
+
+// WithIssuer overrides the JWT iss claim issued and validated by TokenService.
+func WithIssuer(issuer string) TokenServiceOption {
+	return func(s *TokenService) {
+		if issuer != "" {
+			s.issuer = issuer
+		}
+	}
+}
+
+// WithAudience overrides the JWT aud claim issued and validated by TokenService.
+func WithAudience(audience string) TokenServiceOption {
+	return func(s *TokenService) {
+		if audience != "" {
+			s.audience = audience
+		}
+	}
+}
+
+// TokenService issues and verifies HS256 JWTs identifying a user by ID and
+// token version, with iss/aud validation and kid-based key rotation.
 type TokenService struct {
-	secret []byte
-	ttl    time.Duration
+	activeKID    string
+	activeSecret []byte
+	previousKeys map[string][]byte
+	keys         map[string][]byte
+	issuer       string
+	audience     string
+	ttl          time.Duration
 }
 
-// NewTokenService builds a TokenService. secret is the HMAC signing key;
-// ttl is how long issued tokens remain valid.
-func NewTokenService(secret []byte, ttl time.Duration) *TokenService {
-	return &TokenService{secret: secret, ttl: ttl}
+// NewTokenService builds a TokenService. secret is the active HMAC signing
+// key; ttl is how long issued tokens remain valid.
+func NewTokenService(secret []byte, ttl time.Duration, opts ...TokenServiceOption) *TokenService {
+	svc := &TokenService{
+		activeKID:    DefaultKeyID,
+		activeSecret: bytes.Clone(secret),
+		previousKeys: make(map[string][]byte),
+		keys:         make(map[string][]byte),
+		issuer:       DefaultIssuer,
+		audience:     DefaultAudience,
+		ttl:          ttl,
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(svc)
+		}
+	}
+	for kid, key := range svc.previousKeys {
+		svc.keys[kid] = key
+	}
+	svc.keys[svc.activeKID] = svc.activeSecret
+	return svc
 }
 
-// Issue signs a JWT for userID, valid for the service's TTL.
-func (s *TokenService) Issue(userID uuid.UUID) (string, error) {
+// Issue signs an access JWT for userID and tokenVersion, valid for the
+// service's TTL.
+func (s *TokenService) Issue(userID uuid.UUID, tokenVersion int32) (string, error) {
+	if tokenVersion <= 0 {
+		return "", errors.New("auth: token version must be positive")
+	}
 	now := time.Now()
-	claims := jwt.RegisteredClaims{
-		Subject:   userID.String(),
-		IssuedAt:  jwt.NewNumericDate(now),
-		ExpiresAt: jwt.NewNumericDate(now.Add(s.ttl)),
+	claims := accessClaims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    s.issuer,
+			Audience:  jwt.ClaimStrings{s.audience},
+			Subject:   userID.String(),
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(now.Add(s.ttl)),
+		},
+		TokenVersion: tokenVersion,
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString(s.secret)
+	token.Header["kid"] = s.activeKID
+	return token.SignedString(s.activeSecret)
 }
 
-// Parse validates tokenString's signature, expiry, and algorithm, then
-// returns the user ID from its subject claim.
-func (s *TokenService) Parse(tokenString string) (uuid.UUID, error) {
-	claims := &jwt.RegisteredClaims{}
-	_, err := jwt.ParseWithClaims(tokenString, claims, func(*jwt.Token) (any, error) {
-		return s.secret, nil
-	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Name}))
+// Parse validates tokenString's kid, signature, algorithm, iss, aud, expiry,
+// subject, and token version claims.
+func (s *TokenService) Parse(tokenString string) (Claims, error) {
+	claims := &accessClaims{}
+	_, err := jwt.ParseWithClaims(
+		tokenString,
+		claims,
+		func(t *jwt.Token) (any, error) {
+			kid, ok := t.Header["kid"].(string)
+			if !ok || kid == "" {
+				return nil, errors.New("auth: missing or invalid kid header")
+			}
+			key, exists := s.keys[kid]
+			if !exists {
+				return nil, errors.New("auth: unknown kid header")
+			}
+			return key, nil
+		},
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Name}),
+		jwt.WithIssuer(s.issuer),
+		jwt.WithAudience(s.audience),
+		jwt.WithExpirationRequired(),
+	)
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("auth: parse token: %w", err)
+		return Claims{}, fmt.Errorf("auth: parse token: %w", err)
 	}
 
 	userID, err := uuid.Parse(claims.Subject)
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("auth: invalid subject claim: %w", err)
+		return Claims{}, fmt.Errorf("auth: invalid subject claim: %w", err)
 	}
-	return userID, nil
+	if claims.TokenVersion <= 0 {
+		return Claims{}, errors.New("auth: invalid token version claim")
+	}
+	return Claims{
+		UserID:       userID,
+		TokenVersion: claims.TokenVersion,
+	}, nil
 }

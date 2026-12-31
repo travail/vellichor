@@ -16,6 +16,7 @@ type AuthRepository interface {
 	CreateVerificationToken(ctx context.Context, arg db.CreateVerificationTokenParams) (db.VerificationToken, error)
 	GetVerificationTokenByHash(ctx context.Context, tokenHash string) (db.VerificationToken, error)
 	DeleteVerificationToken(ctx context.Context, id uuid.UUID) (int64, error)
+	DeleteSignupVerificationTokensByEmailHash(ctx context.Context, emailHash pgtype.Text) error
 	DeleteUserVerificationTokensByPurpose(ctx context.Context, arg db.DeleteUserVerificationTokensByPurposeParams) error
 	DeleteUserVerificationTokens(ctx context.Context, userID pgtype.UUID) error
 	CreateRefreshToken(ctx context.Context, arg db.CreateRefreshTokenParams) (db.RefreshToken, error)

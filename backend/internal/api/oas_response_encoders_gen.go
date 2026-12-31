@@ -829,18 +829,6 @@ func encodeRequestEmailChangeResponse(response RequestEmailChangeRes, w http.Res
 
 		return nil
 
-	case *RequestEmailChangeConflict:
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(409)
-
-		e := new(jx.Encoder)
-		response.Encode(e)
-		if _, err := e.WriteTo(w); err != nil {
-			return errors.Wrap(err, "write")
-		}
-
-		return nil
-
 	case *RequestEmailChangeTooManyRequests:
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(429)

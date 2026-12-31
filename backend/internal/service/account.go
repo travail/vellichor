@@ -126,12 +126,13 @@ func (s *AuthService) RequestEmailChange(ctx context.Context, userID uuid.UUID, 
 	}
 
 	if _, err := s.repo.GetUserByEmail(ctx, newEmail); err == nil {
-		return conflict("email already in use")
+		// Silently succeed to match SignUp and RequestPasswordReset and prevent email enumeration.
+		return nil
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
 
-	token, err := s.emailCipher.Encrypt(newEmail)
+	token, err := s.emailCipher.Encrypt(newEmail, crypto.PurposeEmailChange)
 	if err != nil {
 		return err
 	}
@@ -151,7 +152,7 @@ func (s *AuthService) ConfirmEmailChange(ctx context.Context, userID uuid.UUID, 
 		return ErrInvalidToken
 	}
 
-	rawEmail, err := s.emailCipher.Decrypt(token)
+	rawEmail, err := s.emailCipher.Decrypt(token, crypto.PurposeEmailChange)
 	if err != nil {
 		return ErrInvalidToken
 	}
@@ -262,6 +263,7 @@ func (s *AuthService) replaceUserVerificationToken(ctx context.Context, userID u
 			TokenHash: crypto.HashToken(token),
 			Purpose:   purpose,
 			UserID:    pgUserID,
+			EmailHash: pgtype.Text{},
 			ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(verificationTokenTTL), Valid: true},
 		})
 		return err

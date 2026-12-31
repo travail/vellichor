@@ -524,7 +524,7 @@ func TestCreateBookmarkConcurrent(t *testing.T) {
 // mustToken issues a JWT for userID; the concurrent tests call it off the test
 // goroutine, so it panics instead of using t.Fatalf.
 func mustToken(h *testHandler, userID uuid.UUID) string {
-	token, err := h.tokens.Issue(userID)
+	token, err := h.tokens.Issue(userID, 1)
 	if err != nil {
 		panic(err)
 	}

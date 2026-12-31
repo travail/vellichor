@@ -1314,10 +1314,6 @@ type RequestEmailChangeBadRequest Error
 
 func (*RequestEmailChangeBadRequest) requestEmailChangeRes() {}
 
-type RequestEmailChangeConflict Error
-
-func (*RequestEmailChangeConflict) requestEmailChangeRes() {}
-
 type RequestEmailChangeForbidden Error
 
 func (*RequestEmailChangeForbidden) requestEmailChangeRes() {}

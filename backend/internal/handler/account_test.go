@@ -79,6 +79,7 @@ func seedUserVerificationToken(t *testing.T, h *testHandler, userID uuid.UUID, p
 		TokenHash: crypto.HashToken(rawToken),
 		Purpose:   purpose,
 		UserID:    pgtype.UUID{Bytes: userID, Valid: true},
+		EmailHash: pgtype.Text{},
 		ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
 	})
 	if err != nil {
@@ -89,7 +90,7 @@ func seedUserVerificationToken(t *testing.T, h *testHandler, userID uuid.UUID, p
 
 func authedWithJar(t *testing.T, h *testHandler, userID uuid.UUID, op api.OperationName) (context.Context, *auth.CookieJar) {
 	t.Helper()
-	token, err := h.tokens.Issue(userID)
+	token, err := h.tokens.Issue(userID, 1)
 	if err != nil {
 		t.Fatalf("Issue: %v", err)
 	}
@@ -180,6 +181,25 @@ func TestEmailChangeFlowAndCrossPurposeProtection(t *testing.T) {
 		t.Fatalf("got %#v, want *api.RequestEmailChangeForbidden", forbRes)
 	}
 
+	// Requesting an already-used email returns 204 without creating a token to prevent enumeration.
+	dupRes, err := h.RequestEmailChange(reqCtx, &api.EmailChangeRequestInput{
+		NewEmail: other.Email,
+		Password: api.NewOptString(pw),
+	})
+	if err != nil {
+		t.Fatalf("RequestEmailChange existing email: %v", err)
+	}
+	if _, ok := dupRes.(*api.RequestEmailChangeNoContent); !ok {
+		t.Fatalf("got %#v, want *api.RequestEmailChangeNoContent", dupRes)
+	}
+	var afterDupCount int
+	if err := h.pool.QueryRow(ctx, "SELECT COUNT(*) FROM verification_tokens WHERE user_id = $1 AND purpose = 'email_change'", u.ID).Scan(&afterDupCount); err != nil {
+		t.Fatalf("count email_change tokens after duplicate: %v", err)
+	}
+	if afterDupCount != 0 {
+		t.Errorf("expected 0 email_change tokens before non-duplicate request, got %d", afterDupCount)
+	}
+
 	// Request email change twice and verify the earlier email_change token is replaced.
 	newEmail := uniqueEmail()
 	cleanupUserByEmail(t, h, newEmail)
@@ -208,7 +228,7 @@ func TestEmailChangeFlowAndCrossPurposeProtection(t *testing.T) {
 	seedUserVerificationToken(t, h, u.ID, "password_reset", resetToken, time.Now().Add(time.Hour))
 
 	// Seed a known email_change token so we can redeem it.
-	changeToken, err := h.emailCipher.Encrypt(newEmail)
+	changeToken, err := h.emailCipher.Encrypt(newEmail, crypto.PurposeEmailChange)
 	if err != nil {
 		t.Fatalf("Encrypt: %v", err)
 	}
@@ -246,6 +266,17 @@ func TestEmailChangeFlowAndCrossPurposeProtection(t *testing.T) {
 	reloaded, err := h.queries.GetUserByID(ctx, u.ID)
 	if err != nil || reloaded.Email != newEmail {
 		t.Fatalf("reloaded email = %q (err=%v), want %q", reloaded.Email, err, newEmail)
+	}
+	if reloaded.TokenVersion != u.TokenVersion+1 {
+		t.Errorf("token_version after email change = %d, want %d", reloaded.TokenVersion, u.TokenVersion+1)
+	}
+	oldJWT, err := h.tokens.Issue(u.ID, u.TokenVersion)
+	if err != nil {
+		t.Fatalf("Issue old JWT: %v", err)
+	}
+	sec := auth.NewSecurityHandler(h.tokens, auth.WithTokenVersionChecker(h.store))
+	if _, err := sec.HandleCookieAuth(ctx, api.GetMeOperation, api.CookieAuth{APIKey: oldJWT}); err == nil {
+		t.Error("HandleCookieAuth with pre-email-change JWT succeeded, want error")
 	}
 	var tokenCount int
 	if err := h.pool.QueryRow(ctx, "SELECT COUNT(*) FROM verification_tokens WHERE user_id = $1", u.ID).Scan(&tokenCount); err != nil {
@@ -308,7 +339,7 @@ func TestPasswordResetFlow(t *testing.T) {
 	}
 
 	// Seed a pending email_change token and a known password_reset token.
-	emailChangeToken, err := h.emailCipher.Encrypt(uniqueEmail())
+	emailChangeToken, err := h.emailCipher.Encrypt(uniqueEmail(), crypto.PurposeEmailChange)
 	if err != nil {
 		t.Fatalf("Encrypt: %v", err)
 	}
@@ -335,6 +366,17 @@ func TestPasswordResetFlow(t *testing.T) {
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(reloaded.PasswordHash.String), []byte("brand-new-password-456")); err != nil {
 		t.Errorf("new password did not match stored hash: %v", err)
+	}
+	if reloaded.TokenVersion != u.TokenVersion+1 {
+		t.Errorf("token_version after password reset = %d, want %d", reloaded.TokenVersion, u.TokenVersion+1)
+	}
+	oldJWT, err := h.tokens.Issue(u.ID, u.TokenVersion)
+	if err != nil {
+		t.Fatalf("Issue old JWT: %v", err)
+	}
+	sec := auth.NewSecurityHandler(h.tokens, auth.WithTokenVersionChecker(h.store))
+	if _, err := sec.HandleCookieAuth(ctx, api.GetMeOperation, api.CookieAuth{APIKey: oldJWT}); err == nil {
+		t.Error("HandleCookieAuth with pre-password-reset JWT succeeded, want error")
 	}
 	var remaining int
 	if err := h.pool.QueryRow(ctx, "SELECT COUNT(*) FROM verification_tokens WHERE user_id = $1", u.ID).Scan(&remaining); err != nil {

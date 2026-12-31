@@ -15,7 +15,7 @@ import (
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (id, name, email, password_hash, google_sub)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, name, email, password_hash, google_sub, created_at, updated_at
+RETURNING id, name, email, password_hash, google_sub, created_at, updated_at, token_version
 `
 
 type CreateUserParams struct {
@@ -43,6 +43,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.GoogleSub,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TokenVersion,
 	)
 	return i, err
 }
@@ -60,7 +61,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) (int64, error) {
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, name, email, password_hash, google_sub, created_at, updated_at FROM users WHERE email = $1
+SELECT id, name, email, password_hash, google_sub, created_at, updated_at, token_version FROM users WHERE email = $1
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -74,12 +75,13 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.GoogleSub,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TokenVersion,
 	)
 	return i, err
 }
 
 const getUserByGoogleSub = `-- name: GetUserByGoogleSub :one
-SELECT id, name, email, password_hash, google_sub, created_at, updated_at FROM users WHERE google_sub = $1
+SELECT id, name, email, password_hash, google_sub, created_at, updated_at, token_version FROM users WHERE google_sub = $1
 `
 
 func (q *Queries) GetUserByGoogleSub(ctx context.Context, googleSub pgtype.Text) (User, error) {
@@ -93,12 +95,13 @@ func (q *Queries) GetUserByGoogleSub(ctx context.Context, googleSub pgtype.Text)
 		&i.GoogleSub,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TokenVersion,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, name, email, password_hash, google_sub, created_at, updated_at FROM users WHERE id = $1
+SELECT id, name, email, password_hash, google_sub, created_at, updated_at, token_version FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
@@ -112,12 +115,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.GoogleSub,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TokenVersion,
 	)
 	return i, err
 }
 
 const getUserByName = `-- name: GetUserByName :one
-SELECT id, name, email, password_hash, google_sub, created_at, updated_at FROM users WHERE name = $1
+SELECT id, name, email, password_hash, google_sub, created_at, updated_at, token_version FROM users WHERE name = $1
 `
 
 func (q *Queries) GetUserByName(ctx context.Context, name string) (User, error) {
@@ -131,15 +135,38 @@ func (q *Queries) GetUserByName(ctx context.Context, name string) (User, error) 
 		&i.GoogleSub,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TokenVersion,
 	)
 	return i, err
+}
+
+const getUserTokenVersion = `-- name: GetUserTokenVersion :one
+SELECT token_version FROM users WHERE id = $1
+`
+
+func (q *Queries) GetUserTokenVersion(ctx context.Context, id uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, getUserTokenVersion, id)
+	var token_version int32
+	err := row.Scan(&token_version)
+	return token_version, err
+}
+
+const incrementUserTokenVersion = `-- name: IncrementUserTokenVersion :exec
+UPDATE users
+SET token_version = token_version + 1, updated_at = NOW()
+WHERE id = $1
+`
+
+func (q *Queries) IncrementUserTokenVersion(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, incrementUserTokenVersion, id)
+	return err
 }
 
 const linkGoogleSub = `-- name: LinkGoogleSub :one
 UPDATE users
 SET google_sub = $2, updated_at = NOW()
 WHERE id = $1 AND google_sub IS NULL
-RETURNING id, name, email, password_hash, google_sub, created_at, updated_at
+RETURNING id, name, email, password_hash, google_sub, created_at, updated_at, token_version
 `
 
 type LinkGoogleSubParams struct {
@@ -160,15 +187,16 @@ func (q *Queries) LinkGoogleSub(ctx context.Context, arg LinkGoogleSubParams) (U
 		&i.GoogleSub,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TokenVersion,
 	)
 	return i, err
 }
 
 const updateUserEmail = `-- name: UpdateUserEmail :one
 UPDATE users
-SET email = $2, updated_at = NOW()
+SET email = $2, token_version = token_version + 1, updated_at = NOW()
 WHERE id = $1
-RETURNING id, name, email, password_hash, google_sub, created_at, updated_at
+RETURNING id, name, email, password_hash, google_sub, created_at, updated_at, token_version
 `
 
 type UpdateUserEmailParams struct {
@@ -187,6 +215,7 @@ func (q *Queries) UpdateUserEmail(ctx context.Context, arg UpdateUserEmailParams
 		&i.GoogleSub,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TokenVersion,
 	)
 	return i, err
 }
@@ -195,7 +224,7 @@ const updateUserName = `-- name: UpdateUserName :one
 UPDATE users
 SET name = $2, updated_at = NOW()
 WHERE id = $1
-RETURNING id, name, email, password_hash, google_sub, created_at, updated_at
+RETURNING id, name, email, password_hash, google_sub, created_at, updated_at, token_version
 `
 
 type UpdateUserNameParams struct {
@@ -214,15 +243,16 @@ func (q *Queries) UpdateUserName(ctx context.Context, arg UpdateUserNameParams) 
 		&i.GoogleSub,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TokenVersion,
 	)
 	return i, err
 }
 
 const updateUserPassword = `-- name: UpdateUserPassword :one
 UPDATE users
-SET password_hash = $2, updated_at = NOW()
+SET password_hash = $2, token_version = token_version + 1, updated_at = NOW()
 WHERE id = $1
-RETURNING id, name, email, password_hash, google_sub, created_at, updated_at
+RETURNING id, name, email, password_hash, google_sub, created_at, updated_at, token_version
 `
 
 type UpdateUserPasswordParams struct {
@@ -241,6 +271,7 @@ func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPassword
 		&i.GoogleSub,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TokenVersion,
 	)
 	return i, err
 }
