@@ -145,7 +145,7 @@ jobs:
           --health-cmd pg_isready
           --health-interval 2s
           --health-timeout 5s
-          --health-retries 10
+          --health-retries 25
     env:
       # The integration tests fail, rather than skip, when this is unset
       # under CI, and only accept a database whose name ends in _test.
