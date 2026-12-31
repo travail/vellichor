@@ -1,4 +1,4 @@
-.PHONY: setup generate lint typecheck test build dev
+.PHONY: setup generate lint typecheck test test-coverage build dev
 
 setup:    ## pnpm install
 	pnpm install
@@ -17,6 +17,9 @@ typecheck:
 
 test:
 	pnpm vitest run
+
+test-coverage: ## Run tests with v8 coverage report
+	pnpm vitest run --coverage
 
 build:
 	pnpm vite build

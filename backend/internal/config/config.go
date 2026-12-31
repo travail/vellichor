@@ -45,6 +45,7 @@ const (
 	EnvAllowedOrigins     = "ALLOWED_ORIGINS"
 	EnvTrustProxy         = "TRUST_PROXY"
 	EnvTrustedProxyHops   = "TRUSTED_PROXY_HOPS"
+	EnvPageMetaDisabled   = "PAGEMETA_DISABLED"
 
 	EnvDBMaxConns          = "DB_MAX_CONNS"
 	EnvDBMinConns          = "DB_MIN_CONNS"
@@ -133,6 +134,10 @@ type Config struct {
 	// the right side of X-Forwarded-For when TrustProxy is true. Defaults to 1.
 	TrustedProxyHops int
 
+	// PageMetaDisabled disables the background page metadata fetcher worker.
+	// Defaults to false.
+	PageMetaDisabled bool
+
 	// Google is zero when Google sign-in is not configured.
 	Google Google
 }
@@ -202,6 +207,12 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		errs = append(errs, err)
 	}
 	cfg.TrustedProxyHops = trustedProxyHops
+
+	pageMetaDisabled, err := parseBoolDefault(EnvPageMetaDisabled, getenv(EnvPageMetaDisabled), false)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.PageMetaDisabled = pageMetaDisabled
 
 	cfg.AllowedOrigins = parseOrigins(getenv(EnvAllowedOrigins))
 

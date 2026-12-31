@@ -40,6 +40,7 @@ OAUTH_STATE_SECRET="${OAUTH_STATE_SECRET:-ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1ND
 EMAIL_CIPHER_KEY="${EMAIL_CIPHER_KEY:-MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}" \
 COOKIE_SECURE="false" \
 ALLOWED_ORIGINS="http://127.0.0.1:${E2E_PORT}" \
+PAGEMETA_DISABLED="true" \
 STATIC_DIR="frontend/dist" \
 "$SERVER_BIN" >"$SERVER_LOG" 2>&1 &
 SERVER_PID=$!
@@ -65,3 +66,9 @@ if [ "$ready" -ne 1 ]; then
 fi
 
 (cd frontend && pnpm exec playwright test)
+
+if grep -q 'pagemeta: fetch page metadata failed' "$SERVER_LOG"; then
+  echo "e2e: unexpected pagemeta fetch failure logged" >&2
+  grep 'pagemeta: fetch page metadata failed' "$SERVER_LOG" >&2
+  exit 1
+fi

@@ -82,7 +82,22 @@ jobs:
         run: pnpm audit --prod --audit-level=high
       - run: make lint
       - run: make typecheck
-      - run: make test
+      - name: Test with coverage
+        run: |
+          NO_COLOR=1 make test-coverage | tee /tmp/frontend-coverage-summary.txt
+          {
+            echo "### Frontend Coverage"
+            echo '```'
+            grep -E '^-{10,}|^[[:space:]]*(File[[:space:]]*\||All files[[:space:]]*\|)' /tmp/frontend-coverage-summary.txt | head -n 4 || tail -n 30 /tmp/frontend-coverage-summary.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload frontend coverage artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/
+          retention-days: 7
+          if-no-files-found: ignore
       - run: make build
       - name: Check that the generated types are up to date
         run: |
@@ -184,7 +199,22 @@ jobs:
       - name: Test
         if: needs.changes.outputs.backend == 'true'
         working-directory: backend
-        run: go test -race ./...
+        run: |
+          go test -race -coverprofile=coverage.out ./...
+          {
+            echo "### Backend Coverage"
+            echo '```'
+            go tool cover -func=coverage.out | tail -n 1
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload backend coverage artifact
+        if: needs.changes.outputs.backend == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: backend-coverage
+          path: backend/coverage.out
+          retention-days: 7
+          if-no-files-found: ignore
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           package_json_file: frontend/package.json
