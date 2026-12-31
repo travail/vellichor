@@ -1,5 +1,5 @@
 // Package ratelimit provides an in-memory per-IP token-bucket rate limiter
-// middleware using only the standard library.
+// middleware.
 package ratelimit
 
 import (
