@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -169,6 +170,61 @@ func TestCreateBookmarkPageMetaAsync(t *testing.T) {
 		assertStoredPageMeta(t, page, pagemeta.Meta{})
 		if n := f.count(t, "SELECT count(*) FROM bookmarks WHERE user_id = $1", user); n != 1 {
 			t.Errorf("bookmarks = %d, want 1", n)
+		}
+	})
+
+	t.Run("transient failures follow SQL backoff and permanent failure marks failed immediately", func(t *testing.T) {
+		h, stub, w := newPageMetaHandler(t)
+		f := newBookmarksFixture(t, h)
+		user := f.newUser(t)
+
+		// Transient failure transitions: 1st (1m), 2nd (10m), 3rd (failed).
+		stub.set(pagemeta.Meta{}, errors.New("unreachable"))
+		transientURL := f.url("async-backoff")
+		createAs(t, h, user, bookmarkInput(t, transientURL))
+
+		w.ProcessOnce(context.Background())
+		page := storedPage(t, h, transientURL)
+		if page.MetaStatus != "pending" || page.MetaAttempts != 1 {
+			t.Fatalf("after 1st failure: status=%q attempts=%d, want pending / 1", page.MetaStatus, page.MetaAttempts)
+		}
+		if got := page.MetaNextRetryAt.Time.Sub(page.MetaFetchedAt.Time); got != time.Minute {
+			t.Errorf("after 1st failure: retry delay = %v, want %v", got, time.Minute)
+		}
+
+		// Expire backoff so the worker claims the page again.
+		if _, err := h.pool.Exec(context.Background(), "UPDATE pages SET meta_next_retry_at = NULL WHERE id = $1", page.ID); err != nil {
+			t.Fatal(err)
+		}
+		w.ProcessOnce(context.Background())
+		page = storedPage(t, h, transientURL)
+		if page.MetaStatus != "pending" || page.MetaAttempts != 2 {
+			t.Fatalf("after 2nd failure: status=%q attempts=%d, want pending / 2", page.MetaStatus, page.MetaAttempts)
+		}
+		if got := page.MetaNextRetryAt.Time.Sub(page.MetaFetchedAt.Time); got != 10*time.Minute {
+			t.Errorf("after 2nd failure: retry delay = %v, want %v", got, 10*time.Minute)
+		}
+
+		if _, err := h.pool.Exec(context.Background(), "UPDATE pages SET meta_next_retry_at = NULL WHERE id = $1", page.ID); err != nil {
+			t.Fatal(err)
+		}
+		w.ProcessOnce(context.Background())
+		page = storedPage(t, h, transientURL)
+		if page.MetaStatus != "failed" || page.MetaAttempts != 3 || page.MetaNextRetryAt.Valid {
+			t.Errorf("after 3rd failure: status=%q attempts=%d next_retry_at_valid=%v, want failed / 3 / false",
+				page.MetaStatus, page.MetaAttempts, page.MetaNextRetryAt.Valid)
+		}
+
+		// Permanent failure transitions straight to failed on the 1st attempt.
+		stub.set(pagemeta.Meta{}, pagemeta.ErrPermanent)
+		permURL := f.url("async-permanent")
+		createAs(t, h, user, bookmarkInput(t, permURL))
+
+		w.ProcessOnce(context.Background())
+		page = storedPage(t, h, permURL)
+		if page.MetaStatus != "failed" || page.MetaAttempts != 1 || page.MetaNextRetryAt.Valid {
+			t.Errorf("after permanent failure: status=%q attempts=%d next_retry_at_valid=%v, want failed / 1 / false",
+				page.MetaStatus, page.MetaAttempts, page.MetaNextRetryAt.Valid)
 		}
 	})
 

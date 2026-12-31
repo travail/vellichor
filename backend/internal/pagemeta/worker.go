@@ -3,6 +3,7 @@ package pagemeta
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/url"
 	"sync"
@@ -26,11 +27,10 @@ const (
 	DefaultMaxAttempts = 3
 )
 
-// Retry backoff delays after failed attempts (1-indexed by the new attempt count).
-var retryBackoff = map[int16]time.Duration{
-	1: time.Minute,
-	2: 10 * time.Minute,
-}
+// defaultRetryBackoffSeconds lists the retry backoff delays in seconds
+// (1-indexed by the new attempt count; attempts past the end fall back to the
+// last element).
+var defaultRetryBackoffSeconds = []float64{60, 600}
 
 // WorkerQueries is the subset of db.Querier required by Worker.
 type WorkerQueries interface {
@@ -70,36 +70,39 @@ func WithMaxAttempts(n int16) WorkerOption {
 	}
 }
 
-// WithNow overrides the clock (useful in tests).
-func WithNow(now func() time.Time) WorkerOption {
+// WithMaxConcurrent sets the maximum number of fetches the worker runs in
+// parallel. When paired with HTTPFetcher, n must not exceed maxConcurrent (8)
+// because excess concurrent fetches fail immediately with errBusy and consume
+// retry attempts.
+func WithMaxConcurrent(n int) WorkerOption {
 	return func(w *Worker) {
-		if now != nil {
-			w.now = now
+		if n > 0 {
+			w.maxConcurrent = n
 		}
 	}
 }
 
 // Worker fetches page metadata asynchronously for pages in 'pending' status.
 type Worker struct {
-	queries      WorkerQueries
-	fetcher      Fetcher
-	notifyCh     chan struct{}
-	pollInterval time.Duration
-	leaseSeconds int
-	maxAttempts  int16
-	now          func() time.Time
+	queries       WorkerQueries
+	fetcher       Fetcher
+	notifyCh      chan struct{}
+	pollInterval  time.Duration
+	leaseSeconds  int
+	maxAttempts   int16
+	maxConcurrent int
 }
 
 // NewWorker builds a Worker backed by queries and fetcher.
 func NewWorker(queries WorkerQueries, fetcher Fetcher, opts ...WorkerOption) *Worker {
 	w := &Worker{
-		queries:      queries,
-		fetcher:      fetcher,
-		notifyCh:     make(chan struct{}, 1),
-		pollInterval: DefaultPollInterval,
-		leaseSeconds: DefaultLeaseSeconds,
-		maxAttempts:  DefaultMaxAttempts,
-		now:          time.Now,
+		queries:       queries,
+		fetcher:       fetcher,
+		notifyCh:      make(chan struct{}, 1),
+		pollInterval:  DefaultPollInterval,
+		leaseSeconds:  DefaultLeaseSeconds,
+		maxAttempts:   DefaultMaxAttempts,
+		maxConcurrent: maxConcurrent,
 	}
 	for _, opt := range opts {
 		opt(w)
@@ -118,24 +121,70 @@ func (w *Worker) Notify() {
 	}
 }
 
-// Run processes pending pages on startup, on notification, and on each tick
-// until ctx is cancelled.
+// Run continuously claims pending pages up to the number of free concurrency
+// slots on startup, on notification, on each tick, and whenever a fetch
+// completes while more pages may remain queued. It stops claiming when ctx is
+// cancelled and waits for in-flight fetches to finish before returning.
 func (w *Worker) Run(ctx context.Context) {
-	w.ProcessOnce(ctx)
+	if w == nil || w.fetcher == nil {
+		return
+	}
 
 	ticker := time.NewTicker(w.pollInterval)
 	defer ticker.Stop()
 
+	doneCh := make(chan struct{}, w.maxConcurrent)
+	var wg sync.WaitGroup
+	inFlight := 0
+	queueMayHaveMore := true
+
 	for {
+		if ctx.Err() != nil {
+			break
+		}
+		if queueMayHaveMore && inFlight < w.maxConcurrent {
+			available := w.maxConcurrent - inFlight
+			pages, err := w.queries.ClaimPendingPages(ctx, db.ClaimPendingPagesParams{
+				RowLimit:     int32(available),
+				LeaseSeconds: float64(w.leaseSeconds),
+			})
+			if err != nil {
+				if !errors.Is(err, context.Canceled) {
+					slog.ErrorContext(ctx, "pagemeta: claim pending pages failed", "error", err)
+				}
+				queueMayHaveMore = false
+			} else {
+				for _, page := range pages {
+					inFlight++
+					wg.Add(1)
+					go func(p db.Page) {
+						defer func() {
+							doneCh <- struct{}{}
+							wg.Done()
+						}()
+						w.fetchOne(ctx, p)
+					}(page)
+				}
+				if len(pages) < available {
+					queueMayHaveMore = false
+				}
+			}
+		}
+
 		select {
 		case <-ctx.Done():
+			wg.Wait()
 			return
+		case <-doneCh:
+			inFlight--
 		case <-w.notifyCh:
-			w.ProcessOnce(ctx)
+			queueMayHaveMore = true
 		case <-ticker.C:
-			w.ProcessOnce(ctx)
+			queueMayHaveMore = true
 		}
 	}
+
+	wg.Wait()
 }
 
 // ProcessOnce claims up to maxConcurrent pending pages and fetches them
@@ -146,7 +195,7 @@ func (w *Worker) ProcessOnce(ctx context.Context) int {
 	}
 
 	pages, err := w.queries.ClaimPendingPages(ctx, db.ClaimPendingPagesParams{
-		RowLimit:     maxConcurrent,
+		RowLimit:     int32(w.maxConcurrent),
 		LeaseSeconds: float64(w.leaseSeconds),
 	})
 	if err != nil {
@@ -174,7 +223,7 @@ func (w *Worker) ProcessOnce(ctx context.Context) int {
 func (w *Worker) fetchOne(ctx context.Context, page db.Page) {
 	pageURL, err := url.Parse(page.Url)
 	if err != nil {
-		w.recordFailure(ctx, page.ID, page.MetaAttempts, "", err)
+		w.recordFailure(ctx, page.ID, "", fmt.Errorf("%w: invalid url", ErrPermanent))
 		return
 	}
 
@@ -184,7 +233,7 @@ func (w *Worker) fetchOne(ctx context.Context, page db.Page) {
 		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 			return
 		}
-		w.recordFailure(ctx, page.ID, page.MetaAttempts, pageURL.Hostname(), err)
+		w.recordFailure(ctx, page.ID, pageURL.Hostname(), err)
 		return
 	}
 
@@ -201,28 +250,21 @@ func (w *Worker) fetchOne(ctx context.Context, page db.Page) {
 	}
 }
 
-func (w *Worker) recordFailure(ctx context.Context, pageID uuid.UUID, currentAttempts int16, host string, fetchErr error) {
+func (w *Worker) recordFailure(ctx context.Context, pageID uuid.UUID, host string, fetchErr error) {
+	permanent := errors.Is(fetchErr, ErrPermanent)
 	// Log host only: query strings may contain secrets.
 	slog.WarnContext(ctx, "pagemeta: fetch page metadata failed",
 		"page_id", pageID,
 		"host", host,
+		"permanent", permanent,
 		"error", fetchErr,
 	)
 
-	nextAttempt := currentAttempts + 1
-	var nextRetry pgtype.Timestamptz
-	if nextAttempt < w.maxAttempts {
-		delay, ok := retryBackoff[nextAttempt]
-		if !ok {
-			delay = 10 * time.Minute
-		}
-		nextRetry = pgtype.Timestamptz{Time: w.now().Add(delay), Valid: true}
-	}
-
 	if _, err := w.queries.UpdatePageMetaFailed(ctx, db.UpdatePageMetaFailedParams{
-		ID:          pageID,
-		MaxAttempts: w.maxAttempts,
-		NextRetryAt: nextRetry,
+		ID:             pageID,
+		Permanent:      permanent,
+		MaxAttempts:    w.maxAttempts,
+		BackoffSeconds: defaultRetryBackoffSeconds,
 	}); err != nil && !errors.Is(err, context.Canceled) {
 		slog.ErrorContext(ctx, "pagemeta: record failed attempt failed",
 			"page_id", pageID,

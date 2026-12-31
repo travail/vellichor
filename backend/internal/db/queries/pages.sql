@@ -47,17 +47,25 @@ WHERE id = sqlc.arg('id')
 RETURNING *;
 
 -- name: UpdatePageMetaFailed :one
--- Records a failed fetch attempt. Transitions to 'failed' once attempts reach
--- @max_attempts, otherwise keeps 'pending' with the next retry timestamp.
+-- Records a failed fetch attempt. Transitions to 'failed' immediately when
+-- @permanent is true or once attempts reach @max_attempts; otherwise keeps
+-- 'pending' and schedules the next retry using @backoff_seconds (1-indexed
+-- by the new attempt count, falling back to the last element, or 600s if empty).
 UPDATE pages
 SET meta_attempts      = meta_attempts + 1,
     meta_status        = CASE
-        WHEN meta_attempts + 1 >= @max_attempts::smallint THEN 'failed'
+        WHEN @permanent::boolean OR meta_attempts + 1 >= @max_attempts::smallint THEN 'failed'
         ELSE 'pending'
     END,
     meta_next_retry_at = CASE
-        WHEN meta_attempts + 1 >= @max_attempts::smallint THEN NULL
-        ELSE sqlc.narg('next_retry_at')::timestamptz
+        WHEN @permanent::boolean OR meta_attempts + 1 >= @max_attempts::smallint THEN NULL
+        ELSE NOW() + make_interval(
+            secs => COALESCE(
+                (@backoff_seconds::double precision[])[meta_attempts + 1],
+                (@backoff_seconds::double precision[])[array_length(@backoff_seconds::double precision[], 1)],
+                600.0
+            )
+        )
     END,
     meta_fetched_at    = NOW(),
     updated_at         = NOW()

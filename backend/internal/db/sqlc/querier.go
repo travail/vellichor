@@ -88,8 +88,10 @@ type Querier interface {
 	RevokeUserRefreshTokens(ctx context.Context, userID uuid.UUID) error
 	// Updates the owner-scoped mutable fields of a bookmark. Tags live in bookmark_tags.
 	UpdateBookmarkRateNoteAndVisibility(ctx context.Context, arg UpdateBookmarkRateNoteAndVisibilityParams) (pgtype.Timestamptz, error)
-	// Records a failed fetch attempt. Transitions to 'failed' once attempts reach
-	// @max_attempts, otherwise keeps 'pending' with the next retry timestamp.
+	// Records a failed fetch attempt. Transitions to 'failed' immediately when
+	// @permanent is true or once attempts reach @max_attempts; otherwise keeps
+	// 'pending' and schedules the next retry using @backoff_seconds (1-indexed
+	// by the new attempt count, falling back to the last element, or 600s if empty).
 	UpdatePageMetaFailed(ctx context.Context, arg UpdatePageMetaFailedParams) (Page, error)
 	// Fills only the metadata columns that are still NULL. Used by test fixtures
 	// and kept for callers that must not overwrite existing values.
