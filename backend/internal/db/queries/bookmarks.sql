@@ -64,3 +64,37 @@ RETURNING updated_at;
 
 -- name: DeleteBookmarkByIDAndUserID :execrows
 DELETE FROM bookmarks WHERE id = @id AND user_id = @user_id;
+
+-- name: LockBookmarkIDsByIDsAndUserID :many
+SELECT id FROM bookmarks
+WHERE user_id = @user_id AND id = ANY(@ids::uuid[])
+ORDER BY id
+FOR UPDATE;
+
+-- name: LockBookmarkIDsByTagIDsAndUserID :many
+SELECT b.id FROM bookmarks b
+WHERE b.user_id = @user_id
+  AND EXISTS (
+      SELECT 1 FROM bookmark_tags bt
+      WHERE bt.bookmark_id = b.id
+        AND bt.tag_id = ANY(@tag_ids::uuid[])
+  )
+ORDER BY b.id
+FOR UPDATE;
+
+-- name: TouchBookmarksUpdatedAt :exec
+UPDATE bookmarks
+SET updated_at = NOW()
+WHERE user_id = @user_id AND id = ANY(@ids::uuid[]);
+
+-- name: BulkUpdateBookmarkVisibility :execrows
+UPDATE bookmarks
+SET is_public  = @is_public,
+    updated_at = NOW()
+WHERE user_id = @user_id
+  AND id = ANY(@ids::uuid[])
+  AND is_public IS DISTINCT FROM @is_public;
+
+-- name: BulkDeleteBookmarks :execrows
+DELETE FROM bookmarks
+WHERE user_id = @user_id AND id = ANY(@ids::uuid[]);

@@ -20,6 +20,24 @@ type Handler interface {
 	//
 	// POST /auth/google/callback
 	AuthGoogleCallback(ctx context.Context, req *GoogleCallbackInput) (AuthGoogleCallbackRes, error)
+	// BulkDeleteBookmarks implements bulkDeleteBookmarks operation.
+	//
+	// Delete multiple bookmarks.
+	//
+	// POST /bookmarks/bulk/delete
+	BulkDeleteBookmarks(ctx context.Context, req *BulkBookmarkDeleteInput) (BulkDeleteBookmarksRes, error)
+	// BulkUpdateBookmarkTags implements bulkUpdateBookmarkTags operation.
+	//
+	// Add and/or remove tags across multiple bookmarks.
+	//
+	// POST /bookmarks/bulk/tags
+	BulkUpdateBookmarkTags(ctx context.Context, req *BulkBookmarkTagsInput) (BulkUpdateBookmarkTagsRes, error)
+	// BulkUpdateBookmarkVisibility implements bulkUpdateBookmarkVisibility operation.
+	//
+	// Update visibility across multiple bookmarks.
+	//
+	// POST /bookmarks/bulk/visibility
+	BulkUpdateBookmarkVisibility(ctx context.Context, req *BulkBookmarkVisibilityInput) (BulkUpdateBookmarkVisibilityRes, error)
 	// CompleteSignUp implements completeSignUp operation.
 	//
 	// Complete sign up with name and password after email verification.
@@ -56,6 +74,12 @@ type Handler interface {
 	//
 	// DELETE /users/me
 	DeleteMe(ctx context.Context, req *DeleteAccountInput) (DeleteMeRes, error)
+	// DeleteTag implements deleteTag operation.
+	//
+	// Remove a tag from all of the authenticated user's bookmarks.
+	//
+	// DELETE /tags/{id}
+	DeleteTag(ctx context.Context, params DeleteTagParams) (DeleteTagRes, error)
 	// ExportBookmarks implements exportBookmarks operation.
 	//
 	// Returns every bookmark of the authenticated user, oldest first, in the requested format: Netscape
@@ -95,6 +119,12 @@ type Handler interface {
 	//
 	// GET /bookmarks
 	ListBookmarks(ctx context.Context, params ListBookmarksParams) (ListBookmarksRes, error)
+	// ListManagedTags implements listManagedTags operation.
+	//
+	// List tags with bookmark usage counts for management.
+	//
+	// GET /tags/manage
+	ListManagedTags(ctx context.Context, params ListManagedTagsParams) (ListManagedTagsRes, error)
 	// ListTags implements listTags operation.
 	//
 	// List tags.
@@ -113,6 +143,12 @@ type Handler interface {
 	//
 	// POST /auth/logout
 	Logout(ctx context.Context) (LogoutRes, error)
+	// MergeTags implements mergeTags operation.
+	//
+	// Merge multiple user tags into a target tag name.
+	//
+	// POST /tags/merge
+	MergeTags(ctx context.Context, req *MergeTagsInput) (MergeTagsRes, error)
 	// RefreshBookmarkMeta implements refreshBookmarkMeta operation.
 	//
 	// Schedule an asynchronous metadata refresh for the bookmark's page.
@@ -125,6 +161,12 @@ type Handler interface {
 	//
 	// POST /auth/refresh
 	RefreshSession(ctx context.Context) (RefreshSessionRes, error)
+	// RenameTag implements renameTag operation.
+	//
+	// Rename a tag on the authenticated user's bookmarks.
+	//
+	// PATCH /tags/{id}
+	RenameTag(ctx context.Context, req *RenameTagInput, params RenameTagParams) (RenameTagRes, error)
 	// RequestEmailChange implements requestEmailChange operation.
 	//
 	// Request an email address change.

@@ -44,3 +44,24 @@ export function createBookmark(input: BookmarkInput): Promise<Bookmark> {
 export function refreshBookmarkMeta(id: string): Promise<Bookmark> {
   return apiFetch<Bookmark>(`${bookmarkPath(id)}/refresh-meta`, { method: 'POST' })
 }
+
+export type BulkOperationResult = Schemas['BulkOperationResult']
+
+export function bulkUpdateBookmarkTags(input: {
+  bookmarkIds: string[]
+  addTags?: string[]
+  removeTags?: string[]
+}): Promise<BulkOperationResult> {
+  return apiFetch<BulkOperationResult>('/bookmarks/bulk/tags', { method: 'POST', json: input })
+}
+
+export function bulkUpdateBookmarkVisibility(input: {
+  bookmarkIds: string[]
+  isPublic: boolean
+}): Promise<BulkOperationResult> {
+  return apiFetch<BulkOperationResult>('/bookmarks/bulk/visibility', { method: 'POST', json: input })
+}
+
+export function bulkDeleteBookmarks(bookmarkIds: string[]): Promise<BulkOperationResult> {
+  return apiFetch<BulkOperationResult>('/bookmarks/bulk/delete', { method: 'POST', json: { bookmarkIds } })
+}

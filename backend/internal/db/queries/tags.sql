@@ -58,3 +58,70 @@ WITH candidates AS (
 DELETE FROM tags t
 USING candidates c
 WHERE t.id = c.id;
+
+-- name: ListManagedTagsByUserIDByName :many
+SELECT
+    t.id,
+    t.name,
+    COUNT(bt.bookmark_id)::bigint AS bookmark_count,
+    t.created_at,
+    t.updated_at
+FROM tags t
+JOIN bookmark_tags bt ON bt.tag_id = t.id
+JOIN bookmarks b ON b.id = bt.bookmark_id
+WHERE b.user_id = @user_id
+  AND (@pattern::text = '' OR t.name ILIKE @pattern::text ESCAPE '\')
+GROUP BY t.id
+ORDER BY t.name ASC;
+
+-- name: ListManagedTagsByUserIDByCount :many
+SELECT
+    t.id,
+    t.name,
+    COUNT(bt.bookmark_id)::bigint AS bookmark_count,
+    t.created_at,
+    t.updated_at
+FROM tags t
+JOIN bookmark_tags bt ON bt.tag_id = t.id
+JOIN bookmarks b ON b.id = bt.bookmark_id
+WHERE b.user_id = @user_id
+  AND (@pattern::text = '' OR t.name ILIKE @pattern::text ESCAPE '\')
+GROUP BY t.id
+ORDER BY bookmark_count DESC, t.name ASC;
+
+-- name: GetManagedTagByIDAndUserID :one
+SELECT
+    t.id,
+    t.name,
+    COUNT(bt.bookmark_id)::bigint AS bookmark_count,
+    t.created_at,
+    t.updated_at
+FROM tags t
+JOIN bookmark_tags bt ON bt.tag_id = t.id
+JOIN bookmarks b ON b.id = bt.bookmark_id
+WHERE t.id = @tag_id AND b.user_id = @user_id
+GROUP BY t.id;
+
+-- name: GetTagsByNames :many
+SELECT * FROM tags
+WHERE name = ANY(@names::text[])
+ORDER BY name;
+
+-- name: GetTagsByIDsAndUserID :many
+SELECT t.* FROM tags t
+WHERE t.id = ANY(@tag_ids::uuid[])
+  AND EXISTS (
+      SELECT 1 FROM bookmark_tags bt
+      JOIN bookmarks b ON b.id = bt.bookmark_id
+      WHERE bt.tag_id = t.id AND b.user_id = @user_id
+  )
+ORDER BY t.name;
+
+-- name: GetTagByNameAndUserID :one
+SELECT t.* FROM tags t
+WHERE t.name = @name
+  AND EXISTS (
+      SELECT 1 FROM bookmark_tags bt
+      JOIN bookmarks b ON b.id = bt.bookmark_id
+      WHERE bt.tag_id = t.id AND b.user_id = @user_id
+  );

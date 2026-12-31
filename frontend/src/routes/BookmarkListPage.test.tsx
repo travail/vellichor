@@ -372,4 +372,71 @@ describe('BookmarkListPage', () => {
     })
     expect(fetch).toHaveBeenCalledTimes(13)
   })
+
+  it('supports selection mode and bulk tag, visibility, and delete actions', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/tags')) return tagList([])
+      if (url.startsWith('/api/bookmarks?')) return Response.json({ items: [item(1), item(2)], total: 2 })
+      if (url === '/api/bookmarks/bulk/tags' && init?.method === 'POST') {
+        return Response.json({ affected: 2 })
+      }
+      if (url === '/api/bookmarks/bulk/visibility' && init?.method === 'POST') {
+        return Response.json({ affected: 2 })
+      }
+      if (url === '/api/bookmarks/bulk/delete' && init?.method === 'POST') {
+        return Response.json({ affected: 2 })
+      }
+      return Response.json({ message: 'unexpected' }, { status: 500 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderAt('/')
+    await screen.findByRole('link', { name: 'Title 1' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select all on page' }))
+    expect(screen.getByText('2 selected')).toBeInTheDocument()
+
+    // Apply tags including uncommitted draft text
+    fireEvent.change(screen.getByRole('combobox', { name: 'Tags to add' }), { target: { value: 'go' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Tags to remove' }), { target: { value: 'old' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply tags' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/bookmarks/bulk/tags',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ bookmarkIds: ['b1', 'b2'], addTags: ['go'], removeTags: ['old'] }),
+        }),
+      )
+    })
+
+    // Make public
+    fireEvent.click(screen.getByRole('button', { name: 'Select all on page' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Make public' }))
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/bookmarks/bulk/visibility',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ bookmarkIds: ['b1', 'b2'], isPublic: true }),
+        }),
+      )
+    })
+
+    // Bulk delete with confirmation
+    fireEvent.click(screen.getByRole('button', { name: 'Select all on page' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm delete (2)' }))
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/bookmarks/bulk/delete',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ bookmarkIds: ['b1', 'b2'] }),
+        }),
+      )
+    })
+  })
 })

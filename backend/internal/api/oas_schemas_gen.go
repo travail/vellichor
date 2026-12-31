@@ -678,6 +678,128 @@ func (s *BookmarkList) SetTotal(val int) {
 func (*BookmarkList) listBookmarksRes()     {}
 func (*BookmarkList) listUserBookmarksRes() {}
 
+// Ref: #/components/schemas/BulkBookmarkDeleteInput
+type BulkBookmarkDeleteInput struct {
+	BookmarkIds []uuid.UUID `json:"bookmarkIds"`
+}
+
+// GetBookmarkIds returns the value of BookmarkIds.
+func (s *BulkBookmarkDeleteInput) GetBookmarkIds() []uuid.UUID {
+	return s.BookmarkIds
+}
+
+// SetBookmarkIds sets the value of BookmarkIds.
+func (s *BulkBookmarkDeleteInput) SetBookmarkIds(val []uuid.UUID) {
+	s.BookmarkIds = val
+}
+
+// Ref: #/components/schemas/BulkBookmarkTagsInput
+type BulkBookmarkTagsInput struct {
+	BookmarkIds []uuid.UUID `json:"bookmarkIds"`
+	AddTags     []string    `json:"addTags"`
+	RemoveTags  []string    `json:"removeTags"`
+}
+
+// GetBookmarkIds returns the value of BookmarkIds.
+func (s *BulkBookmarkTagsInput) GetBookmarkIds() []uuid.UUID {
+	return s.BookmarkIds
+}
+
+// GetAddTags returns the value of AddTags.
+func (s *BulkBookmarkTagsInput) GetAddTags() []string {
+	return s.AddTags
+}
+
+// GetRemoveTags returns the value of RemoveTags.
+func (s *BulkBookmarkTagsInput) GetRemoveTags() []string {
+	return s.RemoveTags
+}
+
+// SetBookmarkIds sets the value of BookmarkIds.
+func (s *BulkBookmarkTagsInput) SetBookmarkIds(val []uuid.UUID) {
+	s.BookmarkIds = val
+}
+
+// SetAddTags sets the value of AddTags.
+func (s *BulkBookmarkTagsInput) SetAddTags(val []string) {
+	s.AddTags = val
+}
+
+// SetRemoveTags sets the value of RemoveTags.
+func (s *BulkBookmarkTagsInput) SetRemoveTags(val []string) {
+	s.RemoveTags = val
+}
+
+// Ref: #/components/schemas/BulkBookmarkVisibilityInput
+type BulkBookmarkVisibilityInput struct {
+	BookmarkIds []uuid.UUID `json:"bookmarkIds"`
+	IsPublic    bool        `json:"isPublic"`
+}
+
+// GetBookmarkIds returns the value of BookmarkIds.
+func (s *BulkBookmarkVisibilityInput) GetBookmarkIds() []uuid.UUID {
+	return s.BookmarkIds
+}
+
+// GetIsPublic returns the value of IsPublic.
+func (s *BulkBookmarkVisibilityInput) GetIsPublic() bool {
+	return s.IsPublic
+}
+
+// SetBookmarkIds sets the value of BookmarkIds.
+func (s *BulkBookmarkVisibilityInput) SetBookmarkIds(val []uuid.UUID) {
+	s.BookmarkIds = val
+}
+
+// SetIsPublic sets the value of IsPublic.
+func (s *BulkBookmarkVisibilityInput) SetIsPublic(val bool) {
+	s.IsPublic = val
+}
+
+type BulkDeleteBookmarksBadRequest Error
+
+func (*BulkDeleteBookmarksBadRequest) bulkDeleteBookmarksRes() {}
+
+type BulkDeleteBookmarksUnauthorized Error
+
+func (*BulkDeleteBookmarksUnauthorized) bulkDeleteBookmarksRes() {}
+
+// Ref: #/components/schemas/BulkOperationResult
+type BulkOperationResult struct {
+	// Number of owned bookmarks actually modified or deleted.
+	Affected int `json:"affected"`
+}
+
+// GetAffected returns the value of Affected.
+func (s *BulkOperationResult) GetAffected() int {
+	return s.Affected
+}
+
+// SetAffected sets the value of Affected.
+func (s *BulkOperationResult) SetAffected(val int) {
+	s.Affected = val
+}
+
+func (*BulkOperationResult) bulkDeleteBookmarksRes()          {}
+func (*BulkOperationResult) bulkUpdateBookmarkTagsRes()       {}
+func (*BulkOperationResult) bulkUpdateBookmarkVisibilityRes() {}
+
+type BulkUpdateBookmarkTagsBadRequest Error
+
+func (*BulkUpdateBookmarkTagsBadRequest) bulkUpdateBookmarkTagsRes() {}
+
+type BulkUpdateBookmarkTagsUnauthorized Error
+
+func (*BulkUpdateBookmarkTagsUnauthorized) bulkUpdateBookmarkTagsRes() {}
+
+type BulkUpdateBookmarkVisibilityBadRequest Error
+
+func (*BulkUpdateBookmarkVisibilityBadRequest) bulkUpdateBookmarkVisibilityRes() {}
+
+type BulkUpdateBookmarkVisibilityUnauthorized Error
+
+func (*BulkUpdateBookmarkVisibilityUnauthorized) bulkUpdateBookmarkVisibilityRes() {}
+
 type CompleteSignUpBadRequest Error
 
 func (*CompleteSignUpBadRequest) completeSignUpRes() {}
@@ -863,6 +985,23 @@ func (*DeleteMeTooManyRequests) deleteMeRes() {}
 type DeleteMeUnauthorized Error
 
 func (*DeleteMeUnauthorized) deleteMeRes() {}
+
+type DeleteTagBadRequest Error
+
+func (*DeleteTagBadRequest) deleteTagRes() {}
+
+// DeleteTagNoContent is response for DeleteTag operation.
+type DeleteTagNoContent struct{}
+
+func (*DeleteTagNoContent) deleteTagRes() {}
+
+type DeleteTagNotFound Error
+
+func (*DeleteTagNotFound) deleteTagRes() {}
+
+type DeleteTagUnauthorized Error
+
+func (*DeleteTagUnauthorized) deleteTagRes() {}
 
 // Ref: #/components/schemas/EmailChangeConfirmInput
 type EmailChangeConfirmInput struct {
@@ -1274,6 +1413,55 @@ type ListBookmarksUnauthorized Error
 
 func (*ListBookmarksUnauthorized) listBookmarksRes() {}
 
+type ListManagedTagsBadRequest Error
+
+func (*ListManagedTagsBadRequest) listManagedTagsRes() {}
+
+type ListManagedTagsSort string
+
+const (
+	ListManagedTagsSortName  ListManagedTagsSort = "name"
+	ListManagedTagsSortCount ListManagedTagsSort = "count"
+)
+
+// AllValues returns all ListManagedTagsSort values.
+func (ListManagedTagsSort) AllValues() []ListManagedTagsSort {
+	return []ListManagedTagsSort{
+		ListManagedTagsSortName,
+		ListManagedTagsSortCount,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s ListManagedTagsSort) MarshalText() ([]byte, error) {
+	switch s {
+	case ListManagedTagsSortName:
+		return []byte(s), nil
+	case ListManagedTagsSortCount:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *ListManagedTagsSort) UnmarshalText(data []byte) error {
+	switch ListManagedTagsSort(data) {
+	case ListManagedTagsSortName:
+		*s = ListManagedTagsSortName
+		return nil
+	case ListManagedTagsSortCount:
+		*s = ListManagedTagsSortCount
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+type ListManagedTagsUnauthorized Error
+
+func (*ListManagedTagsUnauthorized) listManagedTagsRes() {}
+
 type ListTagsBadRequest Error
 
 func (*ListTagsBadRequest) listTagsRes() {}
@@ -1294,6 +1482,139 @@ func (*ListUserBookmarksNotFound) listUserBookmarksRes() {}
 type LogoutNoContent struct{}
 
 func (*LogoutNoContent) logoutRes() {}
+
+// Ref: #/components/schemas/ManagedTag
+type ManagedTag struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	// Number of bookmarks owned by the authenticated user using this tag.
+	BookmarkCount int       `json:"bookmarkCount"`
+	CreatedAt     time.Time `json:"createdAt"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+}
+
+// GetID returns the value of ID.
+func (s *ManagedTag) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetName returns the value of Name.
+func (s *ManagedTag) GetName() string {
+	return s.Name
+}
+
+// GetBookmarkCount returns the value of BookmarkCount.
+func (s *ManagedTag) GetBookmarkCount() int {
+	return s.BookmarkCount
+}
+
+// GetCreatedAt returns the value of CreatedAt.
+func (s *ManagedTag) GetCreatedAt() time.Time {
+	return s.CreatedAt
+}
+
+// GetUpdatedAt returns the value of UpdatedAt.
+func (s *ManagedTag) GetUpdatedAt() time.Time {
+	return s.UpdatedAt
+}
+
+// SetID sets the value of ID.
+func (s *ManagedTag) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetName sets the value of Name.
+func (s *ManagedTag) SetName(val string) {
+	s.Name = val
+}
+
+// SetBookmarkCount sets the value of BookmarkCount.
+func (s *ManagedTag) SetBookmarkCount(val int) {
+	s.BookmarkCount = val
+}
+
+// SetCreatedAt sets the value of CreatedAt.
+func (s *ManagedTag) SetCreatedAt(val time.Time) {
+	s.CreatedAt = val
+}
+
+// SetUpdatedAt sets the value of UpdatedAt.
+func (s *ManagedTag) SetUpdatedAt(val time.Time) {
+	s.UpdatedAt = val
+}
+
+func (*ManagedTag) mergeTagsRes() {}
+func (*ManagedTag) renameTagRes() {}
+
+// Ref: #/components/schemas/ManagedTagList
+type ManagedTagList struct {
+	Items []ManagedTag `json:"items"`
+	Total int          `json:"total"`
+}
+
+// GetItems returns the value of Items.
+func (s *ManagedTagList) GetItems() []ManagedTag {
+	return s.Items
+}
+
+// GetTotal returns the value of Total.
+func (s *ManagedTagList) GetTotal() int {
+	return s.Total
+}
+
+// SetItems sets the value of Items.
+func (s *ManagedTagList) SetItems(val []ManagedTag) {
+	s.Items = val
+}
+
+// SetTotal sets the value of Total.
+func (s *ManagedTagList) SetTotal(val int) {
+	s.Total = val
+}
+
+func (*ManagedTagList) listManagedTagsRes() {}
+
+type MergeTagsBadRequest Error
+
+func (*MergeTagsBadRequest) mergeTagsRes() {}
+
+// Ref: #/components/schemas/MergeTagsInput
+type MergeTagsInput struct {
+	// IDs of tags currently used by the authenticated user to merge into targetName. Duplicates are
+	// ignored.
+	SourceTagIds []uuid.UUID `json:"sourceTagIds"`
+	// Target tag name. Surrounding whitespace is removed; blank values and control characters are
+	// rejected.
+	TargetName string `json:"targetName"`
+}
+
+// GetSourceTagIds returns the value of SourceTagIds.
+func (s *MergeTagsInput) GetSourceTagIds() []uuid.UUID {
+	return s.SourceTagIds
+}
+
+// GetTargetName returns the value of TargetName.
+func (s *MergeTagsInput) GetTargetName() string {
+	return s.TargetName
+}
+
+// SetSourceTagIds sets the value of SourceTagIds.
+func (s *MergeTagsInput) SetSourceTagIds(val []uuid.UUID) {
+	s.SourceTagIds = val
+}
+
+// SetTargetName sets the value of TargetName.
+func (s *MergeTagsInput) SetTargetName(val string) {
+	s.TargetName = val
+}
+
+type MergeTagsNotFound Error
+
+func (*MergeTagsNotFound) mergeTagsRes() {}
+
+type MergeTagsUnauthorized Error
+
+func (*MergeTagsUnauthorized) mergeTagsRes() {}
 
 // NewOptBool returns new OptBool with value set to v.
 func NewOptBool(v bool) OptBool {
@@ -1519,6 +1840,52 @@ func (o OptInt) Get() (v int, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptInt) Or(d int) int {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptListManagedTagsSort returns new OptListManagedTagsSort with value set to v.
+func NewOptListManagedTagsSort(v ListManagedTagsSort) OptListManagedTagsSort {
+	return OptListManagedTagsSort{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptListManagedTagsSort is optional ListManagedTagsSort.
+type OptListManagedTagsSort struct {
+	Value ListManagedTagsSort
+	Set   bool
+}
+
+// IsSet returns true if OptListManagedTagsSort was set.
+func (o OptListManagedTagsSort) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptListManagedTagsSort) Reset() {
+	var v ListManagedTagsSort
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptListManagedTagsSort) SetTo(v ListManagedTagsSort) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptListManagedTagsSort) Get() (v ListManagedTagsSort, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptListManagedTagsSort) Or(d ListManagedTagsSort) ListManagedTagsSort {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -1999,6 +2366,38 @@ func (*RefreshSessionTooManyRequests) refreshSessionRes() {}
 type RefreshSessionUnauthorized Error
 
 func (*RefreshSessionUnauthorized) refreshSessionRes() {}
+
+type RenameTagBadRequest Error
+
+func (*RenameTagBadRequest) renameTagRes() {}
+
+type RenameTagConflict Error
+
+func (*RenameTagConflict) renameTagRes() {}
+
+// Ref: #/components/schemas/RenameTagInput
+type RenameTagInput struct {
+	// New tag name. Surrounding whitespace is removed; blank values and control characters are rejected.
+	Name string `json:"name"`
+}
+
+// GetName returns the value of Name.
+func (s *RenameTagInput) GetName() string {
+	return s.Name
+}
+
+// SetName sets the value of Name.
+func (s *RenameTagInput) SetName(val string) {
+	s.Name = val
+}
+
+type RenameTagNotFound Error
+
+func (*RenameTagNotFound) renameTagRes() {}
+
+type RenameTagUnauthorized Error
+
+func (*RenameTagUnauthorized) renameTagRes() {}
 
 type RequestEmailChangeBadRequest Error
 

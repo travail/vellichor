@@ -13,6 +13,10 @@ interface PaginatedBookmarkListProps {
   emptyMessage: string
   showMetaStatus?: boolean
   renderActions?: (bookmark: Bookmark) => ReactNode
+  selection?: {
+    selectedIds: ReadonlySet<string>
+    onToggle: (id: string) => void
+  }
 }
 
 /** A page of bookmarks with its empty states and pagination links. */
@@ -23,6 +27,7 @@ export function PaginatedBookmarkList({
   emptyMessage,
   showMetaStatus = false,
   renderActions,
+  selection,
 }: PaginatedBookmarkListProps) {
   const pageCount = Math.max(1, Math.ceil(data.total / PAGE_SIZE))
 
@@ -40,8 +45,19 @@ export function PaginatedBookmarkList({
       {data.items.length > 0 && (
         <ul className="divide-y divide-line">
           {data.items.map((bookmark) => (
-            <li key={bookmark.id}>
-              <BookmarkItem bookmark={bookmark} showMetaStatus={showMetaStatus} actions={renderActions?.(bookmark)} />
+            <li key={bookmark.id} className={selection ? 'flex items-start gap-3' : undefined}>
+              {selection && (
+                <input
+                  type="checkbox"
+                  checked={selection.selectedIds.has(bookmark.id)}
+                  onChange={() => selection.onToggle(bookmark.id)}
+                  aria-label={`Select ${bookmark.customTitle || bookmark.page.title || bookmark.page.url}`}
+                  className="mt-5 h-4 w-4 shrink-0 rounded border-line-strong"
+                />
+              )}
+              <div className={selection ? 'min-w-0 flex-1' : undefined}>
+                <BookmarkItem bookmark={bookmark} showMetaStatus={showMetaStatus} actions={renderActions?.(bookmark)} />
+              </div>
             </li>
           ))}
         </ul>

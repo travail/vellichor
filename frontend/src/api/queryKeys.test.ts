@@ -23,6 +23,7 @@ describe('queryKeys', () => {
     ])
     expect(bookmarkKeys.detail('b1')).toEqual(['bookmarks', 'detail', 'b1'])
     expect(tagKeys.list('go')).toEqual(['tags', 'list', 'go'])
+    expect(tagKeys.manage({ q: 'go', sort: 'count' })).toEqual(['tags', 'manage', { q: 'go', sort: 'count' }])
     expect(publicBookmarkKeys.list('alice', 1, 20)).toEqual(['public-bookmarks', 'list', 'alice', 1, 20])
     expect(accountKeys.me()).toEqual(['account', 'me'])
     expect(signUpKeys.verify('tok')).toEqual(['signup', 'verify', 'tok'])

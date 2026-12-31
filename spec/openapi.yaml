@@ -89,6 +89,140 @@ components:
           type: integer
           minimum: 0
 
+    ManagedTag:
+      type: object
+      required:
+        - id
+        - name
+        - bookmarkCount
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        bookmarkCount:
+          type: integer
+          minimum: 0
+          description: Number of bookmarks owned by the authenticated user using this tag.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ManagedTagList:
+      type: object
+      required:
+        - items
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ManagedTag"
+        total:
+          type: integer
+          minimum: 0
+
+    RenameTagInput:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: New tag name. Surrounding whitespace is removed; blank values and control characters are rejected.
+
+    MergeTagsInput:
+      type: object
+      required:
+        - sourceTagIds
+        - targetName
+      properties:
+        sourceTagIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
+          description: IDs of tags currently used by the authenticated user to merge into targetName. Duplicates are ignored.
+        targetName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Target tag name. Surrounding whitespace is removed; blank values and control characters are rejected.
+
+    BulkBookmarkTagsInput:
+      type: object
+      required:
+        - bookmarkIds
+      properties:
+        bookmarkIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
+        addTags:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+          default: []
+        removeTags:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+          default: []
+
+    BulkBookmarkVisibilityInput:
+      type: object
+      required:
+        - bookmarkIds
+        - isPublic
+      properties:
+        bookmarkIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
+        isPublic:
+          type: boolean
+
+    BulkBookmarkDeleteInput:
+      type: object
+      required:
+        - bookmarkIds
+      properties:
+        bookmarkIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
+
+    BulkOperationResult:
+      type: object
+      required:
+        - affected
+      properties:
+        affected:
+          type: integer
+          minimum: 0
+          description: Number of owned bookmarks actually modified or deleted.
+
     Bookmark:
       type: object
       required:
@@ -1037,6 +1171,160 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /tags/manage:
+    get:
+      summary: List tags with bookmark usage counts for management
+      operationId: listManagedTags
+      parameters:
+        - name: q
+          in: query
+          description: >-
+            Case-insensitive literal substring filter over tag names. Leading
+            and trailing whitespace is ignored and a blank value is treated as
+            omitted. Invalid UTF-8 or control characters are rejected with 400.
+          schema:
+            type: string
+            maxLength: 100
+        - name: sort
+          in: query
+          description: Sort order (name ascending, or count descending then name ascending).
+          schema:
+            type: string
+            enum:
+              - name
+              - count
+            default: name
+      responses:
+        "200":
+          description: A list of tags with usage counts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedTagList"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /tags/merge:
+    post:
+      summary: Merge multiple user tags into a target tag name
+      operationId: mergeTags
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MergeTagsInput"
+      responses:
+        "200":
+          description: The target tag after merging
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedTag"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: One or more source tags are not used by the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /tags/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+
+    patch:
+      summary: Rename a tag on the authenticated user's bookmarks
+      operationId: renameTag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameTagInput"
+      responses:
+        "200":
+          description: The renamed tag
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedTag"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Tag not used by the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Target tag name is already used by the caller (use merge instead)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    delete:
+      summary: Remove a tag from all of the authenticated user's bookmarks
+      operationId: deleteTag
+      responses:
+        "204":
+          description: Tag removed from caller's bookmarks
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Tag not used by the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /bookmarks:
     get:
       summary: List bookmarks
@@ -1137,6 +1425,96 @@ paths:
                 $ref: "#/components/schemas/Error"
         "409":
           description: URL already bookmarked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /bookmarks/bulk/tags:
+    post:
+      summary: Add and/or remove tags across multiple bookmarks
+      operationId: bulkUpdateBookmarkTags
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BulkBookmarkTagsInput"
+      responses:
+        "200":
+          description: Bulk tag update completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkOperationResult"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /bookmarks/bulk/visibility:
+    post:
+      summary: Update visibility across multiple bookmarks
+      operationId: bulkUpdateBookmarkVisibility
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BulkBookmarkVisibilityInput"
+      responses:
+        "200":
+          description: Bulk visibility update completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkOperationResult"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /bookmarks/bulk/delete:
+    post:
+      summary: Delete multiple bookmarks
+      operationId: bulkDeleteBookmarks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BulkBookmarkDeleteInput"
+      responses:
+        "200":
+          description: Bulk delete completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkOperationResult"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unauthorized
           content:
             application/json:
               schema:

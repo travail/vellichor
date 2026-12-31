@@ -12,6 +12,8 @@ import (
 )
 
 type Querier interface {
+	BulkDeleteBookmarks(ctx context.Context, arg BulkDeleteBookmarksParams) (int64, error)
+	BulkUpdateBookmarkVisibility(ctx context.Context, arg BulkUpdateBookmarkVisibilityParams) (int64, error)
 	// Atomically leases up to @row_limit pending pages whose retry time has arrived
 	// by setting meta_next_retry_at to NOW() + lease_seconds, so concurrent
 	// workers and polls never fetch the same page twice and crashed leases expire
@@ -70,6 +72,7 @@ type Querier interface {
 	// Finds an existing bookmark by owner and normalized page URL and locks only
 	// the bookmarks row so concurrent imports can safely merge or skip.
 	GetBookmarkWithPageByUserIDAndURLForUpdate(ctx context.Context, arg GetBookmarkWithPageByUserIDAndURLForUpdateParams) (GetBookmarkWithPageByUserIDAndURLForUpdateRow, error)
+	GetManagedTagByIDAndUserID(ctx context.Context, arg GetManagedTagByIDAndUserIDParams) (GetManagedTagByIDAndUserIDRow, error)
 	// Keeps an existing page's metadata (title, description, favicon_url, meta_status).
 	// Updates updated_at so concurrent orphan cleanup re-evaluating under EvalPlanQual
 	// sees the row as recently touched and leaves it alone.
@@ -82,8 +85,11 @@ type Querier interface {
 	GetOrCreateTags(ctx context.Context, arg GetOrCreateTagsParams) ([]GetOrCreateTagsRow, error)
 	GetPageByURL(ctx context.Context, url string) (Page, error)
 	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (RefreshToken, error)
+	GetTagByNameAndUserID(ctx context.Context, arg GetTagByNameAndUserIDParams) (Tag, error)
 	GetTagsByBookmarkID(ctx context.Context, bookmarkID uuid.UUID) ([]Tag, error)
 	GetTagsByBookmarkIDs(ctx context.Context, bookmarkIds []uuid.UUID) ([]GetTagsByBookmarkIDsRow, error)
+	GetTagsByIDsAndUserID(ctx context.Context, arg GetTagsByIDsAndUserIDParams) ([]Tag, error)
+	GetTagsByNames(ctx context.Context, names []string) ([]Tag, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByGoogleSub(ctx context.Context, googleSub pgtype.Text) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
@@ -94,6 +100,8 @@ type Querier interface {
 	// Sets google_sub only while it is still unset, so two concurrent callbacks
 	// cannot overwrite each other; no row is returned when it was already set.
 	LinkGoogleSub(ctx context.Context, arg LinkGoogleSubParams) (User, error)
+	LinkTagToBookmarks(ctx context.Context, arg LinkTagToBookmarksParams) ([]uuid.UUID, error)
+	LinkTagsToBookmarks(ctx context.Context, arg LinkTagsToBookmarksParams) ([]uuid.UUID, error)
 	// id is the tie-breaker so that pages stay stable when created_at collides.
 	// The filter conditions must stay identical to CountBookmarksByUserID.
 	ListBookmarksWithPageByUserID(ctx context.Context, arg ListBookmarksWithPageByUserIDParams) ([]ListBookmarksWithPageByUserIDRow, error)
@@ -101,11 +109,15 @@ type Querier interface {
 	// Tags are loaded separately per page with GetTagsByBookmarkIDs: aggregating
 	// them here with array_agg would yield {NULL} for a bookmark without tags.
 	ListFirstBookmarksForExportByUserID(ctx context.Context, arg ListFirstBookmarksForExportByUserIDParams) ([]ListFirstBookmarksForExportByUserIDRow, error)
+	ListManagedTagsByUserIDByCount(ctx context.Context, arg ListManagedTagsByUserIDByCountParams) ([]ListManagedTagsByUserIDByCountRow, error)
+	ListManagedTagsByUserIDByName(ctx context.Context, arg ListManagedTagsByUserIDByNameParams) ([]ListManagedTagsByUserIDByNameRow, error)
 	// Subsequent pages of a user's bookmarks after the given (created_at, id) cursor.
 	ListNextBookmarksForExportByUserID(ctx context.Context, arg ListNextBookmarksForExportByUserIDParams) ([]ListNextBookmarksForExportByUserIDRow, error)
 	// Same columns as ListBookmarksWithPageByUserID, restricted to public bookmarks.
 	ListPublicBookmarksWithPageByUserID(ctx context.Context, arg ListPublicBookmarksWithPageByUserIDParams) ([]ListPublicBookmarksWithPageByUserIDRow, error)
 	ListTagsByUserID(ctx context.Context, arg ListTagsByUserIDParams) ([]Tag, error)
+	LockBookmarkIDsByIDsAndUserID(ctx context.Context, arg LockBookmarkIDsByIDsAndUserIDParams) ([]uuid.UUID, error)
+	LockBookmarkIDsByTagIDsAndUserID(ctx context.Context, arg LockBookmarkIDsByTagIDsAndUserIDParams) ([]uuid.UUID, error)
 	// Schedules a manual metadata refresh when allowed:
 	//   - fetched/failed pages after a 1-minute cooldown since meta_fetched_at
 	//   - pending pages only when waiting on backoff (meta_attempts > 0 and
@@ -114,6 +126,8 @@ type Querier interface {
 	RequestPageMetaRefresh(ctx context.Context, arg RequestPageMetaRefreshParams) (Page, error)
 	RevokeRefreshTokenFamily(ctx context.Context, familyID uuid.UUID) error
 	RevokeUserRefreshTokens(ctx context.Context, userID uuid.UUID) error
+	TouchBookmarksUpdatedAt(ctx context.Context, arg TouchBookmarksUpdatedAtParams) error
+	UnlinkTagsFromBookmarks(ctx context.Context, arg UnlinkTagsFromBookmarksParams) ([]uuid.UUID, error)
 	// Updates the owner-scoped mutable fields of a bookmark. Tags live in bookmark_tags.
 	UpdateBookmarkRateNoteAndVisibility(ctx context.Context, arg UpdateBookmarkRateNoteAndVisibilityParams) (pgtype.Timestamptz, error)
 	// Records a failed fetch attempt. Transitions to 'failed' immediately when

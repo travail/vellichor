@@ -31,6 +31,33 @@ func (UnimplementedHandler) AuthGoogleCallback(ctx context.Context, req *GoogleC
 	return r, ht.ErrNotImplemented
 }
 
+// BulkDeleteBookmarks implements bulkDeleteBookmarks operation.
+//
+// Delete multiple bookmarks.
+//
+// POST /bookmarks/bulk/delete
+func (UnimplementedHandler) BulkDeleteBookmarks(ctx context.Context, req *BulkBookmarkDeleteInput) (r BulkDeleteBookmarksRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// BulkUpdateBookmarkTags implements bulkUpdateBookmarkTags operation.
+//
+// Add and/or remove tags across multiple bookmarks.
+//
+// POST /bookmarks/bulk/tags
+func (UnimplementedHandler) BulkUpdateBookmarkTags(ctx context.Context, req *BulkBookmarkTagsInput) (r BulkUpdateBookmarkTagsRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// BulkUpdateBookmarkVisibility implements bulkUpdateBookmarkVisibility operation.
+//
+// Update visibility across multiple bookmarks.
+//
+// POST /bookmarks/bulk/visibility
+func (UnimplementedHandler) BulkUpdateBookmarkVisibility(ctx context.Context, req *BulkBookmarkVisibilityInput) (r BulkUpdateBookmarkVisibilityRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // CompleteSignUp implements completeSignUp operation.
 //
 // Complete sign up with name and password after email verification.
@@ -82,6 +109,15 @@ func (UnimplementedHandler) DeleteBookmark(ctx context.Context, params DeleteBoo
 //
 // DELETE /users/me
 func (UnimplementedHandler) DeleteMe(ctx context.Context, req *DeleteAccountInput) (r DeleteMeRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// DeleteTag implements deleteTag operation.
+//
+// Remove a tag from all of the authenticated user's bookmarks.
+//
+// DELETE /tags/{id}
+func (UnimplementedHandler) DeleteTag(ctx context.Context, params DeleteTagParams) (r DeleteTagRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
@@ -142,6 +178,15 @@ func (UnimplementedHandler) ListBookmarks(ctx context.Context, params ListBookma
 	return r, ht.ErrNotImplemented
 }
 
+// ListManagedTags implements listManagedTags operation.
+//
+// List tags with bookmark usage counts for management.
+//
+// GET /tags/manage
+func (UnimplementedHandler) ListManagedTags(ctx context.Context, params ListManagedTagsParams) (r ListManagedTagsRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // ListTags implements listTags operation.
 //
 // List tags.
@@ -169,6 +214,15 @@ func (UnimplementedHandler) Logout(ctx context.Context) (r LogoutRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
+// MergeTags implements mergeTags operation.
+//
+// Merge multiple user tags into a target tag name.
+//
+// POST /tags/merge
+func (UnimplementedHandler) MergeTags(ctx context.Context, req *MergeTagsInput) (r MergeTagsRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // RefreshBookmarkMeta implements refreshBookmarkMeta operation.
 //
 // Schedule an asynchronous metadata refresh for the bookmark's page.
@@ -184,6 +238,15 @@ func (UnimplementedHandler) RefreshBookmarkMeta(ctx context.Context, params Refr
 //
 // POST /auth/refresh
 func (UnimplementedHandler) RefreshSession(ctx context.Context) (r RefreshSessionRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// RenameTag implements renameTag operation.
+//
+// Rename a tag on the authenticated user's bookmarks.
+//
+// PATCH /tags/{id}
+func (UnimplementedHandler) RenameTag(ctx context.Context, req *RenameTagInput, params RenameTagParams) (r RenameTagRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
 

@@ -15,6 +15,7 @@ export function TagInput({
   onDraftChange,
   onComposingChange,
   externalError,
+  label = 'Tags',
 }: {
   value: string[]
   onChange: (tags: string[]) => void
@@ -22,6 +23,7 @@ export function TagInput({
   onDraftChange: (draft: string) => void
   onComposingChange?: (composing: boolean) => void
   externalError?: string
+  label?: string
 }) {
   const inputId = useId()
   const errorId = useId()
@@ -73,7 +75,7 @@ export function TagInput({
   return (
     <div className="space-y-1.5">
       <label htmlFor={inputId} className="block text-sm">
-        Tags
+        {label}
       </label>
 
       {value.length > 0 && (

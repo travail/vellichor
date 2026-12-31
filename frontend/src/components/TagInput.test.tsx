@@ -144,4 +144,15 @@ describe('TagInput', () => {
     fireEvent.keyDown(input, { key: 'Escape' })
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
   })
+
+  it('supports a custom label prop so multiple inputs remain distinct', () => {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TagInput label="Tags to add" value={[]} onChange={() => {}} draft="" onDraftChange={() => {}} />
+        <TagInput label="Tags to remove" value={[]} onChange={() => {}} draft="" onDraftChange={() => {}} />
+      </QueryClientProvider>,
+    )
+    expect(screen.getByRole('combobox', { name: 'Tags to add' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Tags to remove' })).toBeInTheDocument()
+  })
 })

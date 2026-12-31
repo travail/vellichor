@@ -9,6 +9,18 @@ type AuthGoogleRes interface {
 	authGoogleRes()
 }
 
+type BulkDeleteBookmarksRes interface {
+	bulkDeleteBookmarksRes()
+}
+
+type BulkUpdateBookmarkTagsRes interface {
+	bulkUpdateBookmarkTagsRes()
+}
+
+type BulkUpdateBookmarkVisibilityRes interface {
+	bulkUpdateBookmarkVisibilityRes()
+}
+
 type CompleteSignUpRes interface {
 	completeSignUpRes()
 }
@@ -31,6 +43,10 @@ type DeleteBookmarkRes interface {
 
 type DeleteMeRes interface {
 	deleteMeRes()
+}
+
+type DeleteTagRes interface {
+	deleteTagRes()
 }
 
 type ExportBookmarksRes interface {
@@ -57,6 +73,10 @@ type ListBookmarksRes interface {
 	listBookmarksRes()
 }
 
+type ListManagedTagsRes interface {
+	listManagedTagsRes()
+}
+
 type ListTagsRes interface {
 	listTagsRes()
 }
@@ -69,12 +89,20 @@ type LogoutRes interface {
 	logoutRes()
 }
 
+type MergeTagsRes interface {
+	mergeTagsRes()
+}
+
 type RefreshBookmarkMetaRes interface {
 	refreshBookmarkMetaRes()
 }
 
 type RefreshSessionRes interface {
 	refreshSessionRes()
+}
+
+type RenameTagRes interface {
+	renameTagRes()
 }
 
 type RequestEmailChangeRes interface {

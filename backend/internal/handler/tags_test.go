@@ -318,3 +318,262 @@ func TestListTagsHTTP(t *testing.T) {
 		}
 	})
 }
+
+func TestManageTags(t *testing.T) {
+	h := newTestHandler(t)
+
+	t.Run("listManagedTags counts only caller bookmarks, supports sort and LIKE escape", func(t *testing.T) {
+		f := newTagsFixture(t, h)
+		userA, userB := f.newUser(t), f.newUser(t)
+		alpha := f.tag(t, "alpha")
+		beta := f.tag(t, "beta")
+		pct := f.tag(t, "100%")
+		under := f.tag(t, "a_b")
+		plain := f.tag(t, "1000")
+		plain2 := f.tag(t, "axb")
+
+		f.bookmark(t, userA, alpha, pct, under, plain, plain2)
+		f.bookmark(t, userA, alpha, beta)
+		f.bookmark(t, userB, beta)
+		f.bookmark(t, userB, beta)
+
+		ctx := tagsAuthedContext(t, h, userA)
+		res, err := h.ListManagedTags(ctx, api.ListManagedTagsParams{Sort: api.NewOptListManagedTagsSort(api.ListManagedTagsSortCount)})
+		if err != nil {
+			t.Fatalf("ListManagedTags: %v", err)
+		}
+		list, ok := res.(*api.ManagedTagList)
+		if !ok {
+			t.Fatalf("result = %#v, want *api.ManagedTagList", res)
+		}
+		if list.Items[0].ID != alpha || list.Items[0].BookmarkCount != 2 {
+			t.Errorf("first tag = %+v, want alpha count=2", list.Items[0])
+		}
+		for _, item := range list.Items {
+			if item.ID == beta && item.BookmarkCount != 1 {
+				t.Errorf("beta count for userA = %d, want 1", item.BookmarkCount)
+			}
+		}
+
+		for _, tc := range []struct {
+			q    string
+			want string
+		}{
+			{f.prefix + "100%", f.prefix + "100%"},
+			{f.prefix + "a_b", f.prefix + "a_b"},
+		} {
+			r, err := h.ListManagedTags(ctx, api.ListManagedTagsParams{Q: api.NewOptString(tc.q)})
+			if err != nil {
+				t.Fatalf("ListManagedTags(%q): %v", tc.q, err)
+			}
+			l, ok := r.(*api.ManagedTagList)
+			if !ok {
+				t.Fatalf("result = %#v, want *api.ManagedTagList", r)
+			}
+			if len(l.Items) != 1 || l.Items[0].Name != tc.want {
+				t.Errorf("q=%q got %+v, want [%q]", tc.q, l.Items, tc.want)
+			}
+		}
+	})
+
+	t.Run("rename updates only caller bookmarks, supports no-op, rejects 409 and 404", func(t *testing.T) {
+		f := newTagsFixture(t, h)
+		userA, userB := f.newUser(t), f.newUser(t)
+		oldTag := f.tag(t, "old")
+		existingTag := f.tag(t, "existing")
+
+		f.bookmark(t, userA, oldTag)
+		f.bookmark(t, userA, oldTag, existingTag)
+		f.bookmark(t, userB, oldTag)
+
+		ctxA := tagsAuthedContext(t, h, userA)
+
+		// No-op rename
+		res, err := h.RenameTag(ctxA, &api.RenameTagInput{Name: "  " + f.prefix + "old  "}, api.RenameTagParams{ID: oldTag})
+		if err != nil {
+			t.Fatalf("RenameTag noop: %v", err)
+		}
+		if got, ok := res.(*api.ManagedTag); !ok || got.ID != oldTag || got.BookmarkCount != 2 {
+			t.Errorf("noop rename = %#v, want same tag count=2", res)
+		}
+
+		// Conflict with caller's existing tag
+		res, err = h.RenameTag(ctxA, &api.RenameTagInput{Name: f.prefix + "existing"}, api.RenameTagParams{ID: oldTag})
+		if err != nil {
+			t.Fatalf("RenameTag conflict: %v", err)
+		}
+		if _, ok := res.(*api.RenameTagConflict); !ok {
+			t.Errorf("conflict rename = %#v, want *api.RenameTagConflict", res)
+		}
+
+		// Valid rename creates a new tag and leaves userB untouched
+		newName := f.prefix + "renamed"
+		res, err = h.RenameTag(ctxA, &api.RenameTagInput{Name: newName}, api.RenameTagParams{ID: oldTag})
+		if err != nil {
+			t.Fatalf("RenameTag: %v", err)
+		}
+		renamed, ok := res.(*api.ManagedTag)
+		if !ok {
+			t.Fatalf("rename = %#v, want *api.ManagedTag", res)
+		}
+		f.tagIDs = append(f.tagIDs, renamed.ID)
+		if renamed.Name != newName || renamed.BookmarkCount != 2 {
+			t.Errorf("renamed = %+v, want name=%q count=2", renamed, newName)
+		}
+
+		// userB still has oldTag
+		gotB := tagsNames(tagsListAs(t, h, userB, ""))
+		if !slices.Equal(gotB, []string{f.prefix + "old"}) {
+			t.Errorf("userB tags = %v, want [%s]", gotB, f.prefix+"old")
+		}
+
+		// Caller no longer uses oldTag -> 404
+		res, err = h.RenameTag(ctxA, &api.RenameTagInput{Name: f.prefix + "again"}, api.RenameTagParams{ID: oldTag})
+		if err != nil {
+			t.Fatalf("RenameTag unused: %v", err)
+		}
+		if _, ok := res.(*api.RenameTagNotFound); !ok {
+			t.Errorf("unused rename = %#v, want *api.RenameTagNotFound", res)
+		}
+	})
+
+	t.Run("merge consolidates tags, handles single-source noop and target in source", func(t *testing.T) {
+		f := newTagsFixture(t, h)
+		userA, userB := f.newUser(t), f.newUser(t)
+		t1 := f.tag(t, "go")
+		t2 := f.tag(t, "golang")
+		unused := f.tag(t, "unused")
+
+		f.bookmark(t, userA, t1)
+		f.bookmark(t, userA, t2)
+		f.bookmark(t, userA, t1, t2)
+		f.bookmark(t, userB, t2)
+
+		ctxA := tagsAuthedContext(t, h, userA)
+
+		// Unused source tag -> 404
+		res, err := h.MergeTags(ctxA, &api.MergeTagsInput{
+			SourceTagIds: []uuid.UUID{t1, unused},
+			TargetName:   f.prefix + "go",
+		})
+		if err != nil {
+			t.Fatalf("MergeTags unused: %v", err)
+		}
+		if _, ok := res.(*api.MergeTagsNotFound); !ok {
+			t.Errorf("unused merge = %#v, want *api.MergeTagsNotFound", res)
+		}
+
+		// Single-source same-name no-op
+		res, err = h.MergeTags(ctxA, &api.MergeTagsInput{
+			SourceTagIds: []uuid.UUID{t1},
+			TargetName:   " " + f.prefix + "go ",
+		})
+		if err != nil {
+			t.Fatalf("MergeTags noop: %v", err)
+		}
+		if got, ok := res.(*api.ManagedTag); !ok || got.ID != t1 || got.BookmarkCount != 2 {
+			t.Errorf("noop merge = %#v, want t1 count=2", res)
+		}
+
+		// Merge t1 and t2 into t1's name (targetTag.ID is in sourceTagIds)
+		res, err = h.MergeTags(ctxA, &api.MergeTagsInput{
+			SourceTagIds: []uuid.UUID{t1, t2, t2},
+			TargetName:   f.prefix + "go",
+		})
+		if err != nil {
+			t.Fatalf("MergeTags: %v", err)
+		}
+		merged, ok := res.(*api.ManagedTag)
+		if !ok {
+			t.Fatalf("merge = %#v, want *api.ManagedTag", res)
+		}
+		if merged.ID != t1 || merged.BookmarkCount != 3 {
+			t.Errorf("merged = %+v, want id=%v count=3", merged, t1)
+		}
+
+		gotB := tagsNames(tagsListAs(t, h, userB, ""))
+		if !slices.Equal(gotB, []string{f.prefix + "golang"}) {
+			t.Errorf("userB tags = %v, want [%s]", gotB, f.prefix+"golang")
+		}
+	})
+
+	t.Run("delete detaches tag only from caller bookmarks", func(t *testing.T) {
+		f := newTagsFixture(t, h)
+		userA, userB := f.newUser(t), f.newUser(t)
+		tag := f.tag(t, "del")
+
+		f.bookmark(t, userA, tag)
+		f.bookmark(t, userB, tag)
+
+		ctxA := tagsAuthedContext(t, h, userA)
+		res, err := h.DeleteTag(ctxA, api.DeleteTagParams{ID: tag})
+		if err != nil {
+			t.Fatalf("DeleteTag: %v", err)
+		}
+		if _, ok := res.(*api.DeleteTagNoContent); !ok {
+			t.Errorf("DeleteTag = %#v, want *api.DeleteTagNoContent", res)
+		}
+
+		if got := tagsNames(tagsListAs(t, h, userA, "")); len(got) != 0 {
+			t.Errorf("userA tags = %v, want empty", got)
+		}
+		if got := tagsNames(tagsListAs(t, h, userB, "")); !slices.Equal(got, []string{f.prefix + "del"}) {
+			t.Errorf("userB tags = %v, want [%s]", got, f.prefix+"del")
+		}
+
+		res, err = h.DeleteTag(ctxA, api.DeleteTagParams{ID: tag})
+		if err != nil {
+			t.Fatalf("DeleteTag unused: %v", err)
+		}
+		if _, ok := res.(*api.DeleteTagNotFound); !ok {
+			t.Errorf("DeleteTag unused = %#v, want *api.DeleteTagNotFound", res)
+		}
+	})
+
+	t.Run("HTTP routes do not conflict with /tags/{id} and require auth", func(t *testing.T) {
+		server, err := api.NewServer(h, auth.NewSecurityHandler(h.tokens))
+		if err != nil {
+			t.Fatalf("NewServer: %v", err)
+		}
+		ts := httptest.NewServer(server)
+		t.Cleanup(ts.Close)
+
+		f := newTagsFixture(t, h)
+		token := tagsBearerToken(t, h, f.newUser(t))
+
+		// Unauthenticated -> 401
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/tags/manage", nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET /tags/manage: %v", err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("unauth GET /tags/manage = %d, want 401", resp.StatusCode)
+		}
+
+		// Authenticated /tags/manage -> 200
+		req, _ = http.NewRequest(http.MethodGet, ts.URL+"/tags/manage", nil)
+		req.AddCookie(&http.Cookie{Name: auth.AccessCookieName, Value: token})
+		resp, err = http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET /tags/manage authed: %v", err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("authed GET /tags/manage = %d, want 200", resp.StatusCode)
+		}
+
+		// Invalid UUID on /tags/{id} -> 400
+		req, _ = http.NewRequest(http.MethodDelete, ts.URL+"/tags/not-a-uuid", nil)
+		req.AddCookie(&http.Cookie{Name: auth.AccessCookieName, Value: token})
+		resp, err = http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("DELETE /tags/not-a-uuid: %v", err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("DELETE /tags/not-a-uuid = %d, want 400", resp.StatusCode)
+		}
+	})
+}

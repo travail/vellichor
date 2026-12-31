@@ -25,6 +25,25 @@ type Tag struct {
 	UpdatedAt time.Time
 }
 
+// ManagedTag is a tag paired with the number of the caller's bookmarks using it.
+type ManagedTag struct {
+	ID            uuid.UUID
+	Name          string
+	BookmarkCount int64
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+// TagSort controls ordering for managed tag lists.
+type TagSort string
+
+const (
+	// TagSortName sorts tags by name ascending.
+	TagSortName TagSort = "name"
+	// TagSortCount sorts tags by bookmark count descending, then name ascending.
+	TagSortCount TagSort = "count"
+)
+
 // Bookmark is a user's bookmark joined with its page and tags.
 type Bookmark struct {
 	ID                uuid.UUID
