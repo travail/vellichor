@@ -28,7 +28,6 @@ import (
 	"github.com/travail/vellichor/backend/internal/cleanup"
 	"github.com/travail/vellichor/backend/internal/config"
 	"github.com/travail/vellichor/backend/internal/crypto"
-	db "github.com/travail/vellichor/backend/internal/db/sqlc"
 	"github.com/travail/vellichor/backend/internal/googleauth"
 	"github.com/travail/vellichor/backend/internal/handler"
 	"github.com/travail/vellichor/backend/internal/httpmw"
@@ -58,7 +57,7 @@ const refreshTokenTTL = 30 * 24 * time.Hour
 
 // verificationTokenCleanupInterval is how often expired verification_tokens
 // rows are purged. It matches the tokens' own TTL (see
-// internal/handler.verificationTokenTTL), since expired rows can't
+// verificationTokenTTL in internal/service/auth.go), since expired rows can't
 // accumulate faster than that.
 const verificationTokenCleanupInterval = time.Hour
 
@@ -109,8 +108,7 @@ func run(logger *slog.Logger) error {
 		RefreshTTL: refreshTokenTTL,
 	}
 	store := repository.NewStore(pool)
-	queries := db.New(pool)
-	metaWorker := pagemeta.NewWorker(queries, pagemeta.NewHTTPFetcher())
+	metaWorker := pagemeta.NewWorker(store, pagemeta.NewHTTPFetcher())
 	bookmarkSvc := service.NewBookmarkService(
 		store,
 		service.WithPageMetaNotifier(metaWorker.Notify),
@@ -160,11 +158,11 @@ func run(logger *slog.Logger) error {
 	}()
 	go func() {
 		defer wg.Done()
-		cleanup.RunVerificationTokens(cleanupCtx, queries, verificationTokenCleanupInterval)
+		cleanup.RunVerificationTokens(cleanupCtx, store, verificationTokenCleanupInterval)
 	}()
 	go func() {
 		defer wg.Done()
-		cleanup.RunAuthRecords(cleanupCtx, queries, authRecordCleanupInterval)
+		cleanup.RunAuthRecords(cleanupCtx, store, authRecordCleanupInterval)
 	}()
 
 	rules := defaultRateLimitRules()

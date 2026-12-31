@@ -136,23 +136,7 @@ func (s *AuthService) RequestEmailChange(ctx context.Context, userID uuid.UUID, 
 		return err
 	}
 
-	pgUserID := pgtype.UUID{Bytes: userID, Valid: true}
-	return s.repo.WithinTx(ctx, func(q db.Querier) error {
-		if txErr := q.DeleteUserVerificationTokensByPurpose(ctx, db.DeleteUserVerificationTokensByPurposeParams{
-			UserID:  pgUserID,
-			Purpose: tokenPurposeEmailChange,
-		}); txErr != nil {
-			return txErr
-		}
-		_, txErr := q.CreateVerificationToken(ctx, db.CreateVerificationTokenParams{
-			ID:        uuid.New(),
-			TokenHash: crypto.HashToken(token),
-			Purpose:   tokenPurposeEmailChange,
-			UserID:    pgUserID,
-			ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(verificationTokenTTL), Valid: true},
-		})
-		return txErr
-	})
+	return s.replaceUserVerificationToken(ctx, userID, tokenPurposeEmailChange, token)
 }
 
 // ConfirmEmailChange validates the email_change token belongs to userID,
@@ -176,35 +160,17 @@ func (s *AuthService) ConfirmEmailChange(ctx context.Context, userID uuid.UUID, 
 		return invalidInput(err.Error())
 	}
 
-	pgUserID := pgtype.UUID{Bytes: userID, Valid: true}
-	return s.repo.WithinTx(ctx, func(q db.Querier) error {
-		locked, ok, txErr := s.lookupVerificationToken(ctx, q, token, tokenPurposeEmailChange)
-		if txErr != nil {
-			return txErr
-		}
-		if !ok || !locked.UserID.Valid || locked.UserID.Bytes != userID {
-			return ErrInvalidToken
-		}
-
+	return s.consumeUserVerificationToken(ctx, token, tokenPurposeEmailChange, &userID, func(q db.Querier, uid uuid.UUID) error {
 		if existing, txErr := q.GetUserByEmail(ctx, newEmail); txErr == nil {
-			if existing.ID != userID {
+			if existing.ID != uid {
 				return conflict("email already in use")
 			}
 		} else if !errors.Is(txErr, pgx.ErrNoRows) {
 			return txErr
 		}
 
-		// Consume the presented token first to guard against concurrent redemption.
-		affected, txErr := q.DeleteVerificationToken(ctx, locked.ID)
-		if txErr != nil {
-			return txErr
-		}
-		if affected == 0 {
-			return ErrInvalidToken
-		}
-
 		if _, txErr := q.UpdateUserEmail(ctx, db.UpdateUserEmailParams{
-			ID:    userID,
+			ID:    uid,
 			Email: newEmail,
 		}); txErr != nil {
 			if errors.Is(txErr, pgx.ErrNoRows) {
@@ -215,11 +181,7 @@ func (s *AuthService) ConfirmEmailChange(ctx context.Context, userID uuid.UUID, 
 			}
 			return txErr
 		}
-
-		if txErr := q.DeleteUserVerificationTokens(ctx, pgUserID); txErr != nil {
-			return txErr
-		}
-		return q.RevokeUserRefreshTokens(ctx, userID)
+		return nil
 	})
 }
 
@@ -249,23 +211,7 @@ func (s *AuthService) RequestPasswordReset(ctx context.Context, rawEmail string)
 		return err
 	}
 
-	pgUserID := pgtype.UUID{Bytes: u.ID, Valid: true}
-	return s.repo.WithinTx(ctx, func(q db.Querier) error {
-		if txErr := q.DeleteUserVerificationTokensByPurpose(ctx, db.DeleteUserVerificationTokensByPurposeParams{
-			UserID:  pgUserID,
-			Purpose: tokenPurposePasswordReset,
-		}); txErr != nil {
-			return txErr
-		}
-		_, txErr := q.CreateVerificationToken(ctx, db.CreateVerificationTokenParams{
-			ID:        uuid.New(),
-			TokenHash: crypto.HashToken(token),
-			Purpose:   tokenPurposePasswordReset,
-			UserID:    pgUserID,
-			ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(verificationTokenTTL), Valid: true},
-		})
-		return txErr
-	})
+	return s.replaceUserVerificationToken(ctx, u.ID, tokenPurposePasswordReset, token)
 }
 
 // ConfirmPasswordReset validates the token and new password outside the
@@ -288,12 +234,57 @@ func (s *AuthService) ConfirmPasswordReset(ctx context.Context, token, password 
 		return err
 	}
 
+	return s.consumeUserVerificationToken(ctx, token, tokenPurposePasswordReset, nil, func(q db.Querier, userID uuid.UUID) error {
+		if _, txErr := q.UpdateUserPassword(ctx, db.UpdateUserPasswordParams{
+			ID:           userID,
+			PasswordHash: pgtype.Text{String: string(passwordHash), Valid: true},
+		}); txErr != nil {
+			if errors.Is(txErr, pgx.ErrNoRows) {
+				return ErrInvalidToken
+			}
+			return txErr
+		}
+		return nil
+	})
+}
+
+func (s *AuthService) replaceUserVerificationToken(ctx context.Context, userID uuid.UUID, purpose, token string) error {
+	pgUserID := pgtype.UUID{Bytes: userID, Valid: true}
 	return s.repo.WithinTx(ctx, func(q db.Querier) error {
-		vt, ok, txErr := s.lookupVerificationToken(ctx, q, token, tokenPurposePasswordReset)
+		if err := q.DeleteUserVerificationTokensByPurpose(ctx, db.DeleteUserVerificationTokensByPurposeParams{
+			UserID:  pgUserID,
+			Purpose: purpose,
+		}); err != nil {
+			return err
+		}
+		_, err := q.CreateVerificationToken(ctx, db.CreateVerificationTokenParams{
+			ID:        uuid.New(),
+			TokenHash: crypto.HashToken(token),
+			Purpose:   purpose,
+			UserID:    pgUserID,
+			ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(verificationTokenTTL), Valid: true},
+		})
+		return err
+	})
+}
+
+func (s *AuthService) consumeUserVerificationToken(
+	ctx context.Context,
+	token string,
+	purpose string,
+	expectedUserID *uuid.UUID,
+	apply func(q db.Querier, userID uuid.UUID) error,
+) error {
+	return s.repo.WithinTx(ctx, func(q db.Querier) error {
+		vt, ok, txErr := s.lookupVerificationToken(ctx, q, token, purpose)
 		if txErr != nil {
 			return txErr
 		}
 		if !ok || !vt.UserID.Valid {
+			return ErrInvalidToken
+		}
+		userID := uuid.UUID(vt.UserID.Bytes)
+		if expectedUserID != nil && userID != *expectedUserID {
 			return ErrInvalidToken
 		}
 
@@ -306,14 +297,7 @@ func (s *AuthService) ConfirmPasswordReset(ctx context.Context, token, password 
 			return ErrInvalidToken
 		}
 
-		userID := uuid.UUID(vt.UserID.Bytes)
-		if _, txErr := q.UpdateUserPassword(ctx, db.UpdateUserPasswordParams{
-			ID:           userID,
-			PasswordHash: pgtype.Text{String: string(passwordHash), Valid: true},
-		}); txErr != nil {
-			if errors.Is(txErr, pgx.ErrNoRows) {
-				return ErrInvalidToken
-			}
+		if txErr := apply(q, userID); txErr != nil {
 			return txErr
 		}
 

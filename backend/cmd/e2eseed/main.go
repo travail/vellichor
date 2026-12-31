@@ -6,12 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
@@ -86,13 +86,12 @@ func run(ctx context.Context) error {
 }
 
 func requireTestDatabase(dsn string) error {
-	u, err := url.Parse(dsn)
+	cfg, err := pgconn.ParseConfig(dsn)
 	if err != nil {
 		return fmt.Errorf("invalid TEST_DATABASE_URL: %w", err)
 	}
-	dbName := strings.TrimPrefix(u.Path, "/")
-	if !strings.HasSuffix(dbName, "_test") {
-		return fmt.Errorf("refusing to seed database %q: name must end with _test", dbName)
+	if !strings.HasSuffix(cfg.Database, "_test") {
+		return fmt.Errorf("refusing to seed database %q: name must end with _test", cfg.Database)
 	}
 	return nil
 }

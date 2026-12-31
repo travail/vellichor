@@ -19,8 +19,6 @@ var (
 	ErrUserNotFound = errors.New("user not found")
 	// ErrInvalidToken indicates a signup verification token is missing or expired.
 	ErrInvalidToken = errors.New("invalid or expired token")
-	// ErrUnauthorized indicates authentication failed.
-	ErrUnauthorized = errors.New("unauthorized")
 	// ErrInvalidCredentials indicates email/password sign-in failed.
 	ErrInvalidCredentials = errors.New("invalid email or password")
 	// ErrInvalidPassword indicates password re-authentication failed for an authenticated user.
