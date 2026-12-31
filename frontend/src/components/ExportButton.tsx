@@ -2,26 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError, getSessionEpoch } from '../api/client'
 import { exportBookmarks } from '../api/export'
 import { useAuth } from '../auth/auth-context'
+import { exportFileName, saveBlob } from '../lib/download'
 import { useToast } from './toast-context'
-
-const pad = (n: number) => String(n).padStart(2, '0')
-
-// The date is the user's own, not the UTC one of toISOString().
-function fileName(date: Date): string {
-  const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-  return `vellichor-bookmarks-${day}.html`
-}
-
-// The API requires the session cookie, so trigger download via fetch + blob.
-function save(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = name
-  link.click()
-  // Some browsers read the URL after click() has returned.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000)
-}
 
 /**
  * Downloads the bookmarks of the signed-in user. Keep it mounted when signed
@@ -53,7 +35,7 @@ export function ExportButton() {
     setPending(true)
     const sentEpoch = getSessionEpoch()
     try {
-      save(await exportBookmarks(), fileName(new Date()))
+      saveBlob(await exportBookmarks(), exportFileName(new Date(), 'html'))
     } catch (caught) {
       const failure = caught instanceof ApiError ? caught : new ApiError(0, 'Export failed', { cause: caught })
       // Ignore failures from an earlier session generation unless it is a 401.

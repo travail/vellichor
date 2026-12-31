@@ -49,6 +49,10 @@ type GetMyAccountRes interface {
 	getMyAccountRes()
 }
 
+type ImportBookmarksRes interface {
+	importBookmarksRes()
+}
+
 type ListBookmarksRes interface {
 	listBookmarksRes()
 }

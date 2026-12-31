@@ -16,13 +16,13 @@ import (
 
 func exportAs(t *testing.T, h *testHandler, ctx context.Context) string {
 	t.Helper()
-	res, err := h.ExportBookmarks(ctx)
+	res, err := h.ExportBookmarks(ctx, api.ExportBookmarksParams{})
 	if err != nil {
 		t.Fatalf("ExportBookmarks: %v", err)
 	}
-	ok, isOK := res.(*api.ExportBookmarksOKHeaders)
+	ok, isOK := res.(*api.ExportBookmarksOKTextHTMLHeaders)
 	if !isOK {
-		t.Fatalf("ExportBookmarks result = %#v, want *api.ExportBookmarksOKHeaders", res)
+		t.Fatalf("ExportBookmarks result = %#v, want *api.ExportBookmarksOKTextHTMLHeaders", res)
 	}
 	if closer, canClose := ok.Response.Data.(io.Closer); canClose {
 		defer func() { _ = closer.Close() }()
@@ -193,6 +193,111 @@ func TestExportBookmarksHTTP(t *testing.T) {
 
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Errorf("status = %d, want 401", resp.StatusCode)
+		}
+	})
+
+	t.Run("exports JSON with full bookmark attributes and empty array for zero bookmarks", func(t *testing.T) {
+		f := newBookmarksFixture(t, h)
+		user := f.newUser(t)
+
+		emptyReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/bookmarks/export?format=json", nil)
+		emptyReq.AddCookie(&http.Cookie{Name: auth.AccessCookieName, Value: tagsBearerToken(t, h, user)})
+		emptyResp, err := http.DefaultClient.Do(emptyReq)
+		if err != nil {
+			t.Fatalf("GET /bookmarks/export?format=json: %v", err)
+		}
+		defer func() { _ = emptyResp.Body.Close() }()
+		if emptyResp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", emptyResp.StatusCode)
+		}
+		if got, want := emptyResp.Header.Get("Content-Type"), "application/json; charset=utf-8"; got != want {
+			t.Errorf("Content-Type = %q, want %q", got, want)
+		}
+		if got, want := emptyResp.Header.Get("Content-Disposition"), `attachment; filename="vellichor-bookmarks.json"`; got != want {
+			t.Errorf("Content-Disposition = %q, want %q", got, want)
+		}
+		emptyBody, _ := io.ReadAll(emptyResp.Body)
+		if !strings.Contains(string(emptyBody), `"bookmarks":[]`) {
+			t.Errorf("expected empty bookmarks array, got:\n%s", emptyBody)
+		}
+
+		rate := 5
+		note := "my note"
+		ct := "Custom Title"
+		cd := "Custom Desc"
+		in := bookmarkInput(t, f.url("json1"), f.tag("go"))
+		in.Rate = api.NewOptNilInt(rate)
+		in.Note = api.NewOptNilString(note)
+		in.CustomTitle = api.NewOptNilString(ct)
+		in.CustomDescription = api.NewOptNilString(cd)
+		in.IsPublic = api.NewOptBool(true)
+		createAs(t, h, user, in)
+
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/bookmarks/export?format=json", nil)
+		req.AddCookie(&http.Cookie{Name: auth.AccessCookieName, Value: tagsBearerToken(t, h, user)})
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET /bookmarks/export?format=json: %v", err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		body, _ := io.ReadAll(resp.Body)
+		for _, want := range []string{`"version":1`, `"customTitle":"Custom Title"`, `"customDescription":"Custom Desc"`, `"note":"my note"`, `"rate":5`, `"isPublic":true`, f.tag("go")} {
+			if !strings.Contains(string(body), want) {
+				t.Errorf("JSON export lacks %q:\n%s", want, body)
+			}
+		}
+	})
+
+	t.Run("exports CSV with header and attributes", func(t *testing.T) {
+		f := newBookmarksFixture(t, h)
+		user := f.newUser(t)
+		in := bookmarkInput(t, f.url("csv1"), f.tag("a,b"))
+		in.Note = api.NewOptNilString("note1")
+		in.Rate = api.NewOptNilInt(4)
+		in.IsPublic = api.NewOptBool(true)
+		createAs(t, h, user, in)
+
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/bookmarks/export?format=csv", nil)
+		req.AddCookie(&http.Cookie{Name: auth.AccessCookieName, Value: tagsBearerToken(t, h, user)})
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET /bookmarks/export?format=csv: %v", err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		if got, want := resp.Header.Get("Content-Type"), "text/csv"; got != want {
+			t.Errorf("Content-Type = %q, want %q", got, want)
+		}
+		if got, want := resp.Header.Get("Content-Disposition"), `attachment; filename="vellichor-bookmarks.csv"`; got != want {
+			t.Errorf("Content-Disposition = %q, want %q", got, want)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		text := string(body)
+		if !strings.HasPrefix(text, "url,title,description,custom_title,custom_description,note,rate,is_public,tags,created_at,updated_at\n") {
+			t.Errorf("unexpected CSV header:\n%s", text)
+		}
+		if !strings.Contains(text, "note1,4,true,") {
+			t.Errorf("CSV lacks bookmark fields:\n%s", text)
+		}
+		if !strings.Contains(text, strings.ReplaceAll(f.tag("a,b"), ",", " ")) {
+			t.Errorf("CSV tags should replace comma with space:\n%s", text)
+		}
+	})
+
+	t.Run("responds 400 for invalid format", func(t *testing.T) {
+		f := newBookmarksFixture(t, h)
+		user := f.newUser(t)
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/bookmarks/export?format=xml", nil)
+		req.AddCookie(&http.Cookie{Name: auth.AccessCookieName, Value: tagsBearerToken(t, h, user)})
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET /bookmarks/export?format=xml: %v", err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("status = %d, want 400", resp.StatusCode)
 		}
 	})
 }

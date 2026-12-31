@@ -253,3 +253,61 @@ func TestBookmarkServiceExportEarlyCloseStopsWriter(t *testing.T) {
 		t.Fatal("writer goroutine did not exit after reader Close")
 	}
 }
+
+func TestBookmarkServiceExportJSONAndCSV(t *testing.T) {
+	id := uuid.New()
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	repo := &fakeBookmarkRepo{
+		listFirstExportFn: func(ctx context.Context, arg db.ListFirstBookmarksForExportByUserIDParams) ([]db.ListFirstBookmarksForExportByUserIDRow, error) {
+			return []db.ListFirstBookmarksForExportByUserIDRow{
+				{
+					BookmarkID:         id,
+					Rate:               pgtype.Int2{Int16: 5, Valid: true},
+					Note:               pgtype.Text{String: "memo", Valid: true},
+					CustomTitle:        pgtype.Text{String: "custom", Valid: true},
+					CustomDescription:  pgtype.Text{String: "cdesc", Valid: true},
+					IsPublic:           true,
+					BookmarkCreatedAt:  pgtype.Timestamptz{Time: now, Valid: true},
+					BookmarkUpdatedAt:  pgtype.Timestamptz{Time: now, Valid: true},
+					PageUrl:            "https://example.com/1",
+					RawPageTitle:       pgtype.Text{String: "raw title", Valid: true},
+					RawPageDescription: pgtype.Text{String: "raw desc", Valid: true},
+				},
+			}, nil
+		},
+		getTagsByBookmarkIDsFn: func(ctx context.Context, ids []uuid.UUID) ([]db.GetTagsByBookmarkIDsRow, error) {
+			return []db.GetTagsByBookmarkIDsRow{
+				{BookmarkID: id, Name: "a,b"},
+				{BookmarkID: id, Name: "a b"},
+				{BookmarkID: id, Name: "go"},
+			}, nil
+		},
+	}
+
+	svc := NewBookmarkService(repo)
+	doc, err := svc.ExportJSON(context.Background(), uuid.New())
+	if err != nil {
+		t.Fatalf("ExportJSON: %v", err)
+	}
+	if doc.Version != 1 || len(doc.Bookmarks) != 1 {
+		t.Fatalf("unexpected doc: %+v", doc)
+	}
+	b := doc.Bookmarks[0]
+	if b.Title == nil || *b.Title != "raw title" || b.CustomTitle == nil || *b.CustomTitle != "custom" || b.Note == nil || *b.Note != "memo" || b.Rate == nil || *b.Rate != 5 || !b.IsPublic {
+		t.Errorf("unexpected JSON bookmark: %+v", b)
+	}
+
+	rc, err := svc.ExportStream(context.Background(), uuid.New(), ExportFormatCSV)
+	if err != nil {
+		t.Fatalf("ExportStream CSV: %v", err)
+	}
+	defer func() { _ = rc.Close() }()
+	raw, err := io.ReadAll(rc)
+	if err != nil {
+		t.Fatalf("ReadAll CSV: %v", err)
+	}
+	csvText := string(raw)
+	if !strings.Contains(csvText, "https://example.com/1,raw title,raw desc,custom,cdesc,memo,5,true,\"a b,go\",") {
+		t.Errorf("unexpected CSV output:\n%s", csvText)
+	}
+}

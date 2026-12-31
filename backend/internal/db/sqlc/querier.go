@@ -67,6 +67,9 @@ type Querier interface {
 	// bookmarks row only: pages rows are shared by every user who bookmarked the
 	// same URL, and locking them would make unrelated requests wait.
 	GetBookmarkWithPageByIDAndUserIDForUpdate(ctx context.Context, arg GetBookmarkWithPageByIDAndUserIDForUpdateParams) (GetBookmarkWithPageByIDAndUserIDForUpdateRow, error)
+	// Finds an existing bookmark by owner and normalized page URL and locks only
+	// the bookmarks row so concurrent imports can safely merge or skip.
+	GetBookmarkWithPageByUserIDAndURLForUpdate(ctx context.Context, arg GetBookmarkWithPageByUserIDAndURLForUpdateParams) (GetBookmarkWithPageByUserIDAndURLForUpdateRow, error)
 	// Keeps an existing page's metadata (title, description, favicon_url, meta_status).
 	// Updates updated_at so concurrent orphan cleanup re-evaluating under EvalPlanQual
 	// sees the row as recently touched and leaves it alone.

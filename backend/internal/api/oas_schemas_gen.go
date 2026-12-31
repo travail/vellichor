@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-faster/errors"
 	"github.com/google/uuid"
+	ht "github.com/ogen-go/ogen/http"
 )
 
 // Ref: #/components/schemas/Account
@@ -244,6 +245,318 @@ func (*Bookmark) createBookmarkRes()      {}
 func (*Bookmark) getBookmarkRes()         {}
 func (*Bookmark) refreshBookmarkMetaRes() {}
 func (*Bookmark) updateBookmarkRes()      {}
+
+// Ref: #/components/schemas/BookmarkExport
+type BookmarkExport struct {
+	Version    BookmarkExportVersion `json:"version"`
+	ExportedAt time.Time             `json:"exportedAt"`
+	Bookmarks  []BookmarkExportEntry `json:"bookmarks"`
+}
+
+// GetVersion returns the value of Version.
+func (s *BookmarkExport) GetVersion() BookmarkExportVersion {
+	return s.Version
+}
+
+// GetExportedAt returns the value of ExportedAt.
+func (s *BookmarkExport) GetExportedAt() time.Time {
+	return s.ExportedAt
+}
+
+// GetBookmarks returns the value of Bookmarks.
+func (s *BookmarkExport) GetBookmarks() []BookmarkExportEntry {
+	return s.Bookmarks
+}
+
+// SetVersion sets the value of Version.
+func (s *BookmarkExport) SetVersion(val BookmarkExportVersion) {
+	s.Version = val
+}
+
+// SetExportedAt sets the value of ExportedAt.
+func (s *BookmarkExport) SetExportedAt(val time.Time) {
+	s.ExportedAt = val
+}
+
+// SetBookmarks sets the value of Bookmarks.
+func (s *BookmarkExport) SetBookmarks(val []BookmarkExportEntry) {
+	s.Bookmarks = val
+}
+
+// Ref: #/components/schemas/BookmarkExportEntry
+type BookmarkExportEntry struct {
+	URL               string       `json:"url"`
+	Title             OptNilString `json:"title"`
+	Description       OptNilString `json:"description"`
+	CustomTitle       OptNilString `json:"customTitle"`
+	CustomDescription OptNilString `json:"customDescription"`
+	Note              OptNilString `json:"note"`
+	Rate              OptNilInt    `json:"rate"`
+	IsPublic          bool         `json:"isPublic"`
+	Tags              []string     `json:"tags"`
+	CreatedAt         time.Time    `json:"createdAt"`
+	UpdatedAt         time.Time    `json:"updatedAt"`
+}
+
+// GetURL returns the value of URL.
+func (s *BookmarkExportEntry) GetURL() string {
+	return s.URL
+}
+
+// GetTitle returns the value of Title.
+func (s *BookmarkExportEntry) GetTitle() OptNilString {
+	return s.Title
+}
+
+// GetDescription returns the value of Description.
+func (s *BookmarkExportEntry) GetDescription() OptNilString {
+	return s.Description
+}
+
+// GetCustomTitle returns the value of CustomTitle.
+func (s *BookmarkExportEntry) GetCustomTitle() OptNilString {
+	return s.CustomTitle
+}
+
+// GetCustomDescription returns the value of CustomDescription.
+func (s *BookmarkExportEntry) GetCustomDescription() OptNilString {
+	return s.CustomDescription
+}
+
+// GetNote returns the value of Note.
+func (s *BookmarkExportEntry) GetNote() OptNilString {
+	return s.Note
+}
+
+// GetRate returns the value of Rate.
+func (s *BookmarkExportEntry) GetRate() OptNilInt {
+	return s.Rate
+}
+
+// GetIsPublic returns the value of IsPublic.
+func (s *BookmarkExportEntry) GetIsPublic() bool {
+	return s.IsPublic
+}
+
+// GetTags returns the value of Tags.
+func (s *BookmarkExportEntry) GetTags() []string {
+	return s.Tags
+}
+
+// GetCreatedAt returns the value of CreatedAt.
+func (s *BookmarkExportEntry) GetCreatedAt() time.Time {
+	return s.CreatedAt
+}
+
+// GetUpdatedAt returns the value of UpdatedAt.
+func (s *BookmarkExportEntry) GetUpdatedAt() time.Time {
+	return s.UpdatedAt
+}
+
+// SetURL sets the value of URL.
+func (s *BookmarkExportEntry) SetURL(val string) {
+	s.URL = val
+}
+
+// SetTitle sets the value of Title.
+func (s *BookmarkExportEntry) SetTitle(val OptNilString) {
+	s.Title = val
+}
+
+// SetDescription sets the value of Description.
+func (s *BookmarkExportEntry) SetDescription(val OptNilString) {
+	s.Description = val
+}
+
+// SetCustomTitle sets the value of CustomTitle.
+func (s *BookmarkExportEntry) SetCustomTitle(val OptNilString) {
+	s.CustomTitle = val
+}
+
+// SetCustomDescription sets the value of CustomDescription.
+func (s *BookmarkExportEntry) SetCustomDescription(val OptNilString) {
+	s.CustomDescription = val
+}
+
+// SetNote sets the value of Note.
+func (s *BookmarkExportEntry) SetNote(val OptNilString) {
+	s.Note = val
+}
+
+// SetRate sets the value of Rate.
+func (s *BookmarkExportEntry) SetRate(val OptNilInt) {
+	s.Rate = val
+}
+
+// SetIsPublic sets the value of IsPublic.
+func (s *BookmarkExportEntry) SetIsPublic(val bool) {
+	s.IsPublic = val
+}
+
+// SetTags sets the value of Tags.
+func (s *BookmarkExportEntry) SetTags(val []string) {
+	s.Tags = val
+}
+
+// SetCreatedAt sets the value of CreatedAt.
+func (s *BookmarkExportEntry) SetCreatedAt(val time.Time) {
+	s.CreatedAt = val
+}
+
+// SetUpdatedAt sets the value of UpdatedAt.
+func (s *BookmarkExportEntry) SetUpdatedAt(val time.Time) {
+	s.UpdatedAt = val
+}
+
+// BookmarkExportHeaders wraps BookmarkExport with response headers.
+type BookmarkExportHeaders struct {
+	ContentDisposition OptString
+	Response           BookmarkExport
+}
+
+// GetContentDisposition returns the value of ContentDisposition.
+func (s *BookmarkExportHeaders) GetContentDisposition() OptString {
+	return s.ContentDisposition
+}
+
+// GetResponse returns the value of Response.
+func (s *BookmarkExportHeaders) GetResponse() BookmarkExport {
+	return s.Response
+}
+
+// SetContentDisposition sets the value of ContentDisposition.
+func (s *BookmarkExportHeaders) SetContentDisposition(val OptString) {
+	s.ContentDisposition = val
+}
+
+// SetResponse sets the value of Response.
+func (s *BookmarkExportHeaders) SetResponse(val BookmarkExport) {
+	s.Response = val
+}
+
+func (*BookmarkExportHeaders) exportBookmarksRes() {}
+
+type BookmarkExportVersion int
+
+const (
+	BookmarkExportVersion1 BookmarkExportVersion = 1
+)
+
+// AllValues returns all BookmarkExportVersion values.
+func (BookmarkExportVersion) AllValues() []BookmarkExportVersion {
+	return []BookmarkExportVersion{
+		BookmarkExportVersion1,
+	}
+}
+
+// Ref: #/components/schemas/BookmarkImportError
+type BookmarkImportError struct {
+	Index  int       `json:"index"`
+	URL    OptString `json:"url"`
+	Reason string    `json:"reason"`
+}
+
+// GetIndex returns the value of Index.
+func (s *BookmarkImportError) GetIndex() int {
+	return s.Index
+}
+
+// GetURL returns the value of URL.
+func (s *BookmarkImportError) GetURL() OptString {
+	return s.URL
+}
+
+// GetReason returns the value of Reason.
+func (s *BookmarkImportError) GetReason() string {
+	return s.Reason
+}
+
+// SetIndex sets the value of Index.
+func (s *BookmarkImportError) SetIndex(val int) {
+	s.Index = val
+}
+
+// SetURL sets the value of URL.
+func (s *BookmarkImportError) SetURL(val OptString) {
+	s.URL = val
+}
+
+// SetReason sets the value of Reason.
+func (s *BookmarkImportError) SetReason(val string) {
+	s.Reason = val
+}
+
+// Ref: #/components/schemas/BookmarkImportResult
+type BookmarkImportResult struct {
+	Total   int                   `json:"total"`
+	Created int                   `json:"created"`
+	Merged  int                   `json:"merged"`
+	Skipped int                   `json:"skipped"`
+	Failed  int                   `json:"failed"`
+	Errors  []BookmarkImportError `json:"errors"`
+}
+
+// GetTotal returns the value of Total.
+func (s *BookmarkImportResult) GetTotal() int {
+	return s.Total
+}
+
+// GetCreated returns the value of Created.
+func (s *BookmarkImportResult) GetCreated() int {
+	return s.Created
+}
+
+// GetMerged returns the value of Merged.
+func (s *BookmarkImportResult) GetMerged() int {
+	return s.Merged
+}
+
+// GetSkipped returns the value of Skipped.
+func (s *BookmarkImportResult) GetSkipped() int {
+	return s.Skipped
+}
+
+// GetFailed returns the value of Failed.
+func (s *BookmarkImportResult) GetFailed() int {
+	return s.Failed
+}
+
+// GetErrors returns the value of Errors.
+func (s *BookmarkImportResult) GetErrors() []BookmarkImportError {
+	return s.Errors
+}
+
+// SetTotal sets the value of Total.
+func (s *BookmarkImportResult) SetTotal(val int) {
+	s.Total = val
+}
+
+// SetCreated sets the value of Created.
+func (s *BookmarkImportResult) SetCreated(val int) {
+	s.Created = val
+}
+
+// SetMerged sets the value of Merged.
+func (s *BookmarkImportResult) SetMerged(val int) {
+	s.Merged = val
+}
+
+// SetSkipped sets the value of Skipped.
+func (s *BookmarkImportResult) SetSkipped(val int) {
+	s.Skipped = val
+}
+
+// SetFailed sets the value of Failed.
+func (s *BookmarkImportResult) SetFailed(val int) {
+	s.Failed = val
+}
+
+// SetErrors sets the value of Errors.
+func (s *BookmarkImportResult) SetErrors(val []BookmarkImportError) {
+	s.Errors = val
+}
+
+func (*BookmarkImportResult) importBookmarksRes() {}
 
 // Ref: #/components/schemas/BookmarkInput
 type BookmarkInput struct {
@@ -632,53 +945,150 @@ func (s *Error) SetRequestId(val OptString) {
 	s.RequestId = val
 }
 
-func (*Error) authGoogleRes()      {}
-func (*Error) exportBookmarksRes() {}
-func (*Error) getMeRes()           {}
-func (*Error) getMyAccountRes()    {}
-func (*Error) logoutRes()          {}
+func (*Error) authGoogleRes()   {}
+func (*Error) getMeRes()        {}
+func (*Error) getMyAccountRes() {}
+func (*Error) logoutRes()       {}
 
-type ExportBookmarksOK struct {
+type ExportBookmarksBadRequest Error
+
+func (*ExportBookmarksBadRequest) exportBookmarksRes() {}
+
+type ExportBookmarksFormat string
+
+const (
+	ExportBookmarksFormatHTML ExportBookmarksFormat = "html"
+	ExportBookmarksFormatJSON ExportBookmarksFormat = "json"
+	ExportBookmarksFormatCsv  ExportBookmarksFormat = "csv"
+)
+
+// AllValues returns all ExportBookmarksFormat values.
+func (ExportBookmarksFormat) AllValues() []ExportBookmarksFormat {
+	return []ExportBookmarksFormat{
+		ExportBookmarksFormatHTML,
+		ExportBookmarksFormatJSON,
+		ExportBookmarksFormatCsv,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s ExportBookmarksFormat) MarshalText() ([]byte, error) {
+	switch s {
+	case ExportBookmarksFormatHTML:
+		return []byte(s), nil
+	case ExportBookmarksFormatJSON:
+		return []byte(s), nil
+	case ExportBookmarksFormatCsv:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *ExportBookmarksFormat) UnmarshalText(data []byte) error {
+	switch ExportBookmarksFormat(data) {
+	case ExportBookmarksFormatHTML:
+		*s = ExportBookmarksFormatHTML
+		return nil
+	case ExportBookmarksFormatJSON:
+		*s = ExportBookmarksFormatJSON
+		return nil
+	case ExportBookmarksFormatCsv:
+		*s = ExportBookmarksFormatCsv
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+type ExportBookmarksOKTextCsv struct {
 	Data io.Reader
 }
 
 // Read reads data from the Data reader.
 //
 // Kept to satisfy the io.Reader interface.
-func (s ExportBookmarksOK) Read(p []byte) (n int, err error) {
+func (s ExportBookmarksOKTextCsv) Read(p []byte) (n int, err error) {
 	if s.Data == nil {
 		return 0, io.EOF
 	}
 	return s.Data.Read(p)
 }
 
-// ExportBookmarksOKHeaders wraps ExportBookmarksOK with response headers.
-type ExportBookmarksOKHeaders struct {
+// ExportBookmarksOKTextCsvHeaders wraps ExportBookmarksOKTextCsv with response headers.
+type ExportBookmarksOKTextCsvHeaders struct {
 	ContentDisposition OptString
-	Response           ExportBookmarksOK
+	Response           ExportBookmarksOKTextCsv
 }
 
 // GetContentDisposition returns the value of ContentDisposition.
-func (s *ExportBookmarksOKHeaders) GetContentDisposition() OptString {
+func (s *ExportBookmarksOKTextCsvHeaders) GetContentDisposition() OptString {
 	return s.ContentDisposition
 }
 
 // GetResponse returns the value of Response.
-func (s *ExportBookmarksOKHeaders) GetResponse() ExportBookmarksOK {
+func (s *ExportBookmarksOKTextCsvHeaders) GetResponse() ExportBookmarksOKTextCsv {
 	return s.Response
 }
 
 // SetContentDisposition sets the value of ContentDisposition.
-func (s *ExportBookmarksOKHeaders) SetContentDisposition(val OptString) {
+func (s *ExportBookmarksOKTextCsvHeaders) SetContentDisposition(val OptString) {
 	s.ContentDisposition = val
 }
 
 // SetResponse sets the value of Response.
-func (s *ExportBookmarksOKHeaders) SetResponse(val ExportBookmarksOK) {
+func (s *ExportBookmarksOKTextCsvHeaders) SetResponse(val ExportBookmarksOKTextCsv) {
 	s.Response = val
 }
 
-func (*ExportBookmarksOKHeaders) exportBookmarksRes() {}
+func (*ExportBookmarksOKTextCsvHeaders) exportBookmarksRes() {}
+
+type ExportBookmarksOKTextHTML struct {
+	Data io.Reader
+}
+
+// Read reads data from the Data reader.
+//
+// Kept to satisfy the io.Reader interface.
+func (s ExportBookmarksOKTextHTML) Read(p []byte) (n int, err error) {
+	if s.Data == nil {
+		return 0, io.EOF
+	}
+	return s.Data.Read(p)
+}
+
+// ExportBookmarksOKTextHTMLHeaders wraps ExportBookmarksOKTextHTML with response headers.
+type ExportBookmarksOKTextHTMLHeaders struct {
+	ContentDisposition OptString
+	Response           ExportBookmarksOKTextHTML
+}
+
+// GetContentDisposition returns the value of ContentDisposition.
+func (s *ExportBookmarksOKTextHTMLHeaders) GetContentDisposition() OptString {
+	return s.ContentDisposition
+}
+
+// GetResponse returns the value of Response.
+func (s *ExportBookmarksOKTextHTMLHeaders) GetResponse() ExportBookmarksOKTextHTML {
+	return s.Response
+}
+
+// SetContentDisposition sets the value of ContentDisposition.
+func (s *ExportBookmarksOKTextHTMLHeaders) SetContentDisposition(val OptString) {
+	s.ContentDisposition = val
+}
+
+// SetResponse sets the value of Response.
+func (s *ExportBookmarksOKTextHTMLHeaders) SetResponse(val ExportBookmarksOKTextHTML) {
+	s.Response = val
+}
+
+func (*ExportBookmarksOKTextHTMLHeaders) exportBookmarksRes() {}
+
+type ExportBookmarksUnauthorized Error
+
+func (*ExportBookmarksUnauthorized) exportBookmarksRes() {}
 
 type GetBookmarkNotFound Error
 
@@ -713,6 +1123,148 @@ func (s *GoogleCallbackInput) SetCode(val string) {
 func (s *GoogleCallbackInput) SetState(val OptString) {
 	s.State = val
 }
+
+type ImportBookmarksBadRequest Error
+
+func (*ImportBookmarksBadRequest) importBookmarksRes() {}
+
+type ImportBookmarksReq struct {
+	// Netscape HTML or vellichor JSON export file (max 10 MiB).
+	File ht.MultipartFile `json:"file"`
+	// Input file format. Defaults to auto detection.
+	Format OptImportBookmarksReqFormat `json:"format"`
+	// Handling strategy for URLs that are already bookmarked.
+	OnDuplicate OptImportBookmarksReqOnDuplicate `json:"onDuplicate"`
+}
+
+// GetFile returns the value of File.
+func (s *ImportBookmarksReq) GetFile() ht.MultipartFile {
+	return s.File
+}
+
+// GetFormat returns the value of Format.
+func (s *ImportBookmarksReq) GetFormat() OptImportBookmarksReqFormat {
+	return s.Format
+}
+
+// GetOnDuplicate returns the value of OnDuplicate.
+func (s *ImportBookmarksReq) GetOnDuplicate() OptImportBookmarksReqOnDuplicate {
+	return s.OnDuplicate
+}
+
+// SetFile sets the value of File.
+func (s *ImportBookmarksReq) SetFile(val ht.MultipartFile) {
+	s.File = val
+}
+
+// SetFormat sets the value of Format.
+func (s *ImportBookmarksReq) SetFormat(val OptImportBookmarksReqFormat) {
+	s.Format = val
+}
+
+// SetOnDuplicate sets the value of OnDuplicate.
+func (s *ImportBookmarksReq) SetOnDuplicate(val OptImportBookmarksReqOnDuplicate) {
+	s.OnDuplicate = val
+}
+
+// Input file format. Defaults to auto detection.
+type ImportBookmarksReqFormat string
+
+const (
+	ImportBookmarksReqFormatAuto ImportBookmarksReqFormat = "auto"
+	ImportBookmarksReqFormatHTML ImportBookmarksReqFormat = "html"
+	ImportBookmarksReqFormatJSON ImportBookmarksReqFormat = "json"
+)
+
+// AllValues returns all ImportBookmarksReqFormat values.
+func (ImportBookmarksReqFormat) AllValues() []ImportBookmarksReqFormat {
+	return []ImportBookmarksReqFormat{
+		ImportBookmarksReqFormatAuto,
+		ImportBookmarksReqFormatHTML,
+		ImportBookmarksReqFormatJSON,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s ImportBookmarksReqFormat) MarshalText() ([]byte, error) {
+	switch s {
+	case ImportBookmarksReqFormatAuto:
+		return []byte(s), nil
+	case ImportBookmarksReqFormatHTML:
+		return []byte(s), nil
+	case ImportBookmarksReqFormatJSON:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *ImportBookmarksReqFormat) UnmarshalText(data []byte) error {
+	switch ImportBookmarksReqFormat(data) {
+	case ImportBookmarksReqFormatAuto:
+		*s = ImportBookmarksReqFormatAuto
+		return nil
+	case ImportBookmarksReqFormatHTML:
+		*s = ImportBookmarksReqFormatHTML
+		return nil
+	case ImportBookmarksReqFormatJSON:
+		*s = ImportBookmarksReqFormatJSON
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+// Handling strategy for URLs that are already bookmarked.
+type ImportBookmarksReqOnDuplicate string
+
+const (
+	ImportBookmarksReqOnDuplicateSkip  ImportBookmarksReqOnDuplicate = "skip"
+	ImportBookmarksReqOnDuplicateMerge ImportBookmarksReqOnDuplicate = "merge"
+)
+
+// AllValues returns all ImportBookmarksReqOnDuplicate values.
+func (ImportBookmarksReqOnDuplicate) AllValues() []ImportBookmarksReqOnDuplicate {
+	return []ImportBookmarksReqOnDuplicate{
+		ImportBookmarksReqOnDuplicateSkip,
+		ImportBookmarksReqOnDuplicateMerge,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s ImportBookmarksReqOnDuplicate) MarshalText() ([]byte, error) {
+	switch s {
+	case ImportBookmarksReqOnDuplicateSkip:
+		return []byte(s), nil
+	case ImportBookmarksReqOnDuplicateMerge:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *ImportBookmarksReqOnDuplicate) UnmarshalText(data []byte) error {
+	switch ImportBookmarksReqOnDuplicate(data) {
+	case ImportBookmarksReqOnDuplicateSkip:
+		*s = ImportBookmarksReqOnDuplicateSkip
+		return nil
+	case ImportBookmarksReqOnDuplicateMerge:
+		*s = ImportBookmarksReqOnDuplicateMerge
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+type ImportBookmarksRequestEntityTooLarge Error
+
+func (*ImportBookmarksRequestEntityTooLarge) importBookmarksRes() {}
+
+type ImportBookmarksUnauthorized Error
+
+func (*ImportBookmarksUnauthorized) importBookmarksRes() {}
 
 type ListBookmarksBadRequest Error
 
@@ -783,6 +1335,144 @@ func (o OptBool) Get() (v bool, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptBool) Or(d bool) bool {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptExportBookmarksFormat returns new OptExportBookmarksFormat with value set to v.
+func NewOptExportBookmarksFormat(v ExportBookmarksFormat) OptExportBookmarksFormat {
+	return OptExportBookmarksFormat{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptExportBookmarksFormat is optional ExportBookmarksFormat.
+type OptExportBookmarksFormat struct {
+	Value ExportBookmarksFormat
+	Set   bool
+}
+
+// IsSet returns true if OptExportBookmarksFormat was set.
+func (o OptExportBookmarksFormat) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptExportBookmarksFormat) Reset() {
+	var v ExportBookmarksFormat
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptExportBookmarksFormat) SetTo(v ExportBookmarksFormat) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptExportBookmarksFormat) Get() (v ExportBookmarksFormat, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptExportBookmarksFormat) Or(d ExportBookmarksFormat) ExportBookmarksFormat {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptImportBookmarksReqFormat returns new OptImportBookmarksReqFormat with value set to v.
+func NewOptImportBookmarksReqFormat(v ImportBookmarksReqFormat) OptImportBookmarksReqFormat {
+	return OptImportBookmarksReqFormat{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptImportBookmarksReqFormat is optional ImportBookmarksReqFormat.
+type OptImportBookmarksReqFormat struct {
+	Value ImportBookmarksReqFormat
+	Set   bool
+}
+
+// IsSet returns true if OptImportBookmarksReqFormat was set.
+func (o OptImportBookmarksReqFormat) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptImportBookmarksReqFormat) Reset() {
+	var v ImportBookmarksReqFormat
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptImportBookmarksReqFormat) SetTo(v ImportBookmarksReqFormat) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptImportBookmarksReqFormat) Get() (v ImportBookmarksReqFormat, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptImportBookmarksReqFormat) Or(d ImportBookmarksReqFormat) ImportBookmarksReqFormat {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptImportBookmarksReqOnDuplicate returns new OptImportBookmarksReqOnDuplicate with value set to v.
+func NewOptImportBookmarksReqOnDuplicate(v ImportBookmarksReqOnDuplicate) OptImportBookmarksReqOnDuplicate {
+	return OptImportBookmarksReqOnDuplicate{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptImportBookmarksReqOnDuplicate is optional ImportBookmarksReqOnDuplicate.
+type OptImportBookmarksReqOnDuplicate struct {
+	Value ImportBookmarksReqOnDuplicate
+	Set   bool
+}
+
+// IsSet returns true if OptImportBookmarksReqOnDuplicate was set.
+func (o OptImportBookmarksReqOnDuplicate) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptImportBookmarksReqOnDuplicate) Reset() {
+	var v ImportBookmarksReqOnDuplicate
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptImportBookmarksReqOnDuplicate) SetTo(v ImportBookmarksReqOnDuplicate) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptImportBookmarksReqOnDuplicate) Get() (v ImportBookmarksReqOnDuplicate, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptImportBookmarksReqOnDuplicate) Or(d ImportBookmarksReqOnDuplicate) ImportBookmarksReqOnDuplicate {
 	if v, ok := o.Get(); ok {
 		return v
 	}

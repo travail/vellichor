@@ -58,11 +58,11 @@ type Handler interface {
 	DeleteMe(ctx context.Context, req *DeleteAccountInput) (DeleteMeRes, error)
 	// ExportBookmarks implements exportBookmarks operation.
 	//
-	// Returns every bookmark of the authenticated user, oldest first, as a Netscape bookmark file that
-	// browsers can import. Tags are written to the TAGS attribute; rating and visibility are not exported.
+	// Returns every bookmark of the authenticated user, oldest first, in the requested format: Netscape
+	// bookmark HTML (default), JSON (all bookmark and page fields), or CSV (RFC 4180).
 	//
 	// GET /bookmarks/export
-	ExportBookmarks(ctx context.Context) (ExportBookmarksRes, error)
+	ExportBookmarks(ctx context.Context, params ExportBookmarksParams) (ExportBookmarksRes, error)
 	// GetBookmark implements getBookmark operation.
 	//
 	// Get a bookmark.
@@ -81,6 +81,14 @@ type Handler interface {
 	//
 	// GET /users/me/account
 	GetMyAccount(ctx context.Context) (GetMyAccountRes, error)
+	// ImportBookmarks implements importBookmarks operation.
+	//
+	// Imports bookmarks from an uploaded Netscape bookmark HTML file or a vellichor JSON export file
+	// (version 1). Invalid rows are isolated and reported in the response errors array without rolling
+	// back valid rows.
+	//
+	// POST /bookmarks/import
+	ImportBookmarks(ctx context.Context, req *ImportBookmarksReq) (ImportBookmarksRes, error)
 	// ListBookmarks implements listBookmarks operation.
 	//
 	// List bookmarks.
