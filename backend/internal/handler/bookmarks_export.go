@@ -17,12 +17,12 @@ func (h *Handler) ExportBookmarks(ctx context.Context) (api.ExportBookmarksRes, 
 		return nil, errors.New("handler: authenticated user ID missing from context")
 	}
 
-	buf, err := h.bookmarks.Export(ctx, userID)
+	rc, err := h.bookmarks.Export(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 	return &api.ExportBookmarksOKHeaders{
 		ContentDisposition: api.NewOptString(`attachment; filename="` + exportFileName + `"`),
-		Response:           api.ExportBookmarksOK{Data: buf},
+		Response:           api.ExportBookmarksOK{Data: rc},
 	}, nil
 }

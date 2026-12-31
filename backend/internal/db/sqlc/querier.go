@@ -34,12 +34,14 @@ type Querier interface {
 	CountPublicBookmarksByUserID(ctx context.Context, userID uuid.UUID) (int64, error)
 	CreateBookmark(ctx context.Context, arg CreateBookmarkParams) (Bookmark, error)
 	CreateBookmarkTag(ctx context.Context, arg CreateBookmarkTagParams) error
+	CreateBookmarkTags(ctx context.Context, arg CreateBookmarkTagsParams) error
 	CreateOAuthState(ctx context.Context, arg CreateOAuthStateParams) error
 	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (RefreshToken, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateVerificationToken(ctx context.Context, arg CreateVerificationTokenParams) (VerificationToken, error)
-	DeleteBookmarkByIDAndUserID(ctx context.Context, arg DeleteBookmarkByIDAndUserIDParams) error
+	DeleteBookmarkByIDAndUserID(ctx context.Context, arg DeleteBookmarkByIDAndUserIDParams) (int64, error)
 	DeleteBookmarkTag(ctx context.Context, arg DeleteBookmarkTagParams) error
+	DeleteBookmarkTags(ctx context.Context, arg DeleteBookmarkTagsParams) error
 	DeleteExpiredOAuthStates(ctx context.Context) error
 	DeleteExpiredOrRevokedRefreshTokens(ctx context.Context) error
 	DeleteExpiredVerificationTokens(ctx context.Context) error
@@ -56,6 +58,9 @@ type Querier interface {
 	// The no-op DO UPDATE is needed so RETURNING yields the row.
 	GetOrCreatePage(ctx context.Context, arg GetOrCreatePageParams) (Page, error)
 	GetOrCreateTag(ctx context.Context, arg GetOrCreateTagParams) (Tag, error)
+	// Upserts tags in name order to avoid lock-order deadlocks and returns them
+	// sorted by the database collation (outer ORDER BY).
+	GetOrCreateTags(ctx context.Context, arg GetOrCreateTagsParams) ([]GetOrCreateTagsRow, error)
 	GetPageByURL(ctx context.Context, url string) (Page, error)
 	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (RefreshToken, error)
 	GetTagsByBookmarkID(ctx context.Context, bookmarkID uuid.UUID) ([]Tag, error)
@@ -68,13 +73,15 @@ type Querier interface {
 	// Sets google_sub only while it is still unset, so two concurrent callbacks
 	// cannot overwrite each other; no row is returned when it was already set.
 	LinkGoogleSub(ctx context.Context, arg LinkGoogleSubParams) (User, error)
-	// Every bookmark of a user with its page, oldest first, without paging. Used by
-	// the export. Tags are loaded separately with GetTagsByBookmarkIDs: aggregating
-	// them here with array_agg would yield {NULL} for a bookmark without tags.
-	ListAllBookmarksWithPageByUserID(ctx context.Context, userID uuid.UUID) ([]ListAllBookmarksWithPageByUserIDRow, error)
 	// id is the tie-breaker so that pages stay stable when created_at collides.
 	// The filter conditions must stay identical to CountBookmarksByUserID.
 	ListBookmarksWithPageByUserID(ctx context.Context, arg ListBookmarksWithPageByUserIDParams) ([]ListBookmarksWithPageByUserIDRow, error)
+	// First page of a user's bookmarks for streaming export, oldest first.
+	// Tags are loaded separately per page with GetTagsByBookmarkIDs: aggregating
+	// them here with array_agg would yield {NULL} for a bookmark without tags.
+	ListFirstBookmarksForExportByUserID(ctx context.Context, arg ListFirstBookmarksForExportByUserIDParams) ([]ListFirstBookmarksForExportByUserIDRow, error)
+	// Subsequent pages of a user's bookmarks after the given (created_at, id) cursor.
+	ListNextBookmarksForExportByUserID(ctx context.Context, arg ListNextBookmarksForExportByUserIDParams) ([]ListNextBookmarksForExportByUserIDRow, error)
 	// Same columns as ListBookmarksWithPageByUserID, restricted to public bookmarks.
 	ListPublicBookmarksWithPageByUserID(ctx context.Context, arg ListPublicBookmarksWithPageByUserIDParams) ([]ListPublicBookmarksWithPageByUserIDRow, error)
 	ListTagsByUserID(ctx context.Context, arg ListTagsByUserIDParams) ([]Tag, error)

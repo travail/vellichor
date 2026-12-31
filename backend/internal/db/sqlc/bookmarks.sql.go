@@ -56,7 +56,7 @@ func (q *Queries) CreateBookmark(ctx context.Context, arg CreateBookmarkParams) 
 	return i, err
 }
 
-const deleteBookmarkByIDAndUserID = `-- name: DeleteBookmarkByIDAndUserID :exec
+const deleteBookmarkByIDAndUserID = `-- name: DeleteBookmarkByIDAndUserID :execrows
 DELETE FROM bookmarks WHERE id = $1 AND user_id = $2
 `
 
@@ -65,9 +65,12 @@ type DeleteBookmarkByIDAndUserIDParams struct {
 	UserID uuid.UUID `json:"user_id"`
 }
 
-func (q *Queries) DeleteBookmarkByIDAndUserID(ctx context.Context, arg DeleteBookmarkByIDAndUserIDParams) error {
-	_, err := q.db.Exec(ctx, deleteBookmarkByIDAndUserID, arg.ID, arg.UserID)
-	return err
+func (q *Queries) DeleteBookmarkByIDAndUserID(ctx context.Context, arg DeleteBookmarkByIDAndUserIDParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteBookmarkByIDAndUserID, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getBookmarkWithPageByIDAndUserIDForUpdate = `-- name: GetBookmarkWithPageByIDAndUserIDForUpdate :one

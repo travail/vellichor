@@ -10,6 +10,20 @@ VALUES ($1, $2)
 ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
 RETURNING *;
 
+-- name: GetOrCreateTags :many
+-- Upserts tags in name order to avoid lock-order deadlocks and returns them
+-- sorted by the database collation (outer ORDER BY).
+WITH upserted AS (
+    INSERT INTO tags (id, name)
+    SELECT i.id, n.name
+    FROM UNNEST(@ids::uuid[]) WITH ORDINALITY AS i(id, ord)
+    JOIN UNNEST(@names::text[]) WITH ORDINALITY AS n(name, ord) USING (ord)
+    ORDER BY n.name
+    ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+    RETURNING *
+)
+SELECT * FROM upserted ORDER BY name;
+
 -- name: ListTagsByUserID :many
 SELECT t.* FROM tags t
 WHERE EXISTS (

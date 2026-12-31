@@ -39,5 +39,5 @@ SET rate               = @rate,
 WHERE id = @id AND user_id = @user_id
 RETURNING updated_at;
 
--- name: DeleteBookmarkByIDAndUserID :exec
+-- name: DeleteBookmarkByIDAndUserID :execrows
 DELETE FROM bookmarks WHERE id = @id AND user_id = @user_id;

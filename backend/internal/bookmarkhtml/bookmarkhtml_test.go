@@ -160,3 +160,50 @@ func TestWriteOmitsTAGSWhenEveryTagVanishes(t *testing.T) {
 		t.Errorf("output has TAGS although every tag name is blank after replacement:\n%s", got)
 	}
 }
+
+func TestWriterStreaming(t *testing.T) {
+	added := time.Unix(1700000000, 0)
+	modified := time.Unix(1700000100, 0)
+	entries := []Entry{
+		{URL: "https://example.com/1", Title: "One", Tags: []string{"a"}, AddedAt: added, ModifiedAt: modified},
+		{URL: "https://example.com/2", Title: "Two", Description: "Desc", AddedAt: added, ModifiedAt: modified},
+	}
+
+	var streamBuf bytes.Buffer
+	hw := NewWriter(&streamBuf)
+	for _, e := range entries {
+		if err := hw.WriteEntry(e); err != nil {
+			t.Fatalf("WriteEntry: %v", err)
+		}
+	}
+	if err := hw.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	want := render(t, entries)
+	if streamBuf.String() != want {
+		t.Errorf("stream output mismatch:\ngot:\n%s\nwant:\n%s", streamBuf.String(), want)
+	}
+
+	t.Run("stops writing after first error and surfaces it on Close", func(t *testing.T) {
+		fw := failingWriter{}
+		w := NewWriter(fw)
+		var firstErr error
+		for range 200 {
+			err := w.WriteEntry(Entry{URL: "https://example.com/" + strings.Repeat("x", 50)})
+			if err != nil {
+				firstErr = err
+				break
+			}
+		}
+		if firstErr == nil {
+			t.Fatal("expected WriteEntry to return error once buffer flushes to failing writer")
+		}
+		if err := w.WriteEntry(Entry{URL: "https://example.com/after"}); !errors.Is(err, firstErr) {
+			t.Errorf("subsequent WriteEntry err = %v, want %v", err, firstErr)
+		}
+		if err := w.Close(); !errors.Is(err, firstErr) {
+			t.Errorf("Close err = %v, want %v", err, firstErr)
+		}
+	})
+}

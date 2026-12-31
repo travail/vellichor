@@ -12,21 +12,27 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const listAllBookmarksWithPageByUserID = `-- name: ListAllBookmarksWithPageByUserID :many
+const listFirstBookmarksForExportByUserID = `-- name: ListFirstBookmarksForExportByUserID :many
 SELECT
-    b.id                                       AS bookmark_id,
-    b.created_at                               AS bookmark_created_at,
-    b.updated_at                               AS bookmark_updated_at,
-    p.url                                      AS page_url,
-    COALESCE(b.custom_title, p.title)          AS page_title,
+    b.id                                          AS bookmark_id,
+    b.created_at                                  AS bookmark_created_at,
+    b.updated_at                                  AS bookmark_updated_at,
+    p.url                                         AS page_url,
+    COALESCE(b.custom_title, p.title)             AS page_title,
     COALESCE(b.custom_description, p.description) AS page_description
 FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
 WHERE b.user_id = $1
 ORDER BY b.created_at ASC, b.id ASC
+LIMIT $2
 `
 
-type ListAllBookmarksWithPageByUserIDRow struct {
+type ListFirstBookmarksForExportByUserIDParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	PageSize int32     `json:"page_size"`
+}
+
+type ListFirstBookmarksForExportByUserIDRow struct {
 	BookmarkID        uuid.UUID          `json:"bookmark_id"`
 	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
 	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
@@ -35,18 +41,83 @@ type ListAllBookmarksWithPageByUserIDRow struct {
 	PageDescription   pgtype.Text        `json:"page_description"`
 }
 
-// Every bookmark of a user with its page, oldest first, without paging. Used by
-// the export. Tags are loaded separately with GetTagsByBookmarkIDs: aggregating
+// First page of a user's bookmarks for streaming export, oldest first.
+// Tags are loaded separately per page with GetTagsByBookmarkIDs: aggregating
 // them here with array_agg would yield {NULL} for a bookmark without tags.
-func (q *Queries) ListAllBookmarksWithPageByUserID(ctx context.Context, userID uuid.UUID) ([]ListAllBookmarksWithPageByUserIDRow, error) {
-	rows, err := q.db.Query(ctx, listAllBookmarksWithPageByUserID, userID)
+func (q *Queries) ListFirstBookmarksForExportByUserID(ctx context.Context, arg ListFirstBookmarksForExportByUserIDParams) ([]ListFirstBookmarksForExportByUserIDRow, error) {
+	rows, err := q.db.Query(ctx, listFirstBookmarksForExportByUserID, arg.UserID, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListAllBookmarksWithPageByUserIDRow
+	var items []ListFirstBookmarksForExportByUserIDRow
 	for rows.Next() {
-		var i ListAllBookmarksWithPageByUserIDRow
+		var i ListFirstBookmarksForExportByUserIDRow
+		if err := rows.Scan(
+			&i.BookmarkID,
+			&i.BookmarkCreatedAt,
+			&i.BookmarkUpdatedAt,
+			&i.PageUrl,
+			&i.PageTitle,
+			&i.PageDescription,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNextBookmarksForExportByUserID = `-- name: ListNextBookmarksForExportByUserID :many
+SELECT
+    b.id                                          AS bookmark_id,
+    b.created_at                                  AS bookmark_created_at,
+    b.updated_at                                  AS bookmark_updated_at,
+    p.url                                         AS page_url,
+    COALESCE(b.custom_title, p.title)             AS page_title,
+    COALESCE(b.custom_description, p.description) AS page_description
+FROM bookmarks b
+JOIN pages p ON p.id = b.page_id
+WHERE b.user_id = $1
+  AND (b.created_at, b.id) > ($2::timestamptz, $3::uuid)
+ORDER BY b.created_at ASC, b.id ASC
+LIMIT $4
+`
+
+type ListNextBookmarksForExportByUserIDParams struct {
+	UserID         uuid.UUID          `json:"user_id"`
+	AfterCreatedAt pgtype.Timestamptz `json:"after_created_at"`
+	AfterID        uuid.UUID          `json:"after_id"`
+	PageSize       int32              `json:"page_size"`
+}
+
+type ListNextBookmarksForExportByUserIDRow struct {
+	BookmarkID        uuid.UUID          `json:"bookmark_id"`
+	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
+	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
+	PageUrl           string             `json:"page_url"`
+	PageTitle         pgtype.Text        `json:"page_title"`
+	PageDescription   pgtype.Text        `json:"page_description"`
+}
+
+// Subsequent pages of a user's bookmarks after the given (created_at, id) cursor.
+func (q *Queries) ListNextBookmarksForExportByUserID(ctx context.Context, arg ListNextBookmarksForExportByUserIDParams) ([]ListNextBookmarksForExportByUserIDRow, error) {
+	rows, err := q.db.Query(ctx, listNextBookmarksForExportByUserID,
+		arg.UserID,
+		arg.AfterCreatedAt,
+		arg.AfterID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListNextBookmarksForExportByUserIDRow
+	for rows.Next() {
+		var i ListNextBookmarksForExportByUserIDRow
 		if err := rows.Scan(
 			&i.BookmarkID,
 			&i.BookmarkCreatedAt,
