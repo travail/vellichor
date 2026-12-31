@@ -5,35 +5,17 @@ import { ApiError } from '../api/client'
 import { completeSignUp, verifySignUpToken } from '../api/signup'
 import { useApiResource } from '../api/useApiResource'
 import { useAuth } from '../auth/auth-context'
+import {
+  MAX_PASSWORD_BYTES,
+  MAX_USERNAME_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  MIN_USERNAME_LENGTH,
+  passwordProblem,
+  passwordTooLong,
+  usernameProblem,
+} from '../auth/authValidation'
 import { ErrorNotice } from '../components/ErrorNotice'
-
-// The length rules of ValidatePassword in the backend. The minimum counts
-// characters (code points), the maximum bytes.
-const MIN_PASSWORD_LENGTH = 12
-const MAX_PASSWORD_BYTES = 72
-
-// The character and length rules of ValidateUsername in the backend. Reserved
-// names are left to the backend, which says why it rejects them.
-function nameProblem(name: string): string | undefined {
-  if (!/^[a-z0-9_-]*$/.test(name)) return 'Use only lowercase letters, digits, "-" and "_".'
-  if (name.length < 3 || name.length > 30) return 'Use 3 to 30 characters.'
-  if (!/^[a-z0-9](.*[a-z0-9])?$/.test(name)) return 'Start and end with a letter or a digit.'
-}
-
-function passwordTooLong(password: string): string | undefined {
-  if (new TextEncoder().encode(password).length > MAX_PASSWORD_BYTES) {
-    return `Use at most ${MAX_PASSWORD_BYTES} bytes (${MAX_PASSWORD_BYTES} letters or digits, fewer for other characters).`
-  }
-}
-
-function passwordProblem(password: string): string | undefined {
-  if (!password) return 'Enter a password.'
-  // Spreading counts code points, where length would count UTF-16 units.
-  if ([...password].length < MIN_PASSWORD_LENGTH) return `Use at least ${MIN_PASSWORD_LENGTH} characters.`
-  return passwordTooLong(password)
-}
-
-const inputClass = 'mt-1 w-full rounded border border-gray-300 px-3 py-2'
+import { inputClass, primaryButtonClass } from '../components/ui'
 
 function CompleteForm({ token, email }: { token: string; email: string }) {
   const { signIn } = useAuth()
@@ -45,7 +27,7 @@ function CompleteForm({ token, email }: { token: string; email: string }) {
   const [pending, setPending] = useState(false)
 
   // The name is checked while it is typed, the rest once the form is sent.
-  const nameError = name || submitted ? nameProblem(name) : undefined
+  const nameError = name || submitted ? usernameProblem(name) : undefined
   // A password that is too long is reported at once; typing cannot fix it.
   const passwordError = submitted ? passwordProblem(password) : passwordTooLong(password)
   const confirmationError = submitted && password !== confirmation ? 'The passwords do not match.' : undefined
@@ -53,7 +35,7 @@ function CompleteForm({ token, email }: { token: string; email: string }) {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     setSubmitted(true)
-    if (nameProblem(name) || passwordProblem(password) || password !== confirmation) return
+    if (usernameProblem(name) || passwordProblem(password) || password !== confirmation) return
     setError(undefined)
     setPending(true)
     try {
@@ -98,7 +80,8 @@ function CompleteForm({ token, email }: { token: string; email: string }) {
             />
           </label>
           <p id="name-help" className={`mt-1 text-xs ${nameError ? 'text-red-700' : 'text-gray-600'}`}>
-            {nameError ?? '3 to 30 lowercase letters, digits, "-" or "_", starting and ending with a letter or a digit.'}
+            {nameError ??
+              `${MIN_USERNAME_LENGTH} to ${MAX_USERNAME_LENGTH} lowercase letters, digits, "-" or "_", starting and ending with a letter or a digit.`}
           </p>
         </div>
         <div>
@@ -137,11 +120,7 @@ function CompleteForm({ token, email }: { token: string; email: string }) {
             </p>
           )}
         </div>
-        <button
-          type="submit"
-          disabled={pending}
-          className="w-full rounded bg-gray-900 px-3 py-2 text-white hover:bg-gray-700 disabled:opacity-50"
-        >
+        <button type="submit" disabled={pending} className={`${primaryButtonClass} w-full`}>
           Create account
         </button>
       </form>

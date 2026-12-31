@@ -4,7 +4,7 @@ import { ApiError } from '../api/client'
 import { hasFilters, noFilters } from './bookmarkFilters'
 import { ErrorNotice } from './ErrorNotice'
 import { TagFilterInput } from './TagFilterInput'
-import { inputClass } from './ui'
+import { inputClass, secondaryButtonClass } from './ui'
 import { useTagSuggestions } from './useTagSuggestions'
 
 // How long typing must pause before the search text is applied.
@@ -113,7 +113,7 @@ export function BookmarkSearch({
               // This button disappears, so the focus needs another place.
               input.current?.focus()
             }}
-            className="rounded border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50"
+            className={secondaryButtonClass}
           >
             Clear
           </button>

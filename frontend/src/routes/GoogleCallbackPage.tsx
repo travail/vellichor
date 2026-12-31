@@ -48,6 +48,7 @@ export function GoogleCallbackPage() {
         if (isMounted()) return navigate(callback.from, { replace: true })
       })
       .catch((caught: unknown) => {
+        if (!isMounted()) return
         const apiError = asApiError(caught)
         setFailure(
           apiError.status === 501 ? new ApiError(501, 'Google sign-in is not set up on this server.') : apiError,

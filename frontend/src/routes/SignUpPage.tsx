@@ -6,6 +6,7 @@ import { startSignUp } from '../api/signup'
 import { useAuth } from '../auth/auth-context'
 import { ErrorNotice } from '../components/ErrorNotice'
 import { GoogleAuthButton } from '../components/GoogleAuthButton'
+import { inputClass, primaryButtonClass } from '../components/ui'
 
 export function SignUpPage() {
   const { auth } = useAuth()
@@ -59,14 +60,10 @@ export function SignUpPage() {
                 required
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                className="mt-1 w-full rounded border border-gray-300 px-3 py-2"
+                className={inputClass}
               />
             </label>
-            <button
-              type="submit"
-              disabled={pending}
-              className="w-full rounded bg-gray-900 px-3 py-2 text-white hover:bg-gray-700 disabled:opacity-50"
-            >
+            <button type="submit" disabled={pending} className={`${primaryButtonClass} w-full`}>
               Send verification email
             </button>
           </form>

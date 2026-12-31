@@ -7,8 +7,7 @@ import { useAuth, type SignInState } from '../auth/auth-context'
 import { returnPath } from '../auth/returnPath'
 import { ErrorNotice } from '../components/ErrorNotice'
 import { GoogleAuthButton } from '../components/GoogleAuthButton'
-
-const inputClass = 'mt-1 w-full rounded border border-gray-300 px-3 py-2'
+import { inputClass, primaryButtonClass } from '../components/ui'
 
 export function SignInPage() {
   const { auth, signIn } = useAuth()
@@ -69,11 +68,7 @@ export function SignInPage() {
             className={inputClass}
           />
         </label>
-        <button
-          type="submit"
-          disabled={pending}
-          className="w-full rounded bg-gray-900 px-3 py-2 text-white hover:bg-gray-700 disabled:opacity-50"
-        >
+        <button type="submit" disabled={pending} className={`${primaryButtonClass} w-full`}>
           Sign in
         </button>
       </form>

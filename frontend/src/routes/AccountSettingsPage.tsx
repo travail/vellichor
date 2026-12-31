@@ -1,21 +1,31 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { asApiError } from '../api/asApiError'
-import { deleteAccount, getMyAccount, requestEmailChange, updateUsername, type Account } from '../api/account'
+import { deleteAccount, getMyAccount, requestEmailChange, updateUsername } from '../api/account'
 import { ApiError } from '../api/client'
+import { useApiResource } from '../api/useApiResource'
 import { useAuth } from '../auth/auth-context'
+import {
+  MAX_USERNAME_LENGTH,
+  MIN_USERNAME_LENGTH,
+  usernameProblem,
+} from '../auth/authValidation'
+import { useIsMounted } from '../auth/useIsMounted'
 import { ErrorNotice } from '../components/ErrorNotice'
-
-const inputClass = 'mt-1 w-full rounded border border-gray-300 px-3 py-2'
-const buttonClass = 'rounded bg-gray-900 px-4 py-2 text-sm text-white hover:bg-gray-700 disabled:opacity-50'
+import { dangerButtonClass, inputClass, primaryButtonClass } from '../components/ui'
 
 export function AccountSettingsPage() {
   const { updateUser, clearSession } = useAuth()
+  const isMounted = useIsMounted()
+  const {
+    data: account,
+    error: loadError,
+    reload,
+    setData,
+  } = useApiResource((signal) => getMyAccount(signal), [])
 
-  const [account, setAccount] = useState<Account>()
-  const [loadError, setLoadError] = useState<ApiError>()
-
-  const [name, setName] = useState('')
+  const [nameDraft, setNameDraft] = useState<string>()
+  const [nameSubmitted, setNameSubmitted] = useState(false)
   const [nameError, setNameError] = useState<ApiError>()
   const [nameMessage, setNameMessage] = useState<string>()
   const [namePending, setNamePending] = useState(false)
@@ -31,35 +41,29 @@ export function AccountSettingsPage() {
   const [deleteError, setDeleteError] = useState<ApiError>()
   const [deletePending, setDeletePending] = useState(false)
 
-  useEffect(() => {
-    const controller = new AbortController()
-    getMyAccount(controller.signal)
-      .then((loaded) => {
-        if (controller.signal.aborted) return
-        setAccount(loaded)
-        setName(loaded.name)
-      })
-      .catch((caught: unknown) => {
-        if (controller.signal.aborted) return
-        setLoadError(asApiError(caught))
-      })
-    return () => controller.abort()
-  }, [])
+  const name = nameDraft ?? account?.name ?? ''
+  const nameValidationError = nameDraft !== undefined || nameSubmitted ? usernameProblem(name) : undefined
 
   async function handleUsernameSubmit(event: FormEvent) {
     event.preventDefault()
+    setNameSubmitted(true)
     setNameError(undefined)
     setNameMessage(undefined)
+    if (usernameProblem(name)) return
     setNamePending(true)
     try {
       const updated = await updateUsername({ name })
       updateUser(updated)
-      setAccount((prev) => (prev ? { ...prev, name: updated.name, updatedAt: updated.updatedAt } : prev))
+      if (!isMounted()) return
+      if (account) setData({ ...account, name: updated.name, updatedAt: updated.updatedAt })
+      setNameDraft(undefined)
+      setNameSubmitted(false)
       setNameMessage('Username updated.')
     } catch (caught) {
+      if (!isMounted()) return
       setNameError(asApiError(caught))
     } finally {
-      setNamePending(false)
+      if (isMounted()) setNamePending(false)
     }
   }
 
@@ -73,13 +77,15 @@ export function AccountSettingsPage() {
         newEmail,
         ...(account?.hasPassword ? { password: emailPassword } : {}),
       })
+      if (!isMounted()) return
       setNewEmail('')
       setEmailPassword('')
       setEmailMessage('Request accepted. Email delivery is not configured yet, so no email was sent.')
     } catch (caught) {
+      if (!isMounted()) return
       setEmailError(asApiError(caught))
     } finally {
-      setEmailPending(false)
+      if (isMounted()) setEmailPending(false)
     }
   }
 
@@ -93,6 +99,7 @@ export function AccountSettingsPage() {
       )
       clearSession()
     } catch (caught) {
+      if (!isMounted()) return
       setDeleteError(asApiError(caught))
       setDeletePending(false)
     }
@@ -102,7 +109,7 @@ export function AccountSettingsPage() {
     return (
       <div className="space-y-4">
         <h1 className="text-xl font-semibold">Account settings</h1>
-        <ErrorNotice error={loadError} />
+        <ErrorNotice error={loadError} onRetry={reload} />
       </div>
     )
   }
@@ -144,20 +151,28 @@ export function AccountSettingsPage() {
         <h2 className="text-lg font-medium">Change username</h2>
         {nameError && <ErrorNotice error={nameError} />}
         {nameMessage && <p className="text-sm text-green-700">{nameMessage}</p>}
-        <form className="max-w-sm space-y-3" onSubmit={handleUsernameSubmit}>
-          <label className="block text-sm">
-            New username
-            <input
-              type="text"
-              required
-              minLength={3}
-              maxLength={30}
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              className={inputClass}
-            />
-          </label>
-          <button type="submit" disabled={namePending} className={buttonClass}>
+        <form className="max-w-sm space-y-3" onSubmit={handleUsernameSubmit} noValidate>
+          <div>
+            <label className="block text-sm">
+              New username
+              <input
+                type="text"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={name}
+                onChange={(event) => setNameDraft(event.target.value)}
+                aria-invalid={nameValidationError !== undefined}
+                aria-describedby="username-help"
+                className={inputClass}
+              />
+            </label>
+            <p id="username-help" className={`mt-1 text-xs ${nameValidationError ? 'text-red-700' : 'text-gray-600'}`}>
+              {nameValidationError ??
+                `${MIN_USERNAME_LENGTH} to ${MAX_USERNAME_LENGTH} lowercase letters, digits, "-" or "_", starting and ending with a letter or a digit.`}
+            </p>
+          </div>
+          <button type="submit" disabled={namePending} className={primaryButtonClass}>
             Save username
           </button>
         </form>
@@ -192,7 +207,7 @@ export function AccountSettingsPage() {
             </label>
           )}
           <div className="flex items-center gap-4">
-            <button type="submit" disabled={emailPending} className={buttonClass}>
+            <button type="submit" disabled={emailPending} className={primaryButtonClass}>
               Request email change
             </button>
             <Link to="/settings/email/confirm" className="text-sm underline">
@@ -233,11 +248,7 @@ export function AccountSettingsPage() {
               />
             </label>
           )}
-          <button
-            type="submit"
-            disabled={deletePending}
-            className="rounded bg-red-700 px-4 py-2 text-sm text-white hover:bg-red-800 disabled:opacity-50"
-          >
+          <button type="submit" disabled={deletePending} className={dangerButtonClass}>
             Delete account
           </button>
         </form>
