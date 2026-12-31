@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import { asApiError } from '../api/asApiError'
 import { deleteAccount, getMyAccount, requestEmailChange, updateUsername, type Account } from '../api/account'
 import { ApiError } from '../api/client'
@@ -11,7 +11,6 @@ const buttonClass = 'rounded bg-gray-900 px-4 py-2 text-sm text-white hover:bg-g
 
 export function AccountSettingsPage() {
   const { updateUser, clearSession } = useAuth()
-  const navigate = useNavigate()
 
   const [account, setAccount] = useState<Account>()
   const [loadError, setLoadError] = useState<ApiError>()
@@ -93,7 +92,6 @@ export function AccountSettingsPage() {
         account?.hasPassword ? { password: deletePassword } : { confirmName },
       )
       clearSession()
-      void navigate('/signin', { replace: true })
     } catch (caught) {
       setDeleteError(asApiError(caught))
       setDeletePending(false)

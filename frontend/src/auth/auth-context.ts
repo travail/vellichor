@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react'
 import type { ApiError, User } from '../api/client'
 
 export type AuthState =
-  | { status: 'anonymous' }
+  | { status: 'anonymous'; skipReturnPath?: boolean }
   | { status: 'loading' }
   | { status: 'signed-in'; user: User }
   | { status: 'error'; error: ApiError }

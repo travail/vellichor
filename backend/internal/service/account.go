@@ -207,6 +207,9 @@ func (s *AuthService) ConfirmEmailChange(ctx context.Context, userID uuid.UUID, 
 			ID:    userID,
 			Email: newEmail,
 		}); txErr != nil {
+			if errors.Is(txErr, pgx.ErrNoRows) {
+				return ErrInvalidToken
+			}
 			if repository.IsUniqueViolation(txErr, "") {
 				return conflict("email already in use")
 			}
@@ -308,6 +311,9 @@ func (s *AuthService) ConfirmPasswordReset(ctx context.Context, token, password 
 			ID:           userID,
 			PasswordHash: pgtype.Text{String: string(passwordHash), Valid: true},
 		}); txErr != nil {
+			if errors.Is(txErr, pgx.ErrNoRows) {
+				return ErrInvalidToken
+			}
 			return txErr
 		}
 

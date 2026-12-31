@@ -53,7 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     advanceSessionEpoch()
     clearResourceCache()
     flushSync(() => {
-      setAuth({ status: 'anonymous' })
+      setAuth({ status: 'anonymous', skipReturnPath: true })
     })
   }, [])
 

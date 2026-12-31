@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { asApiError } from '../api/asApiError'
 import { confirmEmailChange } from '../api/account'
 import { ApiError } from '../api/client'
@@ -14,7 +14,6 @@ export function ConfirmEmailChangePage() {
   const [token, setToken] = useState(() => searchParams.get('token') ?? '')
   const [error, setError] = useState<ApiError>()
   const [pending, setPending] = useState(false)
-  const [done, setDone] = useState(false)
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -23,25 +22,10 @@ export function ConfirmEmailChangePage() {
     try {
       await confirmEmailChange({ token })
       clearSession()
-      setDone(true)
     } catch (caught) {
       setError(asApiError(caught))
       setPending(false)
     }
-  }
-
-  if (done) {
-    return (
-      <div className="mx-auto max-w-sm space-y-4">
-        <h1 className="text-xl font-semibold">Confirm email change</h1>
-        <p className="text-sm text-gray-700">
-          Your email address has been updated and all sessions have been signed out.
-        </p>
-        <Link to="/signin" className="inline-block underline">
-          Sign in
-        </Link>
-      </div>
-    )
   }
 
   return (

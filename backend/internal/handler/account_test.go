@@ -176,18 +176,27 @@ func TestEmailChangeFlowAndCrossPurposeProtection(t *testing.T) {
 		t.Fatalf("got %#v, want *api.RequestEmailChangeForbidden", forbRes)
 	}
 
-	// Request email change with valid password succeeds and stores email_change token.
+	// Request email change twice and verify the earlier email_change token is replaced.
 	newEmail := uniqueEmail()
 	cleanupUserByEmail(t, h, newEmail)
-	okReq, err := h.RequestEmailChange(reqCtx, &api.EmailChangeRequestInput{
-		NewEmail: newEmail,
-		Password: api.NewOptString(pw),
-	})
-	if err != nil {
-		t.Fatalf("RequestEmailChange: %v", err)
+	for i := 0; i < 2; i++ {
+		okReq, err := h.RequestEmailChange(reqCtx, &api.EmailChangeRequestInput{
+			NewEmail: newEmail,
+			Password: api.NewOptString(pw),
+		})
+		if err != nil {
+			t.Fatalf("RequestEmailChange %d: %v", i+1, err)
+		}
+		if _, ok := okReq.(*api.RequestEmailChangeNoContent); !ok {
+			t.Fatalf("got %#v, want *api.RequestEmailChangeNoContent", okReq)
+		}
 	}
-	if _, ok := okReq.(*api.RequestEmailChangeNoContent); !ok {
-		t.Fatalf("got %#v, want *api.RequestEmailChangeNoContent", okReq)
+	var emailChangeCount int
+	if err := h.pool.QueryRow(ctx, "SELECT COUNT(*) FROM verification_tokens WHERE user_id = $1 AND purpose = 'email_change'", u.ID).Scan(&emailChangeCount); err != nil {
+		t.Fatalf("count email_change tokens: %v", err)
+	}
+	if emailChangeCount != 1 {
+		t.Errorf("expected 1 replaced email_change token, got %d", emailChangeCount)
 	}
 
 	// Also seed a pending password_reset token to verify confirm deletes all user tokens.
@@ -346,15 +355,31 @@ func TestDeleteMeCascadesAndGuards(t *testing.T) {
 	h := newTestHandler(t)
 	ctx := context.Background()
 
+	// Register shared page and tag cleanups BEFORE creating users so LIFO order
+	// deletes users (and their bookmarks/bookmark_tags) before deleting shared rows.
+	sharedPage := seedPageWithMeta(t, h.queries, "https://example.com/"+uuid.New().String(), pgtype.Text{String: "Shared", Valid: true}, pgtype.Text{})
+	t.Cleanup(func() {
+		if _, err := h.pool.Exec(ctx, "DELETE FROM pages WHERE id = $1", sharedPage.ID); err != nil {
+			t.Logf("cleanup page %s: %v", sharedPage.ID, err)
+		}
+	})
+	sharedTag, err := h.queries.GetOrCreateTag(ctx, db.GetOrCreateTagParams{
+		ID:   uuid.New(),
+		Name: "tag-" + uuid.New().String()[:12],
+	})
+	if err != nil {
+		t.Fatalf("GetOrCreateTag: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := h.pool.Exec(ctx, "DELETE FROM tags WHERE id = $1", sharedTag.ID); err != nil {
+			t.Logf("cleanup tag %s: %v", sharedTag.ID, err)
+		}
+	})
+
 	u, pw := seedAccountPasswordUser(t, h, "delete-password-123")
 	googleUser := seedGoogleOnlyUser(t, h)
 	other, _ := seedAccountPasswordUser(t, h, "other-password-123")
 
-	// Seed shared page/tag plus bookmarks, refresh token, and verification token for u.
-	sharedPage := seedPageWithMeta(t, h.queries, "https://example.com/"+uuid.New().String(), pgtype.Text{String: "Shared", Valid: true}, pgtype.Text{})
-	t.Cleanup(func() {
-		_, _ = h.pool.Exec(ctx, "DELETE FROM pages WHERE id = $1", sharedPage.ID)
-	})
 	bm, err := h.queries.CreateBookmark(ctx, db.CreateBookmarkParams{
 		ID:       uuid.New(),
 		UserID:   u.ID,
@@ -364,6 +389,12 @@ func TestDeleteMeCascadesAndGuards(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateBookmark u: %v", err)
 	}
+	if err := h.queries.CreateBookmarkTag(ctx, db.CreateBookmarkTagParams{
+		BookmarkID: bm.ID,
+		TagID:      sharedTag.ID,
+	}); err != nil {
+		t.Fatalf("CreateBookmarkTag u: %v", err)
+	}
 	otherBm, err := h.queries.CreateBookmark(ctx, db.CreateBookmarkParams{
 		ID:       uuid.New(),
 		UserID:   other.ID,
@@ -372,6 +403,12 @@ func TestDeleteMeCascadesAndGuards(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("CreateBookmark other: %v", err)
+	}
+	if err := h.queries.CreateBookmarkTag(ctx, db.CreateBookmarkTagParams{
+		BookmarkID: otherBm.ID,
+		TagID:      sharedTag.ID,
+	}); err != nil {
+		t.Fatalf("CreateBookmarkTag other: %v", err)
 	}
 	seedUserRefreshToken(t, h, u.ID)
 	seedUserVerificationToken(t, h, u.ID, "password_reset", "del-reset-"+uuid.New().String(), time.Now().Add(time.Hour))
@@ -405,6 +442,15 @@ func TestDeleteMeCascadesAndGuards(t *testing.T) {
 	}
 	if otherBmCount != 1 {
 		t.Errorf("other user bookmark should remain, count = %d", otherBmCount)
+	}
+	var userBmTagCount, sharedTagCount int
+	_ = h.pool.QueryRow(ctx, "SELECT COUNT(*) FROM bookmark_tags WHERE bookmark_id = $1", bm.ID).Scan(&userBmTagCount)
+	_ = h.pool.QueryRow(ctx, "SELECT COUNT(*) FROM tags WHERE id = $1", sharedTag.ID).Scan(&sharedTagCount)
+	if userBmTagCount != 0 {
+		t.Errorf("user bookmark_tags should be cascade deleted, count = %d", userBmTagCount)
+	}
+	if sharedTagCount != 1 {
+		t.Errorf("shared tag should remain, count = %d", sharedTagCount)
 	}
 	var vtCount, rtCount int
 	_ = h.pool.QueryRow(ctx, "SELECT COUNT(*) FROM verification_tokens WHERE user_id = $1", u.ID).Scan(&vtCount)

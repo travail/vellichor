@@ -96,6 +96,7 @@ describe('AccountSettingsPage', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/signin')
     })
+    expect(router.state.location.state).toBeNull()
     expect(logoutCalls).toBe(0)
   })
 })
