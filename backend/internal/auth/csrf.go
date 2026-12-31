@@ -27,6 +27,11 @@ func CSRFMiddleware(allowedOrigins []string, trustProxy bool, next http.Handler)
 			return
 		}
 
+		if shouldBypassCSRFForBearer(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+
 		if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") {
 			writeForbidden(w, r)
 			return
@@ -102,6 +107,39 @@ func normalizeOrigin(raw string) string {
 		return ""
 	}
 	return scheme + "://" + strings.ToLower(u.Host)
+}
+
+func shouldBypassCSRFForBearer(r *http.Request) bool {
+	if !isBearerCSRFExemptPath(r.URL.Path) {
+		return false
+	}
+	if hasAnySessionCookie(r) {
+		return false
+	}
+	return hasNonEmptyBearerAuth(r.Header.Get("Authorization"))
+}
+
+func isBearerCSRFExemptPath(path string) bool {
+	return path == "/api/bookmarks" || strings.HasPrefix(path, "/api/bookmarks/")
+}
+
+func hasAnySessionCookie(r *http.Request) bool {
+	for _, name := range []string{AccessCookieName, RefreshCookieName, OAuthStateCookieName} {
+		if _, err := r.Cookie(name); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func hasNonEmptyBearerAuth(header string) bool {
+	if len(header) < len("Bearer ") {
+		return false
+	}
+	if !strings.EqualFold(header[:len("Bearer ")], "Bearer ") {
+		return false
+	}
+	return strings.TrimSpace(header[len("Bearer "):]) != ""
 }
 
 func writeForbidden(w http.ResponseWriter, r *http.Request) {

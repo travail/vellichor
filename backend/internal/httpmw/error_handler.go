@@ -12,6 +12,10 @@ import (
 	"github.com/ogen-go/ogen/validate"
 )
 
+// ErrInsufficientScope indicates a valid bearer token does not include the
+// scope required for the requested operation.
+var ErrInsufficientScope = errors.New("insufficient scope")
+
 // ErrorResponse matches the Error schema in spec/openapi.yaml.
 type ErrorResponse struct {
 	Message   string `json:"message"`
@@ -47,6 +51,12 @@ func NewErrorHandler() ogenerrors.ErrorHandler {
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(err, &maxBytesErr) {
 			WriteError(ctx, w, http.StatusRequestEntityTooLarge, "payload_too_large", "request body too large")
+			return
+		}
+		// Check ErrInsufficientScope before ogenerrors.ErrorCode because ogen wraps
+		// SecurityHandler errors in SecurityError whose Code() is 401.
+		if errors.Is(err, ErrInsufficientScope) {
+			WriteError(ctx, w, http.StatusForbidden, "insufficient_scope", "insufficient scope")
 			return
 		}
 		status := ogenerrors.ErrorCode(err)

@@ -70,3 +70,47 @@ func TestCSRFMiddleware(t *testing.T) {
 		})
 	}
 }
+
+func TestCSRFMiddlewareBearerExemption(t *testing.T) {
+	okHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	tests := []struct {
+		name     string
+		method   string
+		path     string
+		authHdr  string
+		cookies  []string
+		wantCode int
+	}{
+		{"bookmarks POST with Bearer and no cookies allowed", http.MethodPost, "/api/bookmarks", "Bearer vlch_abc", nil, http.StatusOK},
+		{"bookmarks subroute PUT with lowercase bearer and no cookies allowed", http.MethodPut, "/api/bookmarks/123", "bearer vlch_abc", nil, http.StatusOK},
+		{"bookmarks POST with empty Bearer rejected", http.MethodPost, "/api/bookmarks", "Bearer   ", nil, http.StatusForbidden},
+		{"bookmarks POST with access cookie rejected", http.MethodPost, "/api/bookmarks", "Bearer vlch_abc", []string{AccessCookieName}, http.StatusForbidden},
+		{"bookmarks POST with refresh cookie only rejected", http.MethodPost, "/api/bookmarks", "Bearer vlch_abc", []string{RefreshCookieName}, http.StatusForbidden},
+		{"bookmarks POST with oauth state cookie only rejected", http.MethodPost, "/api/bookmarks", "Bearer vlch_abc", []string{OAuthStateCookieName}, http.StatusForbidden},
+		{"signin POST with Bearer and no cookies rejected", http.MethodPost, "/api/signin", "Bearer vlch_abc", nil, http.StatusForbidden},
+		{"logout POST with Bearer and no cookies rejected", http.MethodPost, "/api/auth/logout", "Bearer vlch_abc", nil, http.StatusForbidden},
+		{"tokens POST with Bearer and no cookies rejected", http.MethodPost, "/api/tokens", "Bearer vlch_abc", nil, http.StatusForbidden},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, "http://localhost:8080"+tt.path, nil)
+			req.Header.Set("Sec-Fetch-Site", "cross-site")
+			req.Header.Set("Origin", "chrome-extension://abcdef")
+			if tt.authHdr != "" {
+				req.Header.Set("Authorization", tt.authHdr)
+			}
+			for _, name := range tt.cookies {
+				req.AddCookie(&http.Cookie{Name: name, Value: "present"})
+			}
+			rec := httptest.NewRecorder()
+			CSRFMiddleware([]string{"http://localhost:5173"}, false, okHandler).ServeHTTP(rec, req)
+			if rec.Code != tt.wantCode {
+				t.Errorf("status = %d, want %d", rec.Code, tt.wantCode)
+			}
+		})
+	}
+}

@@ -269,7 +269,12 @@ func run(logger *slog.Logger) error {
 	)
 	store := repository.NewStore(pool)
 	reg := metrics.NewRegistry(pool, store, logger)
-	securityHandler := auth.NewSecurityHandler(tokens, auth.WithTokenVersionChecker(store))
+	apiTokenSvc := service.NewAPITokenService(store)
+	securityHandler := auth.NewSecurityHandler(
+		tokens,
+		auth.WithTokenVersionChecker(store),
+		auth.WithAPITokenChecker(apiTokenSvc),
+	)
 	sessionCfg := auth.SessionCookieConfig{
 		Secure:     cfg.CookieSecure,
 		AccessTTL:  accessTokenTTL,
@@ -295,6 +300,7 @@ func run(logger *slog.Logger) error {
 		authSvc,
 		tagSvc,
 		handler.WithSessionCookieConfig(sessionCfg),
+		handler.WithAPITokenService(apiTokenSvc),
 	)
 	if cfg.Google.Enabled() {
 		h.EnableGoogle(googleauth.NewProvider(googleauth.Config{
@@ -462,6 +468,9 @@ func defaultRateLimitRules() []ratelimit.Rule {
 		{Method: http.MethodPost, Path: "/api/users/me/email-change", Limiter: ratelimit.New(5, time.Minute)},
 		{Method: http.MethodPost, Path: "/api/users/me/email-change/confirm", Limiter: ratelimit.New(10, time.Minute)},
 		{Method: http.MethodDelete, Path: "/api/users/me", Limiter: ratelimit.New(5, time.Minute)},
+		{Method: http.MethodGet, Path: "/api/tokens", Limiter: ratelimit.New(30, time.Minute)},
+		{Method: http.MethodPost, Path: "/api/tokens", Limiter: ratelimit.New(10, time.Minute)},
+		{Method: http.MethodDelete, Path: "/api/tokens/", Prefix: true, Limiter: ratelimit.New(30, time.Minute)},
 		{Method: http.MethodGet, Path: "/api/bookmarks/export", Limiter: ratelimit.New(5, time.Minute)},
 		{Method: http.MethodPost, Path: "/api/bookmarks/import", Limiter: ratelimit.New(5, time.Minute)},
 		{Method: http.MethodGet, Path: "/api/bookmarks/@", Prefix: true, Limiter: ratelimit.New(30, time.Minute)},

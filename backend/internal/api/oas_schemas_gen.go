@@ -12,6 +12,158 @@ import (
 	ht "github.com/ogen-go/ogen/http"
 )
 
+// Ref: #/components/schemas/APIToken
+type APIToken struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	// Short non-secret prefix identifying the token.
+	TokenPrefix string          `json:"tokenPrefix"`
+	Scopes      []APITokenScope `json:"scopes"`
+	ExpiresAt   OptNilDateTime  `json:"expiresAt"`
+	LastUsedAt  OptNilDateTime  `json:"lastUsedAt"`
+	RevokedAt   OptNilDateTime  `json:"revokedAt"`
+	CreatedAt   time.Time       `json:"createdAt"`
+}
+
+// GetID returns the value of ID.
+func (s *APIToken) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetName returns the value of Name.
+func (s *APIToken) GetName() string {
+	return s.Name
+}
+
+// GetTokenPrefix returns the value of TokenPrefix.
+func (s *APIToken) GetTokenPrefix() string {
+	return s.TokenPrefix
+}
+
+// GetScopes returns the value of Scopes.
+func (s *APIToken) GetScopes() []APITokenScope {
+	return s.Scopes
+}
+
+// GetExpiresAt returns the value of ExpiresAt.
+func (s *APIToken) GetExpiresAt() OptNilDateTime {
+	return s.ExpiresAt
+}
+
+// GetLastUsedAt returns the value of LastUsedAt.
+func (s *APIToken) GetLastUsedAt() OptNilDateTime {
+	return s.LastUsedAt
+}
+
+// GetRevokedAt returns the value of RevokedAt.
+func (s *APIToken) GetRevokedAt() OptNilDateTime {
+	return s.RevokedAt
+}
+
+// GetCreatedAt returns the value of CreatedAt.
+func (s *APIToken) GetCreatedAt() time.Time {
+	return s.CreatedAt
+}
+
+// SetID sets the value of ID.
+func (s *APIToken) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetName sets the value of Name.
+func (s *APIToken) SetName(val string) {
+	s.Name = val
+}
+
+// SetTokenPrefix sets the value of TokenPrefix.
+func (s *APIToken) SetTokenPrefix(val string) {
+	s.TokenPrefix = val
+}
+
+// SetScopes sets the value of Scopes.
+func (s *APIToken) SetScopes(val []APITokenScope) {
+	s.Scopes = val
+}
+
+// SetExpiresAt sets the value of ExpiresAt.
+func (s *APIToken) SetExpiresAt(val OptNilDateTime) {
+	s.ExpiresAt = val
+}
+
+// SetLastUsedAt sets the value of LastUsedAt.
+func (s *APIToken) SetLastUsedAt(val OptNilDateTime) {
+	s.LastUsedAt = val
+}
+
+// SetRevokedAt sets the value of RevokedAt.
+func (s *APIToken) SetRevokedAt(val OptNilDateTime) {
+	s.RevokedAt = val
+}
+
+// SetCreatedAt sets the value of CreatedAt.
+func (s *APIToken) SetCreatedAt(val time.Time) {
+	s.CreatedAt = val
+}
+
+// Ref: #/components/schemas/APITokenList
+type APITokenList struct {
+	Items []APIToken `json:"items"`
+}
+
+// GetItems returns the value of Items.
+func (s *APITokenList) GetItems() []APIToken {
+	return s.Items
+}
+
+// SetItems sets the value of Items.
+func (s *APITokenList) SetItems(val []APIToken) {
+	s.Items = val
+}
+
+func (*APITokenList) listAPITokensRes() {}
+
+// Ref: #/components/schemas/APITokenScope
+type APITokenScope string
+
+const (
+	APITokenScopeBookmarksRead  APITokenScope = "bookmarks:read"
+	APITokenScopeBookmarksWrite APITokenScope = "bookmarks:write"
+)
+
+// AllValues returns all APITokenScope values.
+func (APITokenScope) AllValues() []APITokenScope {
+	return []APITokenScope{
+		APITokenScopeBookmarksRead,
+		APITokenScopeBookmarksWrite,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s APITokenScope) MarshalText() ([]byte, error) {
+	switch s {
+	case APITokenScopeBookmarksRead:
+		return []byte(s), nil
+	case APITokenScopeBookmarksWrite:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *APITokenScope) UnmarshalText(data []byte) error {
+	switch APITokenScope(data) {
+	case APITokenScopeBookmarksRead:
+		*s = APITokenScopeBookmarksRead
+		return nil
+	case APITokenScopeBookmarksWrite:
+		*s = APITokenScopeBookmarksWrite
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
 // Ref: #/components/schemas/Account
 type Account struct {
 	ID          uuid.UUID `json:"id"`
@@ -119,6 +271,31 @@ func (s *AuthUrl) SetAuthUrl(val url.URL) {
 }
 
 func (*AuthUrl) authGoogleRes() {}
+
+type BearerAuth struct {
+	Token string
+	Roles []string
+}
+
+// GetToken returns the value of Token.
+func (s *BearerAuth) GetToken() string {
+	return s.Token
+}
+
+// GetRoles returns the value of Roles.
+func (s *BearerAuth) GetRoles() []string {
+	return s.Roles
+}
+
+// SetToken sets the value of Token.
+func (s *BearerAuth) SetToken(val string) {
+	s.Token = val
+}
+
+// SetRoles sets the value of Roles.
+func (s *BearerAuth) SetRoles(val []string) {
+	s.Roles = val
+}
 
 // Ref: #/components/schemas/Bookmark
 type Bookmark struct {
@@ -792,6 +969,85 @@ func (s *CookieAuth) SetRoles(val []string) {
 	s.Roles = val
 }
 
+type CreateAPITokenBadRequest Error
+
+func (*CreateAPITokenBadRequest) createAPITokenRes() {}
+
+type CreateAPITokenConflict Error
+
+func (*CreateAPITokenConflict) createAPITokenRes() {}
+
+// Ref: #/components/schemas/CreateAPITokenInput
+type CreateAPITokenInput struct {
+	Name   string          `json:"name"`
+	Scopes []APITokenScope `json:"scopes"`
+	// Optional token lifetime in days. Omit for no expiration.
+	ExpiresInDays OptInt `json:"expiresInDays"`
+}
+
+// GetName returns the value of Name.
+func (s *CreateAPITokenInput) GetName() string {
+	return s.Name
+}
+
+// GetScopes returns the value of Scopes.
+func (s *CreateAPITokenInput) GetScopes() []APITokenScope {
+	return s.Scopes
+}
+
+// GetExpiresInDays returns the value of ExpiresInDays.
+func (s *CreateAPITokenInput) GetExpiresInDays() OptInt {
+	return s.ExpiresInDays
+}
+
+// SetName sets the value of Name.
+func (s *CreateAPITokenInput) SetName(val string) {
+	s.Name = val
+}
+
+// SetScopes sets the value of Scopes.
+func (s *CreateAPITokenInput) SetScopes(val []APITokenScope) {
+	s.Scopes = val
+}
+
+// SetExpiresInDays sets the value of ExpiresInDays.
+func (s *CreateAPITokenInput) SetExpiresInDays(val OptInt) {
+	s.ExpiresInDays = val
+}
+
+// Ref: #/components/schemas/CreateAPITokenResponse
+type CreateAPITokenResponse struct {
+	// Plaintext token value. Returned only once at creation time.
+	Token    string   `json:"token"`
+	ApiToken APIToken `json:"apiToken"`
+}
+
+// GetToken returns the value of Token.
+func (s *CreateAPITokenResponse) GetToken() string {
+	return s.Token
+}
+
+// GetApiToken returns the value of ApiToken.
+func (s *CreateAPITokenResponse) GetApiToken() APIToken {
+	return s.ApiToken
+}
+
+// SetToken sets the value of Token.
+func (s *CreateAPITokenResponse) SetToken(val string) {
+	s.Token = val
+}
+
+// SetApiToken sets the value of ApiToken.
+func (s *CreateAPITokenResponse) SetApiToken(val APIToken) {
+	s.ApiToken = val
+}
+
+func (*CreateAPITokenResponse) createAPITokenRes() {}
+
+type CreateAPITokenUnauthorized Error
+
+func (*CreateAPITokenUnauthorized) createAPITokenRes() {}
+
 type CreateBookmarkBadRequest Error
 
 func (*CreateBookmarkBadRequest) createBookmarkRes() {}
@@ -799,6 +1055,10 @@ func (*CreateBookmarkBadRequest) createBookmarkRes() {}
 type CreateBookmarkConflict Error
 
 func (*CreateBookmarkConflict) createBookmarkRes() {}
+
+type CreateBookmarkForbidden Error
+
+func (*CreateBookmarkForbidden) createBookmarkRes() {}
 
 type CreateBookmarkUnauthorized Error
 
@@ -829,6 +1089,10 @@ func (s *DeleteAccountInput) SetPassword(val OptString) {
 func (s *DeleteAccountInput) SetConfirmName(val OptString) {
 	s.ConfirmName = val
 }
+
+type DeleteBookmarkForbidden Error
+
+func (*DeleteBookmarkForbidden) deleteBookmarkRes() {}
 
 // DeleteBookmarkNoContent is response for DeleteBookmark operation.
 type DeleteBookmarkNoContent struct{}
@@ -945,14 +1209,19 @@ func (s *Error) SetRequestId(val OptString) {
 	s.RequestId = val
 }
 
-func (*Error) authGoogleRes()   {}
-func (*Error) getMeRes()        {}
-func (*Error) getMyAccountRes() {}
-func (*Error) logoutRes()       {}
+func (*Error) authGoogleRes()    {}
+func (*Error) getMeRes()         {}
+func (*Error) getMyAccountRes()  {}
+func (*Error) listAPITokensRes() {}
+func (*Error) logoutRes()        {}
 
 type ExportBookmarksBadRequest Error
 
 func (*ExportBookmarksBadRequest) exportBookmarksRes() {}
+
+type ExportBookmarksForbidden Error
+
+func (*ExportBookmarksForbidden) exportBookmarksRes() {}
 
 type ExportBookmarksFormat string
 
@@ -1090,6 +1359,10 @@ type ExportBookmarksUnauthorized Error
 
 func (*ExportBookmarksUnauthorized) exportBookmarksRes() {}
 
+type GetBookmarkForbidden Error
+
+func (*GetBookmarkForbidden) getBookmarkRes() {}
+
 type GetBookmarkNotFound Error
 
 func (*GetBookmarkNotFound) getBookmarkRes() {}
@@ -1127,6 +1400,10 @@ func (s *GoogleCallbackInput) SetState(val OptString) {
 type ImportBookmarksBadRequest Error
 
 func (*ImportBookmarksBadRequest) importBookmarksRes() {}
+
+type ImportBookmarksForbidden Error
+
+func (*ImportBookmarksForbidden) importBookmarksRes() {}
 
 type ImportBookmarksReq struct {
 	// Netscape HTML or vellichor JSON export file (max 10 MiB).
@@ -1270,6 +1547,10 @@ type ListBookmarksBadRequest Error
 
 func (*ListBookmarksBadRequest) listBookmarksRes() {}
 
+type ListBookmarksForbidden Error
+
+func (*ListBookmarksForbidden) listBookmarksRes() {}
+
 type ListBookmarksUnauthorized Error
 
 func (*ListBookmarksUnauthorized) listBookmarksRes() {}
@@ -1277,6 +1558,10 @@ func (*ListBookmarksUnauthorized) listBookmarksRes() {}
 type ListTagsBadRequest Error
 
 func (*ListTagsBadRequest) listTagsRes() {}
+
+type ListTagsForbidden Error
+
+func (*ListTagsForbidden) listTagsRes() {}
 
 type ListTagsUnauthorized Error
 
@@ -1519,6 +1804,74 @@ func (o OptInt) Get() (v int, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptInt) Or(d int) int {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptNilDateTime returns new OptNilDateTime with value set to v.
+func NewOptNilDateTime(v time.Time) OptNilDateTime {
+	return OptNilDateTime{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptNilDateTime is optional nullable time.Time.
+type OptNilDateTime struct {
+	Value time.Time
+	Set   bool
+	Null  bool
+}
+
+// IsSet returns true if OptNilDateTime was set.
+func (o OptNilDateTime) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptNilDateTime) Reset() {
+	var v time.Time
+	o.Value = v
+	o.Set = false
+	o.Null = false
+}
+
+// SetTo sets value to v.
+func (o *OptNilDateTime) SetTo(v time.Time) {
+	o.Set = true
+	o.Null = false
+	o.Value = v
+}
+
+// IsNull returns true if value is Null.
+func (o OptNilDateTime) IsNull() bool { return o.Null }
+
+// SetToNull sets value to null.
+func (o *OptNilDateTime) SetToNull() {
+	o.Set = true
+	o.Null = true
+	var v time.Time
+	o.Value = v
+}
+
+// IsEmpty returns true if the field was omitted from the payload (not Set and not Null).
+func (o OptNilDateTime) IsEmpty() bool {
+	return !o.Set && !o.Null
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptNilDateTime) Get() (v time.Time, ok bool) {
+	if o.Null {
+		return v, false
+	}
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptNilDateTime) Or(d time.Time) time.Time {
 	if v, ok := o.Get(); ok {
 		return v
 	}
@@ -1984,6 +2337,10 @@ func (s *PasswordResetRequestInput) SetEmail(val string) {
 	s.Email = val
 }
 
+type RefreshBookmarkMetaForbidden Error
+
+func (*RefreshBookmarkMetaForbidden) refreshBookmarkMetaRes() {}
+
 type RefreshBookmarkMetaNotFound Error
 
 func (*RefreshBookmarkMetaNotFound) refreshBookmarkMetaRes() {}
@@ -2033,6 +2390,19 @@ func (*RequestPasswordResetNoContent) requestPasswordResetRes() {}
 type RequestPasswordResetTooManyRequests Error
 
 func (*RequestPasswordResetTooManyRequests) requestPasswordResetRes() {}
+
+// RevokeAPITokenNoContent is response for RevokeAPIToken operation.
+type RevokeAPITokenNoContent struct{}
+
+func (*RevokeAPITokenNoContent) revokeAPITokenRes() {}
+
+type RevokeAPITokenNotFound Error
+
+func (*RevokeAPITokenNotFound) revokeAPITokenRes() {}
+
+type RevokeAPITokenUnauthorized Error
+
+func (*RevokeAPITokenUnauthorized) revokeAPITokenRes() {}
 
 // Ref: #/components/schemas/SignInInput
 type SignInInput struct {
@@ -2175,6 +2545,10 @@ func (*TagList) listTagsRes() {}
 type UpdateBookmarkBadRequest Error
 
 func (*UpdateBookmarkBadRequest) updateBookmarkRes() {}
+
+type UpdateBookmarkForbidden Error
+
+func (*UpdateBookmarkForbidden) updateBookmarkRes() {}
 
 type UpdateBookmarkNotFound Error
 
