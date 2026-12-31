@@ -21,32 +21,23 @@ type fakeBookmarkRepo struct {
 	db.Querier
 	txCalled bool
 
-	getPageByURLFn          func(ctx context.Context, url string) (db.Page, error)
-	getOrCreatePageFn       func(ctx context.Context, arg db.GetOrCreatePageParams) (db.Page, error)
-	createBookmarkFn        func(ctx context.Context, arg db.CreateBookmarkParams) (db.Bookmark, error)
-	updatePageMetaIfEmptyFn func(ctx context.Context, arg db.UpdatePageMetaIfEmptyParams) (db.Page, error)
-	requestPageMetaRefFn    func(ctx context.Context, arg db.RequestPageMetaRefreshParams) (db.Page, error)
-	getOrCreateTagFn        func(ctx context.Context, arg db.GetOrCreateTagParams) (db.Tag, error)
-	createBookmarkTagFn     func(ctx context.Context, arg db.CreateBookmarkTagParams) error
-	getTagsByBookmarkIDFn   func(ctx context.Context, bookmarkID uuid.UUID) ([]db.Tag, error)
-	getForUpdateFn          func(ctx context.Context, arg db.GetBookmarkWithPageByIDAndUserIDForUpdateParams) (db.GetBookmarkWithPageByIDAndUserIDForUpdateRow, error)
-	deleteBookmarkFn        func(ctx context.Context, arg db.DeleteBookmarkByIDAndUserIDParams) error
-	getUserByNameFn         func(ctx context.Context, name string) (db.User, error)
-	countPublicFn           func(ctx context.Context, userID uuid.UUID) (int64, error)
-	listPublicFn            func(ctx context.Context, arg db.ListPublicBookmarksWithPageByUserIDParams) ([]db.ListPublicBookmarksWithPageByUserIDRow, error)
-	getTagsByBookmarkIDsFn  func(ctx context.Context, ids []uuid.UUID) ([]db.GetTagsByBookmarkIDsRow, error)
+	getOrCreatePageFn      func(ctx context.Context, arg db.GetOrCreatePageParams) (db.Page, error)
+	createBookmarkFn       func(ctx context.Context, arg db.CreateBookmarkParams) (db.Bookmark, error)
+	requestPageMetaRefFn   func(ctx context.Context, arg db.RequestPageMetaRefreshParams) (db.Page, error)
+	getOrCreateTagFn       func(ctx context.Context, arg db.GetOrCreateTagParams) (db.Tag, error)
+	createBookmarkTagFn    func(ctx context.Context, arg db.CreateBookmarkTagParams) error
+	getTagsByBookmarkIDFn  func(ctx context.Context, bookmarkID uuid.UUID) ([]db.Tag, error)
+	getForUpdateFn         func(ctx context.Context, arg db.GetBookmarkWithPageByIDAndUserIDForUpdateParams) (db.GetBookmarkWithPageByIDAndUserIDForUpdateRow, error)
+	deleteBookmarkFn       func(ctx context.Context, arg db.DeleteBookmarkByIDAndUserIDParams) error
+	getUserByNameFn        func(ctx context.Context, name string) (db.User, error)
+	countPublicFn          func(ctx context.Context, userID uuid.UUID) (int64, error)
+	listPublicFn           func(ctx context.Context, arg db.ListPublicBookmarksWithPageByUserIDParams) ([]db.ListPublicBookmarksWithPageByUserIDRow, error)
+	getTagsByBookmarkIDsFn func(ctx context.Context, ids []uuid.UUID) ([]db.GetTagsByBookmarkIDsRow, error)
 }
 
 func (f *fakeBookmarkRepo) WithinTx(ctx context.Context, fn func(q db.Querier) error) error {
 	f.txCalled = true
 	return fn(f)
-}
-
-func (f *fakeBookmarkRepo) GetPageByURL(ctx context.Context, url string) (db.Page, error) {
-	if f.getPageByURLFn != nil {
-		return f.getPageByURLFn(ctx, url)
-	}
-	return db.Page{}, pgx.ErrNoRows
 }
 
 func (f *fakeBookmarkRepo) GetOrCreatePage(ctx context.Context, arg db.GetOrCreatePageParams) (db.Page, error) {
@@ -61,13 +52,6 @@ func (f *fakeBookmarkRepo) CreateBookmark(ctx context.Context, arg db.CreateBook
 		return f.createBookmarkFn(ctx, arg)
 	}
 	return db.Bookmark{ID: arg.ID, UserID: arg.UserID, PageID: arg.PageID, Rate: arg.Rate, Note: arg.Note, IsPublic: arg.IsPublic}, nil
-}
-
-func (f *fakeBookmarkRepo) UpdatePageMetaIfEmpty(ctx context.Context, arg db.UpdatePageMetaIfEmptyParams) (db.Page, error) {
-	if f.updatePageMetaIfEmptyFn != nil {
-		return f.updatePageMetaIfEmptyFn(ctx, arg)
-	}
-	return db.Page{ID: arg.ID, Title: arg.Title, Description: arg.Description, FaviconUrl: arg.FaviconUrl}, nil
 }
 
 func (f *fakeBookmarkRepo) RequestPageMetaRefresh(ctx context.Context, arg db.RequestPageMetaRefreshParams) (db.Page, error) {

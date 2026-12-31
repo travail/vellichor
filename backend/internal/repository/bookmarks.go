@@ -11,9 +11,7 @@ import (
 // BookmarkRepository defines the persistence operations required by the
 // bookmark service.
 type BookmarkRepository interface {
-	GetPageByURL(ctx context.Context, url string) (db.Page, error)
 	GetOrCreatePage(ctx context.Context, arg db.GetOrCreatePageParams) (db.Page, error)
-	UpdatePageMetaIfEmpty(ctx context.Context, arg db.UpdatePageMetaIfEmptyParams) (db.Page, error)
 	RequestPageMetaRefresh(ctx context.Context, arg db.RequestPageMetaRefreshParams) (db.Page, error)
 	CreateBookmark(ctx context.Context, arg db.CreateBookmarkParams) (db.Bookmark, error)
 	GetBookmarkWithPageByIDAndUserID(ctx context.Context, arg db.GetBookmarkWithPageByIDAndUserIDParams) (db.GetBookmarkWithPageByIDAndUserIDRow, error)

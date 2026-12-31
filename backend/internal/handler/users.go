@@ -15,7 +15,7 @@ const meUnauthorizedMessage = "unauthorized"
 func (h *Handler) GetMe(ctx context.Context) (api.GetMeRes, error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
-		return &api.Error{Message: meUnauthorizedMessage}, nil
+		return nil, errors.New("handler: authenticated user ID missing from context")
 	}
 
 	u, err := h.auth.GetMe(ctx, userID)
@@ -32,7 +32,7 @@ func (h *Handler) GetMe(ctx context.Context) (api.GetMeRes, error) {
 func (h *Handler) GetMyAccount(ctx context.Context) (api.GetMyAccountRes, error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
-		return &api.Error{Message: meUnauthorizedMessage}, nil
+		return nil, errors.New("handler: authenticated user ID missing from context")
 	}
 
 	a, err := h.auth.GetMyAccount(ctx, userID)
@@ -49,7 +49,7 @@ func (h *Handler) GetMyAccount(ctx context.Context) (api.GetMyAccountRes, error)
 func (h *Handler) UpdateMe(ctx context.Context, req *api.UpdateUsernameInput) (api.UpdateMeRes, error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
-		return &api.UpdateMeUnauthorized{Message: meUnauthorizedMessage}, nil
+		return nil, errors.New("handler: authenticated user ID missing from context")
 	}
 
 	u, err := h.auth.UpdateUsername(ctx, userID, req.Name)
@@ -72,7 +72,7 @@ func (h *Handler) UpdateMe(ctx context.Context, req *api.UpdateUsernameInput) (a
 func (h *Handler) DeleteMe(ctx context.Context, req *api.DeleteAccountInput) (api.DeleteMeRes, error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
-		return &api.DeleteMeUnauthorized{Message: meUnauthorizedMessage}, nil
+		return nil, errors.New("handler: authenticated user ID missing from context")
 	}
 
 	err := h.auth.DeleteAccount(ctx, userID, req.Password.Or(""), req.ConfirmName.Or(""))
@@ -98,7 +98,7 @@ func (h *Handler) DeleteMe(ctx context.Context, req *api.DeleteAccountInput) (ap
 func (h *Handler) RequestEmailChange(ctx context.Context, req *api.EmailChangeRequestInput) (api.RequestEmailChangeRes, error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
-		return &api.RequestEmailChangeUnauthorized{Message: meUnauthorizedMessage}, nil
+		return nil, errors.New("handler: authenticated user ID missing from context")
 	}
 
 	err := h.auth.RequestEmailChange(ctx, userID, req.NewEmail, req.Password.Or(""))
@@ -124,7 +124,7 @@ func (h *Handler) RequestEmailChange(ctx context.Context, req *api.EmailChangeRe
 func (h *Handler) ConfirmEmailChange(ctx context.Context, req *api.EmailChangeConfirmInput) (api.ConfirmEmailChangeRes, error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
-		return &api.ConfirmEmailChangeUnauthorized{Message: meUnauthorizedMessage}, nil
+		return nil, errors.New("handler: authenticated user ID missing from context")
 	}
 
 	err := h.auth.ConfirmEmailChange(ctx, userID, req.Token)

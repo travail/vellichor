@@ -86,13 +86,9 @@ func TestGetMe(t *testing.T) {
 		}
 	})
 
-	t.Run("no user ID in context is unauthorized", func(t *testing.T) {
-		res, err := h.GetMe(context.Background())
-		if err != nil {
-			t.Fatalf("GetMe: %v", err)
-		}
-		if _, ok := res.(*api.Error); !ok {
-			t.Fatalf("GetMe result = %#v, want *api.Error", res)
+	t.Run("no user ID in context returns an error", func(t *testing.T) {
+		if _, err := h.GetMe(context.Background()); err == nil {
+			t.Fatal("GetMe succeeded without user ID in context, want error")
 		}
 	})
 }
