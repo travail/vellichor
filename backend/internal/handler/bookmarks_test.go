@@ -347,7 +347,7 @@ func TestCreateBookmarkHTTP(t *testing.T) {
 		if err != nil {
 			t.Fatalf("POST /bookmarks: %v", err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		out, err := io.ReadAll(resp.Body)
 		if err != nil {
 			t.Fatalf("read body: %v", err)

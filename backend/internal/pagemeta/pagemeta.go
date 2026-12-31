@@ -161,7 +161,7 @@ func (f *HTTPFetcher) Fetch(ctx context.Context, pageURL *url.URL) (Meta, error)
 	}
 	// Closing is needed on every path, including the last response of a
 	// redirect chain that CheckRedirect stopped.
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return Meta{}, fmt.Errorf("unexpected status %d", resp.StatusCode)

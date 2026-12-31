@@ -107,7 +107,7 @@ func (p *oauthProvider) Exchange(ctx context.Context, code string) (Profile, err
 	if err != nil {
 		return Profile{}, fmt.Errorf("googleauth: userinfo: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return Profile{}, fmt.Errorf("googleauth: userinfo: unexpected status %d", resp.StatusCode)
 	}

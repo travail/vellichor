@@ -21,7 +21,7 @@ func freePort(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("find free port: %v", err)
 	}
-	defer l.Close()
+	defer func() { _ = l.Close() }()
 	return l.Addr().String()
 }
 
@@ -51,7 +51,7 @@ func TestServeGracefulShutdown(t *testing.T) {
 			t.Errorf("GET during shutdown: %v", err)
 			return
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode != http.StatusOK {
 			t.Errorf("GET during shutdown status = %d, want %d", resp.StatusCode, http.StatusOK)
 		}
@@ -84,7 +84,7 @@ func waitForListener(t *testing.T, addr string) {
 	for time.Now().Before(deadline) {
 		conn, err := net.Dial("tcp", addr)
 		if err == nil {
-			conn.Close()
+			_ = conn.Close()
 			return
 		}
 		time.Sleep(10 * time.Millisecond)

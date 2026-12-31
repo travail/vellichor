@@ -120,7 +120,7 @@ func TestGetMeThroughServer(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Do: %v", err)
 		}
-		t.Cleanup(func() { resp.Body.Close() })
+		t.Cleanup(func() { _ = resp.Body.Close() })
 		return resp
 	}
 
