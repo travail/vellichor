@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { asApiError } from '../api/asApiError'
 import { deleteBookmark, getBookmark, refreshBookmarkMeta, updateBookmark, type Bookmark } from '../api/bookmarks'
@@ -17,9 +17,7 @@ import { ErrorNotice } from '../components/ErrorNotice'
 import { PublicHint } from '../components/PublicHint'
 import { useToast } from '../components/toast-context'
 import { dangerButtonClass, inputClass, primaryButtonClass, secondaryButtonClass } from '../components/ui'
-
-const META_POLL_INTERVAL_MS = 3_000
-const META_POLL_MAX_ATTEMPTS = 10
+import { useMetaPolling } from '../components/useMetaPolling'
 
 // The list passes its query string in the location state, so that leaving this
 // page returns to the page of the list the user came from.
@@ -220,26 +218,12 @@ export function BookmarkPage() {
   const loadError = error?.status === 400 ? new ApiError(404, 'bookmark not found') : error
 
   const isPendingMeta = data?.page.metaStatus === 'pending'
-  const pollCountRef = useRef(0)
-
-  useEffect(() => {
-    pollCountRef.current = 0
-  }, [id])
-
-  // Note: silentReload swallows transient errors without changing `data`, so
-  // polling intentionally stops after a failed poll until the next manual load.
-  useEffect(() => {
-    if (!isPendingMeta) {
-      pollCountRef.current = 0
-      return
-    }
-    if (pollCountRef.current >= META_POLL_MAX_ATTEMPTS) return
-    const timer = window.setTimeout(() => {
-      pollCountRef.current += 1
-      silentReload()
-    }, META_POLL_INTERVAL_MS)
-    return () => window.clearTimeout(timer)
-  }, [isPendingMeta, data, silentReload])
+  const { reset: resetMetaPolling } = useMetaPolling({
+    pending: isPendingMeta,
+    data,
+    silentReload,
+    resetKey: id,
+  })
 
   async function handleRefreshMeta() {
     if (!data) return
@@ -248,7 +232,7 @@ export function BookmarkPage() {
     try {
       const updated = await refreshBookmarkMeta(data.id)
       invalidateBookmarksCache()
-      pollCountRef.current = 0
+      resetMetaPolling()
       showToast(
         updated.page.metaStatus === 'pending'
           ? 'Metadata refresh scheduled.'

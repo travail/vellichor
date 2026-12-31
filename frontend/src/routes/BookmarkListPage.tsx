@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { listBookmarks, type BookmarkFilters } from '../api/bookmarks'
 import { ApiError } from '../api/client'
@@ -9,9 +8,7 @@ import { BookmarkSearch } from '../components/BookmarkSearch'
 import { ErrorNotice } from '../components/ErrorNotice'
 import { PAGE_SIZE, parsePage } from '../components/bookmarkPagination'
 import { PaginatedBookmarkList } from '../components/PaginatedBookmarkList'
-
-const META_POLL_INTERVAL_MS = 3_000
-const META_POLL_MAX_ATTEMPTS = 10
+import { useMetaPolling } from '../components/useMetaPolling'
 
 export function BookmarkListPage() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -30,22 +27,12 @@ export function BookmarkListPage() {
     { cacheKey },
   )
   const hasPendingMeta = Boolean(data?.items.some((item) => item.page.metaStatus === 'pending'))
-  const pollCountRef = useRef(0)
-
-  // Note: silentReload swallows transient errors without changing `data`, so
-  // polling intentionally stops after a failed poll until the next load.
-  useEffect(() => {
-    if (!hasPendingMeta) {
-      pollCountRef.current = 0
-      return
-    }
-    if (pollCountRef.current >= META_POLL_MAX_ATTEMPTS) return
-    const timer = window.setTimeout(() => {
-      pollCountRef.current += 1
-      silentReload()
-    }, META_POLL_INTERVAL_MS)
-    return () => window.clearTimeout(timer)
-  }, [hasPendingMeta, data, silentReload])
+  useMetaPolling({
+    pending: hasPendingMeta,
+    data,
+    silentReload,
+    resetKey: cacheKey ?? '',
+  })
 
   const listPath = (toPage: number) => `/${toListSearch(filters, toPage)}`
   // A changed condition starts again from the first page.
