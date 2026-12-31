@@ -94,4 +94,49 @@ describe('TagInput', () => {
     expect(screen.getByText('golang')).toBeInTheDocument()
     expect(fetch).toHaveBeenCalledWith('/api/tags?q=g', expect.anything())
   })
+
+  it('resets active option after selection while open, closes on Escape, and stays closed on unfocused change', async () => {
+    vi.useFakeTimers()
+    const fetch = vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        Response.json({
+          items: [
+            { id: '1', name: 'go' },
+            { id: '2', name: 'golang' },
+          ],
+          total: 2,
+        }),
+      ),
+    )
+    vi.stubGlobal('fetch', fetch)
+
+    render(<ControlledTagInput />)
+    const input = screen.getByRole('combobox', { name: 'Tags' })
+
+    // Changing while unfocused must not open the dropdown.
+    fireEvent.change(input, { target: { value: 'g' } })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+
+    fireEvent.focus(input)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250)
+    })
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    // Selecting while menu remains open clears aria-selected on remaining options.
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    expect(screen.getByRole('option', { name: 'go' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'go' }))
+    expect(screen.getByText('go')).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'golang' })).toHaveAttribute('aria-selected', 'false')
+
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+  })
 })
