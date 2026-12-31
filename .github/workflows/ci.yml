@@ -84,11 +84,11 @@ jobs:
       - run: make typecheck
       - name: Test with coverage
         run: |
-          make test-coverage | tee /tmp/frontend-coverage-summary.txt
+          NO_COLOR=1 make test-coverage | tee /tmp/frontend-coverage-summary.txt
           {
             echo "### Frontend Coverage"
             echo '```'
-            tail -n 30 /tmp/frontend-coverage-summary.txt
+            grep -E '^-{10,}|^[[:space:]]*(File[[:space:]]*\||All files[[:space:]]*\|)' /tmp/frontend-coverage-summary.txt | head -n 4 || tail -n 30 /tmp/frontend-coverage-summary.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload frontend coverage artifact
