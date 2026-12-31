@@ -10,9 +10,12 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
-	"github.com/travail/vellichor/backend/internal/pagemeta"
 	"github.com/travail/vellichor/backend/internal/repository"
 )
+
+// defaultPageMetaLeaseSeconds mirrors pagemeta.DefaultLeaseSeconds without
+// introducing a service -> pagemeta package dependency.
+const defaultPageMetaLeaseSeconds = 60
 
 // BookmarkService implements bookmark creation, updates, deletion, listing, and export.
 type BookmarkService struct {
@@ -44,7 +47,7 @@ func WithPageMetaLeaseSeconds(secs int) BookmarkOption {
 func NewBookmarkService(repo repository.BookmarkRepository, opts ...BookmarkOption) *BookmarkService {
 	s := &BookmarkService{
 		repo:         repo,
-		leaseSeconds: pagemeta.DefaultLeaseSeconds,
+		leaseSeconds: defaultPageMetaLeaseSeconds,
 	}
 	for _, opt := range opts {
 		opt(s)

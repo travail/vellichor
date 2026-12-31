@@ -12,10 +12,40 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const deleteOrphanTags = `-- name: DeleteOrphanTags :execrows
+WITH candidates AS (
+    SELECT t.id
+    FROM tags t
+    WHERE NOT EXISTS (
+        SELECT 1 FROM bookmark_tags bt WHERE bt.tag_id = t.id
+    )
+      AND t.updated_at < NOW() - make_interval(secs => $1::double precision)
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM tags t
+USING candidates c
+WHERE t.id = c.id
+`
+
+// Deletes tags not referenced by any bookmark_tags row whose updated_at is
+// older than @grace_seconds. FOR UPDATE SKIP LOCKED avoids blocking on
+// concurrent writes; paired with updated_at = NOW() in GetOrCreateTag(s), this
+// prevents deleting a tag that is concurrently being linked (which would
+// silently cascade-delete the new bookmark_tags row).
+func (q *Queries) DeleteOrphanTags(ctx context.Context, graceSeconds float64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOrphanTags, graceSeconds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getOrCreateTag = `-- name: GetOrCreateTag :one
 INSERT INTO tags (id, name)
 VALUES ($1, $2)
-ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+ON CONFLICT (name) DO UPDATE SET
+    name       = EXCLUDED.name,
+    updated_at = NOW()
 RETURNING id, name, created_at, updated_at
 `
 
@@ -43,7 +73,9 @@ WITH upserted AS (
     FROM UNNEST($1::uuid[]) WITH ORDINALITY AS i(id, ord)
     JOIN UNNEST($2::text[]) WITH ORDINALITY AS n(name, ord) USING (ord)
     ORDER BY n.name
-    ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+    ON CONFLICT (name) DO UPDATE SET
+        name       = EXCLUDED.name,
+        updated_at = NOW()
     RETURNING id, name, created_at, updated_at
 )
 SELECT id, name, created_at, updated_at FROM upserted ORDER BY name
@@ -62,7 +94,9 @@ type GetOrCreateTagsRow struct {
 }
 
 // Upserts tags in name order to avoid lock-order deadlocks and returns them
-// sorted by the database collation (outer ORDER BY).
+// sorted by the database collation (outer ORDER BY). Updates updated_at so
+// concurrent orphan cleanup re-evaluating under EvalPlanQual leaves the tag
+// alone instead of cascading away a newly inserted bookmark_tags row.
 func (q *Queries) GetOrCreateTags(ctx context.Context, arg GetOrCreateTagsParams) ([]GetOrCreateTagsRow, error) {
 	rows, err := q.db.Query(ctx, getOrCreateTags, arg.Ids, arg.Names)
 	if err != nil {

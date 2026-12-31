@@ -291,3 +291,89 @@ func TestWorkerRunStopsClaimingOnEmptyAndError(t *testing.T) {
 		})
 	}
 }
+
+type statusWorkerQueries struct {
+	fakeWorkerQueries
+	succeedErr error
+	failErr    error
+	failStatus string
+}
+
+func (s *statusWorkerQueries) UpdatePageMetaSucceeded(_ context.Context, arg db.UpdatePageMetaSucceededParams) (db.Page, error) {
+	if s.succeedErr != nil {
+		return db.Page{}, s.succeedErr
+	}
+	return db.Page{ID: arg.ID, MetaStatus: "fetched"}, nil
+}
+
+func (s *statusWorkerQueries) UpdatePageMetaFailed(_ context.Context, arg db.UpdatePageMetaFailedParams) (db.Page, error) {
+	if s.failErr != nil {
+		return db.Page{}, s.failErr
+	}
+	return db.Page{ID: arg.ID, MetaStatus: s.failStatus}, nil
+}
+
+func TestWorkerOnFetchResult(t *testing.T) {
+	t.Run("records succeeded and DB-derived failure outcomes", func(t *testing.T) {
+		var mu sync.Mutex
+		var got []string
+		record := func(r string) {
+			mu.Lock()
+			got = append(got, r)
+			mu.Unlock()
+		}
+
+		q := &statusWorkerQueries{
+			fakeWorkerQueries: fakeWorkerQueries{
+				claimed: []db.Page{{ID: uuid.New(), Url: "https://example.com/ok", MetaStatus: "pending"}},
+			},
+			failStatus: "failed",
+		}
+		w := NewWorker(q, funcFetcher(func(context.Context, *url.URL) (Meta, error) {
+			return Meta{Title: "ok"}, nil
+		}), WithOnFetchResult(record))
+		w.ProcessOnce(context.Background())
+
+		q.claimed = []db.Page{{ID: uuid.New(), Url: "https://example.com/fail", MetaStatus: "pending"}}
+		w2 := NewWorker(q, funcFetcher(func(context.Context, *url.URL) (Meta, error) {
+			return Meta{}, errors.New("temp error")
+		}), WithOnFetchResult(record))
+		w2.ProcessOnce(context.Background())
+
+		q.failStatus = "pending"
+		q.claimed = []db.Page{{ID: uuid.New(), Url: "https://example.com/retry", MetaStatus: "pending"}}
+		w2.ProcessOnce(context.Background())
+
+		want := []string{"succeeded", "failed_permanent", "failed_retryable"}
+		if !slices.Equal(got, want) {
+			t.Fatalf("results = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("does not record when DB update fails", func(t *testing.T) {
+		var calls atomic.Int32
+		record := func(string) { calls.Add(1) }
+
+		q := &statusWorkerQueries{
+			fakeWorkerQueries: fakeWorkerQueries{
+				claimed: []db.Page{{ID: uuid.New(), Url: "https://example.com/ok", MetaStatus: "pending"}},
+			},
+			succeedErr: errors.New("db down"),
+			failErr:    errors.New("db down"),
+		}
+		w := NewWorker(q, funcFetcher(func(context.Context, *url.URL) (Meta, error) {
+			return Meta{Title: "ok"}, nil
+		}), WithOnFetchResult(record))
+		w.ProcessOnce(context.Background())
+
+		q.claimed = []db.Page{{ID: uuid.New(), Url: "https://example.com/fail", MetaStatus: "pending"}}
+		w2 := NewWorker(q, funcFetcher(func(context.Context, *url.URL) (Meta, error) {
+			return Meta{}, errors.New("fetch err")
+		}), WithOnFetchResult(record))
+		w2.ProcessOnce(context.Background())
+
+		if got := calls.Load(); got != 0 {
+			t.Fatalf("onFetchResult called %d times on DB errors, want 0", got)
+		}
+	})
+}

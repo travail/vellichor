@@ -22,7 +22,7 @@ lint:     ## Check formatting, run go vet, and run golangci-lint when available
 	fi
 
 test:     ## Run the tests (the integration tests read TEST_DATABASE_URL)
-	go test ./...
+	go test -race ./...
 
 run:      ## Run the API server (configuration is read from ../.env)
 	go run ./cmd/server

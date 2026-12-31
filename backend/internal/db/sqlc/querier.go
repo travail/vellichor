@@ -31,6 +31,7 @@ type Querier interface {
 	// For very short patterns (< 3 trigrams) or low selectivity, PostgreSQL may
 	// still choose a B-tree or sequential scan.
 	CountBookmarksByUserID(ctx context.Context, arg CountBookmarksByUserIDParams) (int64, error)
+	CountPagesByMetaStatus(ctx context.Context) ([]CountPagesByMetaStatusRow, error)
 	CountPublicBookmarksByUserID(ctx context.Context, userID uuid.UUID) (int64, error)
 	CreateBookmark(ctx context.Context, arg CreateBookmarkParams) (Bookmark, error)
 	CreateBookmarkTag(ctx context.Context, arg CreateBookmarkTagParams) error
@@ -45,6 +46,17 @@ type Querier interface {
 	DeleteExpiredOAuthStates(ctx context.Context) error
 	DeleteExpiredOrRevokedRefreshTokens(ctx context.Context) error
 	DeleteExpiredVerificationTokens(ctx context.Context) error
+	// Deletes pages not referenced by any bookmark whose updated_at is older than
+	// @grace_seconds. FOR UPDATE SKIP LOCKED avoids blocking on concurrent writes;
+	// paired with updated_at = NOW() in GetOrCreatePage, this prevents deleting a
+	// page that is concurrently being bookmarked.
+	DeleteOrphanPages(ctx context.Context, graceSeconds float64) (int64, error)
+	// Deletes tags not referenced by any bookmark_tags row whose updated_at is
+	// older than @grace_seconds. FOR UPDATE SKIP LOCKED avoids blocking on
+	// concurrent writes; paired with updated_at = NOW() in GetOrCreateTag(s), this
+	// prevents deleting a tag that is concurrently being linked (which would
+	// silently cascade-delete the new bookmark_tags row).
+	DeleteOrphanTags(ctx context.Context, graceSeconds float64) (int64, error)
 	DeleteSignupVerificationTokensByEmailHash(ctx context.Context, emailHash pgtype.Text) error
 	DeleteUser(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteUserVerificationTokens(ctx context.Context, userID pgtype.UUID) error
@@ -56,11 +68,14 @@ type Querier interface {
 	// same URL, and locking them would make unrelated requests wait.
 	GetBookmarkWithPageByIDAndUserIDForUpdate(ctx context.Context, arg GetBookmarkWithPageByIDAndUserIDForUpdateParams) (GetBookmarkWithPageByIDAndUserIDForUpdateRow, error)
 	// Keeps an existing page's metadata (title, description, favicon_url, meta_status).
-	// The no-op DO UPDATE is needed so RETURNING yields the row.
+	// Updates updated_at so concurrent orphan cleanup re-evaluating under EvalPlanQual
+	// sees the row as recently touched and leaves it alone.
 	GetOrCreatePage(ctx context.Context, arg GetOrCreatePageParams) (Page, error)
 	GetOrCreateTag(ctx context.Context, arg GetOrCreateTagParams) (Tag, error)
 	// Upserts tags in name order to avoid lock-order deadlocks and returns them
-	// sorted by the database collation (outer ORDER BY).
+	// sorted by the database collation (outer ORDER BY). Updates updated_at so
+	// concurrent orphan cleanup re-evaluating under EvalPlanQual leaves the tag
+	// alone instead of cascading away a newly inserted bookmark_tags row.
 	GetOrCreateTags(ctx context.Context, arg GetOrCreateTagsParams) ([]GetOrCreateTagsRow, error)
 	GetPageByURL(ctx context.Context, url string) (Page, error)
 	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (RefreshToken, error)

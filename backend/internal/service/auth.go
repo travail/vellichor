@@ -47,6 +47,18 @@ type googleSignIn struct {
 	states   *googleauth.StateSigner
 }
 
+// AuthOption configures optional behavior of AuthService.
+type AuthOption func(*AuthService)
+
+// WithClock overrides the clock used for token and session expiry checks.
+func WithClock(now func() time.Time) AuthOption {
+	return func(s *AuthService) {
+		if now != nil {
+			s.now = now
+		}
+	}
+}
+
 // AuthService implements signup, sign-in, session rotation, Google OAuth, and GetMe.
 type AuthService struct {
 	repo        repository.AuthRepository
@@ -54,6 +66,7 @@ type AuthService struct {
 	tokens      *auth.TokenService
 	refreshTTL  time.Duration
 	google      *googleSignIn
+	now         func() time.Time
 }
 
 // NewAuthService creates an AuthService.
@@ -62,13 +75,19 @@ func NewAuthService(
 	emailCipher *crypto.EmailCipher,
 	tokens *auth.TokenService,
 	refreshTTL time.Duration,
+	opts ...AuthOption,
 ) *AuthService {
-	return &AuthService{
+	s := &AuthService{
 		repo:        repo,
 		emailCipher: emailCipher,
 		tokens:      tokens,
 		refreshTTL:  refreshTTL,
+		now:         time.Now,
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // EnableGoogle turns on Google sign-in operations.
@@ -106,7 +125,7 @@ func (s *AuthService) SignUp(ctx context.Context, rawEmail string) error {
 			Purpose:   tokenPurposeSignup,
 			UserID:    pgtype.UUID{},
 			EmailHash: emailHash,
-			ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(verificationTokenTTL), Valid: true},
+			ExpiresAt: pgtype.Timestamptz{Time: s.now().Add(verificationTokenTTL), Valid: true},
 		})
 		return txErr
 	})
@@ -261,7 +280,7 @@ func (s *AuthService) RefreshSession(ctx context.Context, rawToken string) (Refr
 			return txErr
 		}
 
-		if rt.RevokedAt.Valid || rt.ExpiresAt.Time.Before(time.Now()) {
+		if rt.RevokedAt.Valid || rt.ExpiresAt.Time.Before(s.now()) {
 			result = RefreshResult{Outcome: RefreshUnauthorizedClear}
 			return nil
 		}
@@ -310,7 +329,7 @@ func (s *AuthService) RefreshSession(ctx context.Context, rawToken string) (Refr
 			FamilyID:  rt.FamilyID,
 			UserID:    user.ID,
 			TokenHash: crypto.HashToken(newRefresh),
-			ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(s.refreshTTL), Valid: true},
+			ExpiresAt: pgtype.Timestamptz{Time: s.now().Add(s.refreshTTL), Valid: true},
 		}); txErr != nil {
 			return txErr
 		}
@@ -347,7 +366,7 @@ func (s *AuthService) Logout(ctx context.Context, rawToken string) error {
 		if err := q.RevokeRefreshTokenFamily(ctx, rt.FamilyID); err != nil {
 			return err
 		}
-		if !rt.RevokedAt.Valid && !rt.ExpiresAt.Time.Before(time.Now()) {
+		if !rt.RevokedAt.Valid && !rt.ExpiresAt.Time.Before(s.now()) {
 			return q.IncrementUserTokenVersion(ctx, rt.UserID)
 		}
 		return nil
@@ -367,7 +386,7 @@ func (s *AuthService) AuthGoogle(ctx context.Context) (url.URL, string, error) {
 	}
 	if err := s.repo.CreateOAuthState(ctx, db.CreateOAuthStateParams{
 		NonceHash: crypto.HashToken(nonce),
-		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(googleauth.StateTTL), Valid: true},
+		ExpiresAt: pgtype.Timestamptz{Time: s.now().Add(googleauth.StateTTL), Valid: true},
 	}); err != nil {
 		return url.URL{}, "", err
 	}
@@ -483,7 +502,7 @@ func (s *AuthService) lookupVerificationToken(ctx context.Context, q verificatio
 	if err != nil {
 		return db.VerificationToken{}, false, err
 	}
-	if vt.Purpose != expectedPurpose || vt.ExpiresAt.Time.Before(time.Now()) {
+	if vt.Purpose != expectedPurpose || vt.ExpiresAt.Time.Before(s.now()) {
 		return db.VerificationToken{}, false, nil
 	}
 	return vt, true, nil

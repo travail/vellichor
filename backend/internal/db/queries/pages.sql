@@ -3,10 +3,13 @@ SELECT * FROM pages WHERE url = $1;
 
 -- name: GetOrCreatePage :one
 -- Keeps an existing page's metadata (title, description, favicon_url, meta_status).
--- The no-op DO UPDATE is needed so RETURNING yields the row.
+-- Updates updated_at so concurrent orphan cleanup re-evaluating under EvalPlanQual
+-- sees the row as recently touched and leaves it alone.
 INSERT INTO pages (id, url)
 VALUES ($1, $2)
-ON CONFLICT (url) DO UPDATE SET url = EXCLUDED.url
+ON CONFLICT (url) DO UPDATE SET
+    url        = EXCLUDED.url,
+    updated_at = NOW()
 RETURNING *;
 
 -- name: ClaimPendingPages :many
@@ -104,3 +107,26 @@ SET title       = COALESCE(title, sqlc.narg('title')),
     updated_at  = NOW()
 WHERE id = sqlc.arg('id')
 RETURNING *;
+
+-- name: DeleteOrphanPages :execrows
+-- Deletes pages not referenced by any bookmark whose updated_at is older than
+-- @grace_seconds. FOR UPDATE SKIP LOCKED avoids blocking on concurrent writes;
+-- paired with updated_at = NOW() in GetOrCreatePage, this prevents deleting a
+-- page that is concurrently being bookmarked.
+WITH candidates AS (
+    SELECT p.id
+    FROM pages p
+    WHERE NOT EXISTS (
+        SELECT 1 FROM bookmarks b WHERE b.page_id = p.id
+    )
+      AND p.updated_at < NOW() - make_interval(secs => @grace_seconds::double precision)
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM pages p
+USING candidates c
+WHERE p.id = c.id;
+
+-- name: CountPagesByMetaStatus :many
+SELECT meta_status, COUNT(*)::bigint AS count
+FROM pages
+GROUP BY meta_status;

@@ -8,9 +8,11 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/travail/vellichor/backend/internal/auth"
@@ -37,16 +39,33 @@ const (
 	EnvOAuthStateSecret   = "OAUTH_STATE_SECRET"
 	EnvEmailCipherKey     = "EMAIL_CIPHER_KEY"
 	EnvServerAddr         = "SERVER_ADDR"
+	EnvMetricsAddr        = "METRICS_ADDR"
 	EnvStaticDir          = "STATIC_DIR"
 	EnvCookieSecure       = "COOKIE_SECURE"
 	EnvAllowedOrigins     = "ALLOWED_ORIGINS"
 	EnvTrustProxy         = "TRUST_PROXY"
 	EnvTrustedProxyHops   = "TRUSTED_PROXY_HOPS"
 
+	EnvDBMaxConns          = "DB_MAX_CONNS"
+	EnvDBMinConns          = "DB_MIN_CONNS"
+	EnvDBMaxConnLifetime   = "DB_MAX_CONN_LIFETIME"
+	EnvDBMaxConnIdleTime   = "DB_MAX_CONN_IDLE_TIME"
+	EnvDBHealthCheckPeriod = "DB_HEALTH_CHECK_PERIOD"
+
 	EnvGoogleClientID     = "GOOGLE_CLIENT_ID"
 	EnvGoogleClientSecret = "GOOGLE_CLIENT_SECRET"
 	EnvGoogleRedirectURL  = "GOOGLE_REDIRECT_URL"
 )
+
+// DBPool holds optional pgxpool tuning parameters. Zero values leave the
+// corresponding pgxpool defaults unchanged.
+type DBPool struct {
+	MaxConns          int32
+	MinConns          int32
+	MaxConnLifetime   time.Duration
+	MaxConnIdleTime   time.Duration
+	HealthCheckPeriod time.Duration
+}
 
 // Google is the Google sign-in client configuration. The three variables are
 // optional as a group: all unset means Google sign-in is disabled.
@@ -86,6 +105,13 @@ type Config struct {
 	EmailCipherKey []byte
 
 	ServerAddr string
+
+	// MetricsAddr is the optional listen address for the Prometheus /metrics
+	// server (for example "127.0.0.1:9090"). Empty disables the listener.
+	MetricsAddr string
+
+	// DBPool holds optional pgxpool tuning parameters.
+	DBPool DBPool
 
 	// StaticDir is the optional directory of built frontend assets to serve.
 	// When empty, only the /api/ routes are served.
@@ -178,6 +204,20 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	cfg.TrustedProxyHops = trustedProxyHops
 
 	cfg.AllowedOrigins = parseOrigins(getenv(EnvAllowedOrigins))
+
+	if metricsAddr := strings.TrimSpace(getenv(EnvMetricsAddr)); metricsAddr != "" {
+		if _, _, err := net.SplitHostPort(metricsAddr); err != nil {
+			errs = append(errs, fmt.Errorf("%s: must be a valid host:port address", EnvMetricsAddr))
+		} else {
+			cfg.MetricsAddr = metricsAddr
+		}
+	}
+
+	dbPool, err := parseDBPool(getenv)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.DBPool = dbPool
 
 	google, err := parseGoogle(getenv)
 	if err != nil {
@@ -282,6 +322,60 @@ func parsePositiveIntDefault(name, s string, defaultVal int) (int, error) {
 		return 0, fmt.Errorf("%s: must be a positive integer", name)
 	}
 	return v, nil
+}
+
+func parseDBPool(getenv func(string) string) (DBPool, error) {
+	var (
+		pool DBPool
+		errs []error
+	)
+
+	if s := strings.TrimSpace(getenv(EnvDBMaxConns)); s != "" {
+		v, err := strconv.ParseInt(s, 10, 32)
+		if err != nil || v <= 0 {
+			errs = append(errs, fmt.Errorf("%s: must be a positive 32-bit integer", EnvDBMaxConns))
+		} else {
+			pool.MaxConns = int32(v)
+		}
+	}
+
+	if s := strings.TrimSpace(getenv(EnvDBMinConns)); s != "" {
+		v, err := strconv.ParseInt(s, 10, 32)
+		if err != nil || v < 0 {
+			errs = append(errs, fmt.Errorf("%s: must be a non-negative 32-bit integer", EnvDBMinConns))
+		} else {
+			pool.MinConns = int32(v)
+		}
+	}
+
+	if pool.MaxConns > 0 && pool.MinConns > pool.MaxConns {
+		errs = append(errs, fmt.Errorf("%s: must not exceed %s", EnvDBMinConns, EnvDBMaxConns))
+	}
+
+	for _, item := range []struct {
+		name string
+		dst  *time.Duration
+	}{
+		{EnvDBMaxConnLifetime, &pool.MaxConnLifetime},
+		{EnvDBMaxConnIdleTime, &pool.MaxConnIdleTime},
+		{EnvDBHealthCheckPeriod, &pool.HealthCheckPeriod},
+	} {
+		s := strings.TrimSpace(getenv(item.name))
+		if s == "" {
+			continue
+		}
+		d, err := time.ParseDuration(s)
+		if err != nil || d <= 0 {
+			errs = append(errs, fmt.Errorf("%s: must be a positive duration", item.name))
+			continue
+		}
+		*item.dst = d
+	}
+
+	if len(errs) > 0 {
+		return DBPool{}, errors.Join(errs...)
+	}
+	return pool, nil
 }
 
 func parseOrigins(s string) []string {

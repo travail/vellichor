@@ -7,19 +7,25 @@ ORDER BY t.name;
 -- name: GetOrCreateTag :one
 INSERT INTO tags (id, name)
 VALUES ($1, $2)
-ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+ON CONFLICT (name) DO UPDATE SET
+    name       = EXCLUDED.name,
+    updated_at = NOW()
 RETURNING *;
 
 -- name: GetOrCreateTags :many
 -- Upserts tags in name order to avoid lock-order deadlocks and returns them
--- sorted by the database collation (outer ORDER BY).
+-- sorted by the database collation (outer ORDER BY). Updates updated_at so
+-- concurrent orphan cleanup re-evaluating under EvalPlanQual leaves the tag
+-- alone instead of cascading away a newly inserted bookmark_tags row.
 WITH upserted AS (
     INSERT INTO tags (id, name)
     SELECT i.id, n.name
     FROM UNNEST(@ids::uuid[]) WITH ORDINALITY AS i(id, ord)
     JOIN UNNEST(@names::text[]) WITH ORDINALITY AS n(name, ord) USING (ord)
     ORDER BY n.name
-    ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+    ON CONFLICT (name) DO UPDATE SET
+        name       = EXCLUDED.name,
+        updated_at = NOW()
     RETURNING *
 )
 SELECT * FROM upserted ORDER BY name;
@@ -33,3 +39,22 @@ WHERE EXISTS (
 )
 AND starts_with(t.name, @q::text)
 ORDER BY t.name;
+
+-- name: DeleteOrphanTags :execrows
+-- Deletes tags not referenced by any bookmark_tags row whose updated_at is
+-- older than @grace_seconds. FOR UPDATE SKIP LOCKED avoids blocking on
+-- concurrent writes; paired with updated_at = NOW() in GetOrCreateTag(s), this
+-- prevents deleting a tag that is concurrently being linked (which would
+-- silently cascade-delete the new bookmark_tags row).
+WITH candidates AS (
+    SELECT t.id
+    FROM tags t
+    WHERE NOT EXISTS (
+        SELECT 1 FROM bookmark_tags bt WHERE bt.tag_id = t.id
+    )
+      AND t.updated_at < NOW() - make_interval(secs => @grace_seconds::double precision)
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM tags t
+USING candidates c
+WHERE t.id = c.id;
