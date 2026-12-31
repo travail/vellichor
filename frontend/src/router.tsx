@@ -26,6 +26,9 @@ const PasswordResetRequestPage = lazy(() =>
 )
 const SignInPage = lazy(() => import('./routes/SignInPage').then((m) => ({ default: m.SignInPage })))
 const SignUpPage = lazy(() => import('./routes/SignUpPage').then((m) => ({ default: m.SignUpPage })))
+const TagManagementPage = lazy(() =>
+  import('./routes/TagManagementPage').then((m) => ({ default: m.TagManagementPage })),
+)
 const UserBookmarksPage = lazy(() =>
   import('./routes/UserBookmarksPage').then((m) => ({ default: m.UserBookmarksPage })),
 )
@@ -48,6 +51,7 @@ export const routes: RouteObject[] = [
               { index: true, element: <BookmarkListPage />, handle: title('Bookmarks') },
               { path: 'bookmarks/new', element: <NewBookmarkPage />, handle: title('New bookmark') },
               { path: 'bookmarks/:id', element: <BookmarkPage />, handle: title('Edit bookmark') },
+              { path: 'tags', element: <TagManagementPage />, handle: title('Tags') },
               { path: 'settings', element: <AccountSettingsPage />, handle: title('Account settings') },
               {
                 path: 'settings/email/confirm',

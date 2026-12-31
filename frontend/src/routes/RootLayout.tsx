@@ -56,6 +56,12 @@ export function RootLayout() {
           ) : auth.status === 'signed-in' ? (
             <div className="flex flex-wrap items-center gap-3 sm:gap-4">
               <NavLink
+                to="/tags"
+                className="text-sm text-ink-muted hover:text-ink hover:underline aria-[current=page]:font-semibold aria-[current=page]:text-ink"
+              >
+                Tags
+              </NavLink>
+              <NavLink
                 to="/settings"
                 className="text-sm text-ink-muted hover:text-ink hover:underline aria-[current=page]:font-semibold aria-[current=page]:text-ink"
               >

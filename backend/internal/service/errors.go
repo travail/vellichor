@@ -11,6 +11,8 @@ var (
 	ErrConflict = errors.New("conflict")
 	// ErrBookmarkNotFound indicates the bookmark does not exist or belongs to another user.
 	ErrBookmarkNotFound = errors.New("bookmark not found")
+	// ErrTagNotFound indicates the tag does not exist or is not used by the caller.
+	ErrTagNotFound = errors.New("tag not found")
 	// ErrBookmarkAlreadyExists indicates the user already bookmarked the URL.
 	ErrBookmarkAlreadyExists = errors.New("url already bookmarked")
 	// ErrURLImmutable indicates an update tried to change a bookmark's URL.

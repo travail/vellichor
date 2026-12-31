@@ -40,6 +40,46 @@ func (q *Queries) DeleteOrphanTags(ctx context.Context, graceSeconds float64) (i
 	return result.RowsAffected(), nil
 }
 
+const getManagedTagByIDAndUserID = `-- name: GetManagedTagByIDAndUserID :one
+SELECT
+    t.id,
+    t.name,
+    COUNT(bt.bookmark_id)::bigint AS bookmark_count,
+    t.created_at,
+    t.updated_at
+FROM tags t
+JOIN bookmark_tags bt ON bt.tag_id = t.id
+JOIN bookmarks b ON b.id = bt.bookmark_id
+WHERE t.id = $1 AND b.user_id = $2
+GROUP BY t.id
+`
+
+type GetManagedTagByIDAndUserIDParams struct {
+	TagID  uuid.UUID `json:"tag_id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+type GetManagedTagByIDAndUserIDRow struct {
+	ID            uuid.UUID          `json:"id"`
+	Name          string             `json:"name"`
+	BookmarkCount int64              `json:"bookmark_count"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) GetManagedTagByIDAndUserID(ctx context.Context, arg GetManagedTagByIDAndUserIDParams) (GetManagedTagByIDAndUserIDRow, error) {
+	row := q.db.QueryRow(ctx, getManagedTagByIDAndUserID, arg.TagID, arg.UserID)
+	var i GetManagedTagByIDAndUserIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.BookmarkCount,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getOrCreateTag = `-- name: GetOrCreateTag :one
 INSERT INTO tags (id, name)
 VALUES ($1, $2)
@@ -122,6 +162,33 @@ func (q *Queries) GetOrCreateTags(ctx context.Context, arg GetOrCreateTagsParams
 	return items, nil
 }
 
+const getTagByNameAndUserID = `-- name: GetTagByNameAndUserID :one
+SELECT t.id, t.name, t.created_at, t.updated_at FROM tags t
+WHERE t.name = $1
+  AND EXISTS (
+      SELECT 1 FROM bookmark_tags bt
+      JOIN bookmarks b ON b.id = bt.bookmark_id
+      WHERE bt.tag_id = t.id AND b.user_id = $2
+  )
+`
+
+type GetTagByNameAndUserIDParams struct {
+	Name   string    `json:"name"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) GetTagByNameAndUserID(ctx context.Context, arg GetTagByNameAndUserIDParams) (Tag, error) {
+	row := q.db.QueryRow(ctx, getTagByNameAndUserID, arg.Name, arg.UserID)
+	var i Tag
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getTagsByBookmarkID = `-- name: GetTagsByBookmarkID :many
 SELECT t.id, t.name, t.created_at, t.updated_at FROM tags t
 JOIN bookmark_tags bt ON bt.tag_id = t.id
@@ -141,6 +208,188 @@ func (q *Queries) GetTagsByBookmarkID(ctx context.Context, bookmarkID uuid.UUID)
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getTagsByIDsAndUserID = `-- name: GetTagsByIDsAndUserID :many
+SELECT t.id, t.name, t.created_at, t.updated_at FROM tags t
+WHERE t.id = ANY($1::uuid[])
+  AND EXISTS (
+      SELECT 1 FROM bookmark_tags bt
+      JOIN bookmarks b ON b.id = bt.bookmark_id
+      WHERE bt.tag_id = t.id AND b.user_id = $2
+  )
+ORDER BY t.name
+`
+
+type GetTagsByIDsAndUserIDParams struct {
+	TagIds []uuid.UUID `json:"tag_ids"`
+	UserID uuid.UUID   `json:"user_id"`
+}
+
+func (q *Queries) GetTagsByIDsAndUserID(ctx context.Context, arg GetTagsByIDsAndUserIDParams) ([]Tag, error) {
+	rows, err := q.db.Query(ctx, getTagsByIDsAndUserID, arg.TagIds, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Tag
+	for rows.Next() {
+		var i Tag
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getTagsByNames = `-- name: GetTagsByNames :many
+SELECT id, name, created_at, updated_at FROM tags
+WHERE name = ANY($1::text[])
+ORDER BY name
+`
+
+func (q *Queries) GetTagsByNames(ctx context.Context, names []string) ([]Tag, error) {
+	rows, err := q.db.Query(ctx, getTagsByNames, names)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Tag
+	for rows.Next() {
+		var i Tag
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listManagedTagsByUserIDByCount = `-- name: ListManagedTagsByUserIDByCount :many
+SELECT
+    t.id,
+    t.name,
+    COUNT(bt.bookmark_id)::bigint AS bookmark_count,
+    t.created_at,
+    t.updated_at
+FROM tags t
+JOIN bookmark_tags bt ON bt.tag_id = t.id
+JOIN bookmarks b ON b.id = bt.bookmark_id
+WHERE b.user_id = $1
+  AND ($2::text = '' OR t.name ILIKE $2::text ESCAPE '\')
+GROUP BY t.id
+ORDER BY bookmark_count DESC, t.name ASC
+`
+
+type ListManagedTagsByUserIDByCountParams struct {
+	UserID  uuid.UUID `json:"user_id"`
+	Pattern string    `json:"pattern"`
+}
+
+type ListManagedTagsByUserIDByCountRow struct {
+	ID            uuid.UUID          `json:"id"`
+	Name          string             `json:"name"`
+	BookmarkCount int64              `json:"bookmark_count"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) ListManagedTagsByUserIDByCount(ctx context.Context, arg ListManagedTagsByUserIDByCountParams) ([]ListManagedTagsByUserIDByCountRow, error) {
+	rows, err := q.db.Query(ctx, listManagedTagsByUserIDByCount, arg.UserID, arg.Pattern)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListManagedTagsByUserIDByCountRow
+	for rows.Next() {
+		var i ListManagedTagsByUserIDByCountRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.BookmarkCount,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listManagedTagsByUserIDByName = `-- name: ListManagedTagsByUserIDByName :many
+SELECT
+    t.id,
+    t.name,
+    COUNT(bt.bookmark_id)::bigint AS bookmark_count,
+    t.created_at,
+    t.updated_at
+FROM tags t
+JOIN bookmark_tags bt ON bt.tag_id = t.id
+JOIN bookmarks b ON b.id = bt.bookmark_id
+WHERE b.user_id = $1
+  AND ($2::text = '' OR t.name ILIKE $2::text ESCAPE '\')
+GROUP BY t.id
+ORDER BY t.name ASC
+`
+
+type ListManagedTagsByUserIDByNameParams struct {
+	UserID  uuid.UUID `json:"user_id"`
+	Pattern string    `json:"pattern"`
+}
+
+type ListManagedTagsByUserIDByNameRow struct {
+	ID            uuid.UUID          `json:"id"`
+	Name          string             `json:"name"`
+	BookmarkCount int64              `json:"bookmark_count"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) ListManagedTagsByUserIDByName(ctx context.Context, arg ListManagedTagsByUserIDByNameParams) ([]ListManagedTagsByUserIDByNameRow, error) {
+	rows, err := q.db.Query(ctx, listManagedTagsByUserIDByName, arg.UserID, arg.Pattern)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListManagedTagsByUserIDByNameRow
+	for rows.Next() {
+		var i ListManagedTagsByUserIDByNameRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.BookmarkCount,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {

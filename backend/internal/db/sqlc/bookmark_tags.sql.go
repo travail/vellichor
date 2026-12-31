@@ -70,3 +70,101 @@ func (q *Queries) DeleteBookmarkTags(ctx context.Context, arg DeleteBookmarkTags
 	_, err := q.db.Exec(ctx, deleteBookmarkTags, arg.BookmarkID, arg.TagIds)
 	return err
 }
+
+const linkTagToBookmarks = `-- name: LinkTagToBookmarks :many
+INSERT INTO bookmark_tags (bookmark_id, tag_id)
+SELECT UNNEST($1::uuid[]), $2
+ON CONFLICT (bookmark_id, tag_id) DO NOTHING
+RETURNING bookmark_id
+`
+
+type LinkTagToBookmarksParams struct {
+	BookmarkIds []uuid.UUID `json:"bookmark_ids"`
+	TagID       uuid.UUID   `json:"tag_id"`
+}
+
+func (q *Queries) LinkTagToBookmarks(ctx context.Context, arg LinkTagToBookmarksParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, linkTagToBookmarks, arg.BookmarkIds, arg.TagID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var bookmark_id uuid.UUID
+		if err := rows.Scan(&bookmark_id); err != nil {
+			return nil, err
+		}
+		items = append(items, bookmark_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const linkTagsToBookmarks = `-- name: LinkTagsToBookmarks :many
+INSERT INTO bookmark_tags (bookmark_id, tag_id)
+SELECT b.bookmark_id, t.tag_id
+FROM UNNEST($1::uuid[]) AS b(bookmark_id)
+CROSS JOIN UNNEST($2::uuid[]) AS t(tag_id)
+ON CONFLICT (bookmark_id, tag_id) DO NOTHING
+RETURNING bookmark_id
+`
+
+type LinkTagsToBookmarksParams struct {
+	BookmarkIds []uuid.UUID `json:"bookmark_ids"`
+	TagIds      []uuid.UUID `json:"tag_ids"`
+}
+
+func (q *Queries) LinkTagsToBookmarks(ctx context.Context, arg LinkTagsToBookmarksParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, linkTagsToBookmarks, arg.BookmarkIds, arg.TagIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var bookmark_id uuid.UUID
+		if err := rows.Scan(&bookmark_id); err != nil {
+			return nil, err
+		}
+		items = append(items, bookmark_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const unlinkTagsFromBookmarks = `-- name: UnlinkTagsFromBookmarks :many
+DELETE FROM bookmark_tags
+WHERE bookmark_id = ANY($1::uuid[])
+  AND tag_id = ANY($2::uuid[])
+RETURNING bookmark_id
+`
+
+type UnlinkTagsFromBookmarksParams struct {
+	BookmarkIds []uuid.UUID `json:"bookmark_ids"`
+	TagIds      []uuid.UUID `json:"tag_ids"`
+}
+
+func (q *Queries) UnlinkTagsFromBookmarks(ctx context.Context, arg UnlinkTagsFromBookmarksParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, unlinkTagsFromBookmarks, arg.BookmarkIds, arg.TagIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var bookmark_id uuid.UUID
+		if err := rows.Scan(&bookmark_id); err != nil {
+			return nil, err
+		}
+		items = append(items, bookmark_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

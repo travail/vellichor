@@ -253,6 +253,25 @@ func normalizeMultilineText(field string, value *string, maxLen int) (pgtype.Tex
 	return textOrNull(s), nil
 }
 
+// normalizeSingleTagName trims surrounding whitespace, rejects empty names,
+// enforces maxTagNameLength, and forbids control characters.
+func normalizeSingleTagName(raw string) (string, error) {
+	if !utf8.ValidString(raw) {
+		return "", errors.New("tag name must be valid UTF-8")
+	}
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "", errors.New("tag name must not be empty")
+	}
+	if utf8.RuneCountInString(name) > maxTagNameLength {
+		return "", fmt.Errorf("tag name must be at most %d characters", maxTagNameLength)
+	}
+	if strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return "", errors.New("tag name must not contain control characters")
+	}
+	return name, nil
+}
+
 // normalizeTagNames trims each name, drops empty ones and duplicates, and
 // returns the rest sorted.
 func normalizeTagNames(names []string) ([]string, error) {
@@ -261,16 +280,13 @@ func normalizeTagNames(names []string) ([]string, error) {
 	}
 	seen := make(map[string]struct{}, len(names))
 	out := make([]string, 0, len(names))
-	for _, name := range names {
-		name = strings.TrimSpace(name)
-		if name == "" {
+	for _, raw := range names {
+		if strings.TrimSpace(raw) == "" {
 			continue
 		}
-		if utf8.RuneCountInString(name) > maxTagNameLength {
-			return nil, errors.New("tag name must be at most 100 characters")
-		}
-		if strings.IndexFunc(name, unicode.IsControl) >= 0 {
-			return nil, errors.New("tag name must not contain control characters")
+		name, err := normalizeSingleTagName(raw)
+		if err != nil {
+			return nil, err
 		}
 		if _, dup := seen[name]; dup {
 			continue

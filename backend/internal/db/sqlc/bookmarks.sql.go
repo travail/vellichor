@@ -12,6 +12,47 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const bulkDeleteBookmarks = `-- name: BulkDeleteBookmarks :execrows
+DELETE FROM bookmarks
+WHERE user_id = $1 AND id = ANY($2::uuid[])
+`
+
+type BulkDeleteBookmarksParams struct {
+	UserID uuid.UUID   `json:"user_id"`
+	Ids    []uuid.UUID `json:"ids"`
+}
+
+func (q *Queries) BulkDeleteBookmarks(ctx context.Context, arg BulkDeleteBookmarksParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bulkDeleteBookmarks, arg.UserID, arg.Ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const bulkUpdateBookmarkVisibility = `-- name: BulkUpdateBookmarkVisibility :execrows
+UPDATE bookmarks
+SET is_public  = $1,
+    updated_at = NOW()
+WHERE user_id = $2
+  AND id = ANY($3::uuid[])
+  AND is_public IS DISTINCT FROM $1
+`
+
+type BulkUpdateBookmarkVisibilityParams struct {
+	IsPublic bool        `json:"is_public"`
+	UserID   uuid.UUID   `json:"user_id"`
+	Ids      []uuid.UUID `json:"ids"`
+}
+
+func (q *Queries) BulkUpdateBookmarkVisibility(ctx context.Context, arg BulkUpdateBookmarkVisibilityParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bulkUpdateBookmarkVisibility, arg.IsPublic, arg.UserID, arg.Ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createBookmark = `-- name: CreateBookmark :one
 INSERT INTO bookmarks (id, user_id, page_id, rate, note, custom_title, custom_description, is_public)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -208,6 +249,91 @@ func (q *Queries) GetBookmarkWithPageByUserIDAndURLForUpdate(ctx context.Context
 		&i.PageMetaStatus,
 	)
 	return i, err
+}
+
+const lockBookmarkIDsByIDsAndUserID = `-- name: LockBookmarkIDsByIDsAndUserID :many
+SELECT id FROM bookmarks
+WHERE user_id = $1 AND id = ANY($2::uuid[])
+ORDER BY id
+FOR UPDATE
+`
+
+type LockBookmarkIDsByIDsAndUserIDParams struct {
+	UserID uuid.UUID   `json:"user_id"`
+	Ids    []uuid.UUID `json:"ids"`
+}
+
+func (q *Queries) LockBookmarkIDsByIDsAndUserID(ctx context.Context, arg LockBookmarkIDsByIDsAndUserIDParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockBookmarkIDsByIDsAndUserID, arg.UserID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockBookmarkIDsByTagIDsAndUserID = `-- name: LockBookmarkIDsByTagIDsAndUserID :many
+SELECT b.id FROM bookmarks b
+WHERE b.user_id = $1
+  AND EXISTS (
+      SELECT 1 FROM bookmark_tags bt
+      WHERE bt.bookmark_id = b.id
+        AND bt.tag_id = ANY($2::uuid[])
+  )
+ORDER BY b.id
+FOR UPDATE
+`
+
+type LockBookmarkIDsByTagIDsAndUserIDParams struct {
+	UserID uuid.UUID   `json:"user_id"`
+	TagIds []uuid.UUID `json:"tag_ids"`
+}
+
+func (q *Queries) LockBookmarkIDsByTagIDsAndUserID(ctx context.Context, arg LockBookmarkIDsByTagIDsAndUserIDParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockBookmarkIDsByTagIDsAndUserID, arg.UserID, arg.TagIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const touchBookmarksUpdatedAt = `-- name: TouchBookmarksUpdatedAt :exec
+UPDATE bookmarks
+SET updated_at = NOW()
+WHERE user_id = $1 AND id = ANY($2::uuid[])
+`
+
+type TouchBookmarksUpdatedAtParams struct {
+	UserID uuid.UUID   `json:"user_id"`
+	Ids    []uuid.UUID `json:"ids"`
+}
+
+func (q *Queries) TouchBookmarksUpdatedAt(ctx context.Context, arg TouchBookmarksUpdatedAtParams) error {
+	_, err := q.db.Exec(ctx, touchBookmarksUpdatedAt, arg.UserID, arg.Ids)
+	return err
 }
 
 const updateBookmarkRateNoteAndVisibility = `-- name: UpdateBookmarkRateNoteAndVisibility :one

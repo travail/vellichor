@@ -20,6 +20,7 @@ export const bookmarkKeys = {
 export const tagKeys = {
   all: ['tags'] as const,
   list: (query: string) => ['tags', 'list', query] as const,
+  manage: (params: { q: string; sort: 'name' | 'count' }) => ['tags', 'manage', params] as const,
 }
 
 export const publicBookmarkKeys = {
