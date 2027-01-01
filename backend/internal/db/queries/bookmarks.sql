@@ -3,6 +3,10 @@ INSERT INTO bookmarks (id, user_id, page_id, rate, note, custom_title, custom_de
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING *;
 
+-- name: GetBookmarkIDByUserIDAndPageID :one
+SELECT id FROM bookmarks
+WHERE user_id = @user_id AND page_id = @page_id;
+
 -- name: GetBookmarkWithPageByIDAndUserIDForUpdate :one
 -- Same columns as GetBookmarkWithPageByIDAndUserID. FOR UPDATE OF b locks the
 -- bookmarks row only: pages rows are shared by every user who bookmarked the

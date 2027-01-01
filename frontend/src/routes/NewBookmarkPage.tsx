@@ -95,9 +95,23 @@ export function NewBookmarkPage() {
   const apiError = createMutation.error
     ? (() => {
         const failure = asApiError(createMutation.error)
-        return failure.status === 409 ? new ApiError(409, 'You have already bookmarked this URL.') : failure
+        return failure.status === 409
+          ? new ApiError(409, 'You have already bookmarked this URL.', {
+              code: failure.code,
+              requestId: failure.requestId,
+              existingBookmarkId: failure.existingBookmarkId,
+            })
+          : failure
       })()
     : undefined
+  const existingBookmarkAction = apiError?.existingBookmarkId ? (
+    <Link
+      to={`/bookmarks/${encodeURIComponent(apiError.existingBookmarkId)}`}
+      className="rounded border border-line-strong bg-surface px-3 py-1 text-sm text-ink hover:bg-surface-subtle"
+    >
+      Open existing bookmark
+    </Link>
+  ) : undefined
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -120,7 +134,7 @@ export function NewBookmarkPage() {
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">New bookmark</h1>
-      {apiError && <ErrorNotice error={apiError} />}
+      {apiError && <ErrorNotice error={apiError} action={existingBookmarkAction} />}
       <form
         noValidate
         onSubmit={handleSubmit}

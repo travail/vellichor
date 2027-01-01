@@ -781,6 +781,13 @@ export interface components {
             /** @description Request identifier matching the X-Request-ID response header. */
             requestId?: string;
         };
+        BookmarkConflictError: components["schemas"]["Error"] & {
+            /**
+             * Format: uuid
+             * @description ID of the existing bookmark when known.
+             */
+            existingBookmarkId?: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -1944,7 +1951,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["BookmarkConflictError"];
                 };
             };
         };

@@ -423,6 +423,61 @@ func (*Bookmark) getBookmarkRes()         {}
 func (*Bookmark) refreshBookmarkMetaRes() {}
 func (*Bookmark) updateBookmarkRes()      {}
 
+// Merged schema.
+// Ref: #/components/schemas/BookmarkConflictError
+type BookmarkConflictError struct {
+	Message string `json:"message"`
+	// Machine-readable error category (for example invalid_request, unauthorized, not_found,
+	// method_not_allowed, unsupported_media_type, not_implemented, conflict, internal_error).
+	Code OptString `json:"code"`
+	// Request identifier matching the X-Request-ID response header.
+	RequestId OptString `json:"requestId"`
+	// ID of the existing bookmark when known.
+	ExistingBookmarkId OptUUID `json:"existingBookmarkId"`
+}
+
+// GetMessage returns the value of Message.
+func (s *BookmarkConflictError) GetMessage() string {
+	return s.Message
+}
+
+// GetCode returns the value of Code.
+func (s *BookmarkConflictError) GetCode() OptString {
+	return s.Code
+}
+
+// GetRequestId returns the value of RequestId.
+func (s *BookmarkConflictError) GetRequestId() OptString {
+	return s.RequestId
+}
+
+// GetExistingBookmarkId returns the value of ExistingBookmarkId.
+func (s *BookmarkConflictError) GetExistingBookmarkId() OptUUID {
+	return s.ExistingBookmarkId
+}
+
+// SetMessage sets the value of Message.
+func (s *BookmarkConflictError) SetMessage(val string) {
+	s.Message = val
+}
+
+// SetCode sets the value of Code.
+func (s *BookmarkConflictError) SetCode(val OptString) {
+	s.Code = val
+}
+
+// SetRequestId sets the value of RequestId.
+func (s *BookmarkConflictError) SetRequestId(val OptString) {
+	s.RequestId = val
+}
+
+// SetExistingBookmarkId sets the value of ExistingBookmarkId.
+func (s *BookmarkConflictError) SetExistingBookmarkId(val OptUUID) {
+	s.ExistingBookmarkId = val
+}
+
+func (*BookmarkConflictError) createBookmarkRes() {}
+
 // Ref: #/components/schemas/BookmarkExport
 type BookmarkExport struct {
 	Version    BookmarkExportVersion `json:"version"`
@@ -1173,10 +1228,6 @@ func (*CreateAPITokenUnauthorized) createAPITokenRes() {}
 type CreateBookmarkBadRequest Error
 
 func (*CreateBookmarkBadRequest) createBookmarkRes() {}
-
-type CreateBookmarkConflict Error
-
-func (*CreateBookmarkConflict) createBookmarkRes() {}
 
 type CreateBookmarkForbidden Error
 
@@ -2535,6 +2586,52 @@ func (o OptString) Get() (v string, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptString) Or(d string) string {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptUUID returns new OptUUID with value set to v.
+func NewOptUUID(v uuid.UUID) OptUUID {
+	return OptUUID{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptUUID is optional uuid.UUID.
+type OptUUID struct {
+	Value uuid.UUID
+	Set   bool
+}
+
+// IsSet returns true if OptUUID was set.
+func (o OptUUID) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptUUID) Reset() {
+	var v uuid.UUID
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptUUID) SetTo(v uuid.UUID) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptUUID) Get() (v uuid.UUID, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptUUID) Or(d uuid.UUID) uuid.UUID {
 	if v, ok := o.Get(); ok {
 		return v
 	}

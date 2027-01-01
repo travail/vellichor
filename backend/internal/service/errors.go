@@ -2,7 +2,11 @@
 // transaction boundaries independently from HTTP/OpenAPI transport types.
 package service
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/google/uuid"
+)
 
 var (
 	// ErrInvalidInput indicates a request failed domain validation.
@@ -45,6 +49,16 @@ type MessageError struct {
 func (e *MessageError) Error() string { return e.Message }
 
 func (e *MessageError) Unwrap() error { return e.Sentinel }
+
+// BookmarkAlreadyExistsError wraps ErrBookmarkAlreadyExists and carries the
+// existing bookmark ID when it could be looked up after the conflict.
+type BookmarkAlreadyExistsError struct {
+	ExistingBookmarkID uuid.UUID
+}
+
+func (e *BookmarkAlreadyExistsError) Error() string { return ErrBookmarkAlreadyExists.Error() }
+
+func (e *BookmarkAlreadyExistsError) Unwrap() error { return ErrBookmarkAlreadyExists }
 
 func invalidInput(msg string) error {
 	return &MessageError{Sentinel: ErrInvalidInput, Message: msg}

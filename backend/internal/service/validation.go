@@ -155,10 +155,37 @@ func ValidatePassword(password string) error {
 	return nil
 }
 
+// trackingQueryParams are exact query parameter keys stripped during URL
+// normalization (compared in lowercase). Keys starting with "utm_" are also
+// stripped.
+var trackingQueryParams = map[string]struct{}{
+	"fbclid":  {},
+	"gclid":   {},
+	"gbraid":  {},
+	"wbraid":  {},
+	"msclkid": {},
+	"mc_cid":  {},
+	"mc_eid":  {},
+	"yclid":   {},
+	"igshid":  {},
+	"_ga":     {},
+	"_gl":     {},
+}
+
+func isTrackingQueryParam(key string) bool {
+	lower := strings.ToLower(key)
+	if strings.HasPrefix(lower, "utm_") {
+		return true
+	}
+	_, ok := trackingQueryParams[lower]
+	return ok
+}
+
 // normalizeBookmarkURL validates and normalizes an http(s) bookmark URL.
 // It rejects non-http(s) schemes, empty hosts, and any userinfo, lowercases
 // scheme and host, drops empty or default ports (:80 / :443), keeps IPv6
-// brackets well-formed, and strips fragments.
+// brackets well-formed, strips known tracking query parameters and stabilizes
+// query parameter ordering, normalizes trailing slashes, and strips fragments.
 func normalizeBookmarkURL(raw url.URL) (url.URL, error) {
 	u := raw
 	scheme := strings.ToLower(u.Scheme)
@@ -186,6 +213,44 @@ func normalizeBookmarkURL(raw url.URL) (url.URL, error) {
 	default:
 		u.Host = host
 	}
+
+	if u.RawQuery == "" {
+		u.ForceQuery = false
+	} else if parsedQuery, err := url.ParseQuery(u.RawQuery); err == nil {
+		u.ForceQuery = false
+		for key := range parsedQuery {
+			if isTrackingQueryParam(key) {
+				delete(parsedQuery, key)
+			}
+		}
+		if len(parsedQuery) == 0 {
+			u.RawQuery = ""
+		} else {
+			u.RawQuery = parsedQuery.Encode()
+		}
+	}
+
+	if u.RawPath == "" {
+		trimmed := strings.TrimRight(u.Path, "/")
+		if trimmed == "" {
+			u.Path = "/"
+		} else {
+			u.Path = trimmed
+		}
+	} else {
+		trimmedRaw := strings.TrimRight(u.RawPath, "/")
+		if trimmedRaw == "" {
+			u.Path = "/"
+			u.RawPath = ""
+		} else {
+			n := len(u.RawPath) - len(trimmedRaw)
+			if n > 0 && n <= len(u.Path) {
+				u.Path = u.Path[:len(u.Path)-n]
+			}
+			u.RawPath = trimmedRaw
+		}
+	}
+
 	u.Fragment = ""
 	u.RawFragment = ""
 	return u, nil

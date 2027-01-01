@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
+
 	"github.com/travail/vellichor/backend/internal/api"
 	"github.com/travail/vellichor/backend/internal/service"
 )
@@ -21,7 +23,17 @@ func (h *Handler) CreateBookmark(ctx context.Context, req *api.BookmarkInput) (a
 		case errors.Is(err, service.ErrInvalidInput):
 			return apiError[api.CreateBookmarkBadRequest](ctx, errCodeInvalidRequest, err.Error()), nil
 		case errors.Is(err, service.ErrBookmarkAlreadyExists):
-			return apiError[api.CreateBookmarkConflict](ctx, errCodeConflict, err.Error()), nil
+			base := newAPIError(ctx, errCodeConflict, err.Error())
+			res := api.BookmarkConflictError{
+				Message:   base.Message,
+				Code:      base.Code,
+				RequestId: base.RequestId,
+			}
+			var dupErr *service.BookmarkAlreadyExistsError
+			if errors.As(err, &dupErr) && dupErr.ExistingBookmarkID != uuid.Nil {
+				res.ExistingBookmarkId = api.NewOptUUID(dupErr.ExistingBookmarkID)
+			}
+			return &res, nil
 		default:
 			return nil, err
 		}

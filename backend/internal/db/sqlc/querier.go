@@ -67,6 +67,7 @@ type Querier interface {
 	DeleteUserVerificationTokensByPurpose(ctx context.Context, arg DeleteUserVerificationTokensByPurposeParams) error
 	DeleteVerificationToken(ctx context.Context, id uuid.UUID) (int64, error)
 	GetAPITokenByHash(ctx context.Context, tokenHash string) (ApiToken, error)
+	GetBookmarkIDByUserIDAndPageID(ctx context.Context, arg GetBookmarkIDByUserIDAndPageIDParams) (uuid.UUID, error)
 	GetBookmarkWithPageByIDAndUserID(ctx context.Context, arg GetBookmarkWithPageByIDAndUserIDParams) (GetBookmarkWithPageByIDAndUserIDRow, error)
 	// Same columns as GetBookmarkWithPageByIDAndUserID. FOR UPDATE OF b locks the
 	// bookmarks row only: pages rows are shared by every user who bookmarked the

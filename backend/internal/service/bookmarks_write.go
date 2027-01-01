@@ -62,6 +62,15 @@ func (s *BookmarkService) Create(ctx context.Context, userID uuid.UUID, req Book
 		return txErr
 	})
 	if err != nil {
+		if errors.Is(err, ErrBookmarkAlreadyExists) && page.ID != uuid.Nil {
+			existingID, lookupErr := s.repo.GetBookmarkIDByUserIDAndPageID(ctx, db.GetBookmarkIDByUserIDAndPageIDParams{
+				UserID: userID,
+				PageID: page.ID,
+			})
+			if lookupErr == nil && existingID != uuid.Nil {
+				return Bookmark{}, &BookmarkAlreadyExistsError{ExistingBookmarkID: existingID}
+			}
+		}
 		return Bookmark{}, err
 	}
 

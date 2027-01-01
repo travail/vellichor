@@ -8,6 +8,7 @@ export type User = Schemas['User']
 export type ApiErrorOptions = {
   code?: string
   requestId?: string
+  existingBookmarkId?: string
   cause?: unknown
 }
 
@@ -16,6 +17,7 @@ export class ApiError extends Error {
   readonly status: number
   readonly code?: string
   readonly requestId?: string
+  readonly existingBookmarkId?: string
 
   constructor(status: number, message: string, options: ApiErrorOptions = {}) {
     super(message, options.cause !== undefined ? { cause: options.cause } : undefined)
@@ -23,6 +25,7 @@ export class ApiError extends Error {
     this.status = status
     this.code = options.code
     this.requestId = options.requestId
+    this.existingBookmarkId = options.existingBookmarkId
   }
 }
 
@@ -71,20 +74,30 @@ export function getSessionEpoch(): number {
   return sessionEpoch
 }
 
-// All API errors use the unified Error schema ({message, code?, requestId?}).
+// All API errors use the unified Error schema ({message, code?, requestId?}),
+// and POST /bookmarks 409 responses may include existingBookmarkId.
 async function toApiError(response: Response): Promise<ApiError> {
   let message = `Request failed with status ${response.status}`
   let code: string | undefined
   let requestId = response.headers.get('X-Request-ID') ?? undefined
+  let existingBookmarkId: string | undefined
   try {
-    const body = (await response.json()) as { message?: string; code?: string; requestId?: string }
+    const body = (await response.json()) as {
+      message?: string
+      code?: string
+      requestId?: string
+      existingBookmarkId?: unknown
+    }
     if (body.message) message = body.message
     if (body.code) code = body.code
     if (body.requestId) requestId = body.requestId
+    if (typeof body.existingBookmarkId === 'string' && body.existingBookmarkId.length > 0) {
+      existingBookmarkId = body.existingBookmarkId
+    }
   } catch {
     // Not a JSON body; the status is all there is.
   }
-  return new ApiError(response.status, message, { code, requestId })
+  return new ApiError(response.status, message, { code, requestId, existingBookmarkId })
 }
 
 async function performRefresh(): Promise<boolean> {

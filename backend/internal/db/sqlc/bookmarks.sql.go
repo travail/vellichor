@@ -114,6 +114,23 @@ func (q *Queries) DeleteBookmarkByIDAndUserID(ctx context.Context, arg DeleteBoo
 	return result.RowsAffected(), nil
 }
 
+const getBookmarkIDByUserIDAndPageID = `-- name: GetBookmarkIDByUserIDAndPageID :one
+SELECT id FROM bookmarks
+WHERE user_id = $1 AND page_id = $2
+`
+
+type GetBookmarkIDByUserIDAndPageIDParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	PageID uuid.UUID `json:"page_id"`
+}
+
+func (q *Queries) GetBookmarkIDByUserIDAndPageID(ctx context.Context, arg GetBookmarkIDByUserIDAndPageIDParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getBookmarkIDByUserIDAndPageID, arg.UserID, arg.PageID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getBookmarkWithPageByIDAndUserIDForUpdate = `-- name: GetBookmarkWithPageByIDAndUserIDForUpdate :one
 SELECT
     b.id                 AS bookmark_id,

@@ -20,6 +20,7 @@ function renderPage(response?: Response, initialEntry = '/bookmarks/new') {
     [
       { path: '/', element: <h1>list</h1> },
       { path: '/bookmarks/new', element: <NewBookmarkPage /> },
+      { path: '/bookmarks/:id', element: <h1>existing bookmark</h1> },
       { path: '/other', element: <h1>other</h1> },
     ],
     { initialEntries: [initialEntry] },
@@ -201,6 +202,30 @@ describe('NewBookmarkPage', () => {
     expect(screen.getByLabelText('URL')).toHaveValue('https://example.com/a')
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
     expect(router.state.location.pathname).toBe('/bookmarks/new')
+    expect(screen.queryByRole('link', { name: 'Open existing bookmark' })).not.toBeInTheDocument()
+  })
+
+  it('shows a link to the existing bookmark on 409 with existingBookmarkId', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValueOnce(true)
+    const { router } = renderPage(
+      Response.json(
+        { message: 'url already bookmarked', code: 'conflict', existingBookmarkId: 'b-existing' },
+        { status: 409 },
+      ),
+    )
+
+    fill('URL', 'https://example.com/a')
+    save()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('You have already bookmarked this URL.')
+    const link = screen.getByRole('link', { name: 'Open existing bookmark' })
+    expect(link).toHaveAttribute('href', '/bookmarks/b-existing')
+
+    fireEvent.click(link)
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(await screen.findByRole('heading', { name: 'existing bookmark' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/bookmarks/b-existing')
+    confirmSpy.mockRestore()
   })
 
   it('warns before leaving with unsaved changes', async () => {

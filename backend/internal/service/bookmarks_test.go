@@ -23,6 +23,7 @@ type fakeBookmarkRepo struct {
 
 	getOrCreatePageFn      func(ctx context.Context, arg db.GetOrCreatePageParams) (db.Page, error)
 	createBookmarkFn       func(ctx context.Context, arg db.CreateBookmarkParams) (db.Bookmark, error)
+	getBookmarkIDFn        func(ctx context.Context, arg db.GetBookmarkIDByUserIDAndPageIDParams) (uuid.UUID, error)
 	requestPageMetaRefFn   func(ctx context.Context, arg db.RequestPageMetaRefreshParams) (db.Page, error)
 	getOrCreateTagsFn      func(ctx context.Context, arg db.GetOrCreateTagsParams) ([]db.GetOrCreateTagsRow, error)
 	createBookmarkTagsFn   func(ctx context.Context, arg db.CreateBookmarkTagsParams) error
@@ -57,6 +58,13 @@ func (f *fakeBookmarkRepo) CreateBookmark(ctx context.Context, arg db.CreateBook
 		return f.createBookmarkFn(ctx, arg)
 	}
 	return db.Bookmark{ID: arg.ID, UserID: arg.UserID, PageID: arg.PageID, Rate: arg.Rate, Note: arg.Note, IsPublic: arg.IsPublic}, nil
+}
+
+func (f *fakeBookmarkRepo) GetBookmarkIDByUserIDAndPageID(ctx context.Context, arg db.GetBookmarkIDByUserIDAndPageIDParams) (uuid.UUID, error) {
+	if f.getBookmarkIDFn != nil {
+		return f.getBookmarkIDFn(ctx, arg)
+	}
+	return uuid.Nil, pgx.ErrNoRows
 }
 
 func (f *fakeBookmarkRepo) RequestPageMetaRefresh(ctx context.Context, arg db.RequestPageMetaRefreshParams) (db.Page, error) {
@@ -342,21 +350,49 @@ func TestBookmarkServiceDeleteWithoutTx(t *testing.T) {
 }
 
 func TestBookmarkServiceCreateDuplicateReturnsAlreadyExistsWithoutNotify(t *testing.T) {
-	notified := false
-	repo := &fakeBookmarkRepo{
-		createBookmarkFn: func(ctx context.Context, arg db.CreateBookmarkParams) (db.Bookmark, error) {
-			return db.Bookmark{}, &pgconn.PgError{Code: "23505", ConstraintName: repository.BookmarksUserPageKey}
-		},
-	}
-	svc := NewBookmarkService(repo, WithPageMetaNotifier(func() { notified = true }))
-	u, _ := url.Parse("https://example.com")
-	_, err := svc.Create(context.Background(), uuid.New(), BookmarkInput{URL: *u})
-	if !errors.Is(err, ErrBookmarkAlreadyExists) {
-		t.Fatalf("err = %v, want ErrBookmarkAlreadyExists", err)
-	}
-	if notified {
-		t.Errorf("notifier must not be called when CreateBookmark fails with conflict")
-	}
+	t.Run("returns existing bookmark ID when lookup succeeds", func(t *testing.T) {
+		notified := false
+		existingID := uuid.New()
+		repo := &fakeBookmarkRepo{
+			createBookmarkFn: func(ctx context.Context, arg db.CreateBookmarkParams) (db.Bookmark, error) {
+				return db.Bookmark{}, &pgconn.PgError{Code: "23505", ConstraintName: repository.BookmarksUserPageKey}
+			},
+			getBookmarkIDFn: func(ctx context.Context, arg db.GetBookmarkIDByUserIDAndPageIDParams) (uuid.UUID, error) {
+				return existingID, nil
+			},
+		}
+		svc := NewBookmarkService(repo, WithPageMetaNotifier(func() { notified = true }))
+		u, _ := url.Parse("https://example.com")
+		_, err := svc.Create(context.Background(), uuid.New(), BookmarkInput{URL: *u})
+		if !errors.Is(err, ErrBookmarkAlreadyExists) {
+			t.Fatalf("err = %v, want ErrBookmarkAlreadyExists", err)
+		}
+		var dupErr *BookmarkAlreadyExistsError
+		if !errors.As(err, &dupErr) || dupErr.ExistingBookmarkID != existingID {
+			t.Fatalf("err = %#v, want BookmarkAlreadyExistsError with ID %v", err, existingID)
+		}
+		if notified {
+			t.Errorf("notifier must not be called when CreateBookmark fails with conflict")
+		}
+	})
+
+	t.Run("falls back to ErrBookmarkAlreadyExists when lookup returns ErrNoRows", func(t *testing.T) {
+		repo := &fakeBookmarkRepo{
+			createBookmarkFn: func(ctx context.Context, arg db.CreateBookmarkParams) (db.Bookmark, error) {
+				return db.Bookmark{}, &pgconn.PgError{Code: "23505", ConstraintName: repository.BookmarksUserPageKey}
+			},
+		}
+		svc := NewBookmarkService(repo)
+		u, _ := url.Parse("https://example.com")
+		_, err := svc.Create(context.Background(), uuid.New(), BookmarkInput{URL: *u})
+		if !errors.Is(err, ErrBookmarkAlreadyExists) {
+			t.Fatalf("err = %v, want ErrBookmarkAlreadyExists", err)
+		}
+		var dupErr *BookmarkAlreadyExistsError
+		if errors.As(err, &dupErr) {
+			t.Fatalf("err = %#v, want plain ErrBookmarkAlreadyExists without ID", err)
+		}
+	})
 }
 
 func TestBookmarkServiceUpdateURLImmutable(t *testing.T) {
