@@ -15,7 +15,7 @@ type BookmarkRepository interface {
 	RequestPageMetaRefresh(ctx context.Context, arg db.RequestPageMetaRefreshParams) (db.Page, error)
 	CreateBookmark(ctx context.Context, arg db.CreateBookmarkParams) (db.Bookmark, error)
 	GetBookmarkIDByUserIDAndPageID(ctx context.Context, arg db.GetBookmarkIDByUserIDAndPageIDParams) (uuid.UUID, error)
-	GetBookmarkIDByUserIDAndURL(ctx context.Context, arg db.GetBookmarkIDByUserIDAndURLParams) (uuid.UUID, error)
+	GetBookmarkIDByUserIDAndURLs(ctx context.Context, arg db.GetBookmarkIDByUserIDAndURLsParams) (uuid.UUID, error)
 	GetBookmarkWithPageByIDAndUserID(ctx context.Context, arg db.GetBookmarkWithPageByIDAndUserIDParams) (db.GetBookmarkWithPageByIDAndUserIDRow, error)
 	GetBookmarkWithPageByIDAndUserIDForUpdate(ctx context.Context, arg db.GetBookmarkWithPageByIDAndUserIDForUpdateParams) (db.GetBookmarkWithPageByIDAndUserIDForUpdateRow, error)
 	UpdateBookmarkRateNoteAndVisibility(ctx context.Context, arg db.UpdateBookmarkRateNoteAndVisibilityParams) (pgxTimestamptz, error)

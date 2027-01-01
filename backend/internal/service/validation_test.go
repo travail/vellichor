@@ -2,6 +2,7 @@ package service
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -262,6 +263,55 @@ func TestNormalizeBookmarkURL(t *testing.T) {
 			}
 			if !tt.wantErr && got.String() != tt.want {
 				t.Errorf("normalizeBookmarkURL(%q) = %q, want %q", tt.raw, got.String(), tt.want)
+			}
+		})
+	}
+}
+
+func TestBookmarkLookupURLs(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+		want []string
+	}{
+		{
+			name: "root without slash",
+			raw:  "https://example.com",
+			want: []string{"https://example.com/", "https://example.com"},
+		},
+		{
+			name: "path with trailing slash",
+			raw:  "https://example.com/a/",
+			want: []string{"https://example.com/a", "https://example.com/a/"},
+		},
+		{
+			name: "encoded slash in raw path preserved",
+			raw:  "https://example.com/x%2Fy/b%2F",
+			want: []string{"https://example.com/x%2Fy/b%2F", "https://example.com/x%2Fy/b%2F/"},
+		},
+		{
+			name: "tracking param with trailing slash",
+			raw:  "https://example.com/a/?utm_source=x",
+			want: []string{"https://example.com/a", "https://example.com/a/?utm_source=x", "https://example.com/a/", "https://example.com/a?utm_source=x"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := url.Parse(tt.raw)
+			if err != nil {
+				t.Fatalf("url.Parse(%q): %v", tt.raw, err)
+			}
+			legacy, err := normalizeBookmarkURLLegacy(*parsed)
+			if err != nil {
+				t.Fatalf("normalizeBookmarkURLLegacy(%q): %v", tt.raw, err)
+			}
+			norm, err := normalizeBookmarkURL(*parsed)
+			if err != nil {
+				t.Fatalf("normalizeBookmarkURL(%q): %v", tt.raw, err)
+			}
+			got := bookmarkLookupURLs(legacy, norm)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("bookmarkLookupURLs(%q) = %v, want %v", tt.raw, got, tt.want)
 			}
 		})
 	}

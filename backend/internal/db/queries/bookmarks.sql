@@ -7,10 +7,12 @@ RETURNING *;
 SELECT id FROM bookmarks
 WHERE user_id = @user_id AND page_id = @page_id;
 
--- name: GetBookmarkIDByUserIDAndURL :one
+-- name: GetBookmarkIDByUserIDAndURLs :one
 SELECT b.id FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
-WHERE b.user_id = @user_id AND p.url = @url;
+WHERE b.user_id = @user_id AND p.url = ANY(@urls::text[])
+ORDER BY b.created_at ASC, b.id ASC
+LIMIT 1;
 
 -- name: GetBookmarkWithPageByIDAndUserIDForUpdate :one
 -- Same columns as GetBookmarkWithPageByIDAndUserID. FOR UPDATE OF b locks the
@@ -34,6 +36,31 @@ SELECT
 FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
 WHERE b.id = @id AND b.user_id = @user_id
+FOR UPDATE OF b;
+
+-- name: GetBookmarkWithPageByUserIDAndURLsForUpdate :one
+-- Finds the oldest existing bookmark matching any candidate URL and locks only
+-- the bookmarks row so concurrent imports can safely merge or skip.
+SELECT
+    b.id                 AS bookmark_id,
+    b.rate,
+    b.note,
+    b.custom_title,
+    b.custom_description,
+    b.is_public,
+    b.created_at         AS bookmark_created_at,
+    b.updated_at         AS bookmark_updated_at,
+    p.id                 AS page_id,
+    p.url                AS page_url,
+    p.title              AS page_title,
+    p.description        AS page_description,
+    p.favicon_url        AS page_favicon_url,
+    p.meta_status        AS page_meta_status
+FROM bookmarks b
+JOIN pages p ON p.id = b.page_id
+WHERE b.user_id = @user_id AND p.url = ANY(@urls::text[])
+ORDER BY b.created_at ASC, b.id ASC
+LIMIT 1
 FOR UPDATE OF b;
 
 -- name: GetBookmarkWithPageByUserIDAndURLForUpdate :one

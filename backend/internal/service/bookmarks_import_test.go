@@ -261,21 +261,23 @@ func TestBookmarkServiceImportMatchesLegacyUnmigratedURL(t *testing.T) {
 		{name: "merge", strategy: DuplicateMerge, wantMrg: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var lookups []string
+			var lookedUp []string
 			repo := &fakeBookmarkRepo{
-				getByURLForUpdateFn: func(ctx context.Context, arg db.GetBookmarkWithPageByUserIDAndURLForUpdateParams) (db.GetBookmarkWithPageByUserIDAndURLForUpdateRow, error) {
-					lookups = append(lookups, arg.Url)
-					if arg.Url == "https://example.com/legacy/" {
-						return db.GetBookmarkWithPageByUserIDAndURLForUpdateRow{
-							BookmarkID: uuid.New(),
-							PageUrl:    arg.Url,
-						}, nil
+				getByURLsForUpdateFn: func(ctx context.Context, arg db.GetBookmarkWithPageByUserIDAndURLsForUpdateParams) (db.GetBookmarkWithPageByUserIDAndURLsForUpdateRow, error) {
+					lookedUp = arg.Urls
+					for _, u := range arg.Urls {
+						if u == "https://example.com/legacy/" {
+							return db.GetBookmarkWithPageByUserIDAndURLsForUpdateRow{
+								BookmarkID: uuid.New(),
+								PageUrl:    u,
+							}, nil
+						}
 					}
-					return db.GetBookmarkWithPageByUserIDAndURLForUpdateRow{}, pgx.ErrNoRows
+					return db.GetBookmarkWithPageByUserIDAndURLsForUpdateRow{}, pgx.ErrNoRows
 				},
 			}
 			svc := NewBookmarkService(repo)
-			res, err := svc.Import(context.Background(), uuid.New(), []byte(`<DL><DT><A HREF="https://example.com/legacy/">Legacy</A></DL>`), ImportOptions{
+			res, err := svc.Import(context.Background(), uuid.New(), []byte(`<DL><DT><A HREF="https://example.com/legacy">Legacy</A></DL>`), ImportOptions{
 				Format:      ImportFormatHTML,
 				OnDuplicate: tc.strategy,
 			})
@@ -285,8 +287,8 @@ func TestBookmarkServiceImportMatchesLegacyUnmigratedURL(t *testing.T) {
 			if res.Skipped != tc.wantSkip || res.Merged != tc.wantMrg || res.Created != 0 || res.Failed != 0 {
 				t.Errorf("result = %+v, want skipped=%d merged=%d", res, tc.wantSkip, tc.wantMrg)
 			}
-			if len(lookups) != 2 || lookups[0] != "https://example.com/legacy" || lookups[1] != "https://example.com/legacy/" {
-				t.Errorf("lookups = %v, want [normalized, legacy]", lookups)
+			if len(lookedUp) != 2 || lookedUp[0] != "https://example.com/legacy" || lookedUp[1] != "https://example.com/legacy/" {
+				t.Errorf("lookedUp = %v, want [normalized, with slash]", lookedUp)
 			}
 		})
 	}

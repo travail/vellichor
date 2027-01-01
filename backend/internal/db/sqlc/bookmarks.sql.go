@@ -131,19 +131,21 @@ func (q *Queries) GetBookmarkIDByUserIDAndPageID(ctx context.Context, arg GetBoo
 	return id, err
 }
 
-const getBookmarkIDByUserIDAndURL = `-- name: GetBookmarkIDByUserIDAndURL :one
+const getBookmarkIDByUserIDAndURLs = `-- name: GetBookmarkIDByUserIDAndURLs :one
 SELECT b.id FROM bookmarks b
 JOIN pages p ON p.id = b.page_id
-WHERE b.user_id = $1 AND p.url = $2
+WHERE b.user_id = $1 AND p.url = ANY($2::text[])
+ORDER BY b.created_at ASC, b.id ASC
+LIMIT 1
 `
 
-type GetBookmarkIDByUserIDAndURLParams struct {
+type GetBookmarkIDByUserIDAndURLsParams struct {
 	UserID uuid.UUID `json:"user_id"`
-	Url    string    `json:"url"`
+	Urls   []string  `json:"urls"`
 }
 
-func (q *Queries) GetBookmarkIDByUserIDAndURL(ctx context.Context, arg GetBookmarkIDByUserIDAndURLParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, getBookmarkIDByUserIDAndURL, arg.UserID, arg.Url)
+func (q *Queries) GetBookmarkIDByUserIDAndURLs(ctx context.Context, arg GetBookmarkIDByUserIDAndURLsParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getBookmarkIDByUserIDAndURLs, arg.UserID, arg.Urls)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
@@ -267,6 +269,76 @@ type GetBookmarkWithPageByUserIDAndURLForUpdateRow struct {
 func (q *Queries) GetBookmarkWithPageByUserIDAndURLForUpdate(ctx context.Context, arg GetBookmarkWithPageByUserIDAndURLForUpdateParams) (GetBookmarkWithPageByUserIDAndURLForUpdateRow, error) {
 	row := q.db.QueryRow(ctx, getBookmarkWithPageByUserIDAndURLForUpdate, arg.UserID, arg.Url)
 	var i GetBookmarkWithPageByUserIDAndURLForUpdateRow
+	err := row.Scan(
+		&i.BookmarkID,
+		&i.Rate,
+		&i.Note,
+		&i.CustomTitle,
+		&i.CustomDescription,
+		&i.IsPublic,
+		&i.BookmarkCreatedAt,
+		&i.BookmarkUpdatedAt,
+		&i.PageID,
+		&i.PageUrl,
+		&i.PageTitle,
+		&i.PageDescription,
+		&i.PageFaviconUrl,
+		&i.PageMetaStatus,
+	)
+	return i, err
+}
+
+const getBookmarkWithPageByUserIDAndURLsForUpdate = `-- name: GetBookmarkWithPageByUserIDAndURLsForUpdate :one
+SELECT
+    b.id                 AS bookmark_id,
+    b.rate,
+    b.note,
+    b.custom_title,
+    b.custom_description,
+    b.is_public,
+    b.created_at         AS bookmark_created_at,
+    b.updated_at         AS bookmark_updated_at,
+    p.id                 AS page_id,
+    p.url                AS page_url,
+    p.title              AS page_title,
+    p.description        AS page_description,
+    p.favicon_url        AS page_favicon_url,
+    p.meta_status        AS page_meta_status
+FROM bookmarks b
+JOIN pages p ON p.id = b.page_id
+WHERE b.user_id = $1 AND p.url = ANY($2::text[])
+ORDER BY b.created_at ASC, b.id ASC
+LIMIT 1
+FOR UPDATE OF b
+`
+
+type GetBookmarkWithPageByUserIDAndURLsForUpdateParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	Urls   []string  `json:"urls"`
+}
+
+type GetBookmarkWithPageByUserIDAndURLsForUpdateRow struct {
+	BookmarkID        uuid.UUID          `json:"bookmark_id"`
+	Rate              pgtype.Int2        `json:"rate"`
+	Note              pgtype.Text        `json:"note"`
+	CustomTitle       pgtype.Text        `json:"custom_title"`
+	CustomDescription pgtype.Text        `json:"custom_description"`
+	IsPublic          bool               `json:"is_public"`
+	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
+	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
+	PageID            uuid.UUID          `json:"page_id"`
+	PageUrl           string             `json:"page_url"`
+	PageTitle         pgtype.Text        `json:"page_title"`
+	PageDescription   pgtype.Text        `json:"page_description"`
+	PageFaviconUrl    pgtype.Text        `json:"page_favicon_url"`
+	PageMetaStatus    string             `json:"page_meta_status"`
+}
+
+// Finds the oldest existing bookmark matching any candidate URL and locks only
+// the bookmarks row so concurrent imports can safely merge or skip.
+func (q *Queries) GetBookmarkWithPageByUserIDAndURLsForUpdate(ctx context.Context, arg GetBookmarkWithPageByUserIDAndURLsForUpdateParams) (GetBookmarkWithPageByUserIDAndURLsForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getBookmarkWithPageByUserIDAndURLsForUpdate, arg.UserID, arg.Urls)
+	var i GetBookmarkWithPageByUserIDAndURLsForUpdateRow
 	err := row.Scan(
 		&i.BookmarkID,
 		&i.Rate,

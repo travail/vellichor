@@ -268,6 +268,72 @@ func normalizeBookmarkURL(raw url.URL) (url.URL, error) {
 	return u, nil
 }
 
+// toggleTrailingSlash returns a copy of u with its trailing slash toggled
+// while preserving percent-encoded slashes in RawPath.
+func toggleTrailingSlash(raw url.URL) url.URL {
+	u := raw
+	if u.RawPath != "" {
+		if strings.HasSuffix(u.RawPath, "/") {
+			trimmedRaw := strings.TrimRight(u.RawPath, "/")
+			if trimmedRaw == "" {
+				u.Path = "/"
+				u.RawPath = ""
+			} else {
+				n := len(u.RawPath) - len(trimmedRaw)
+				if n > 0 && n <= len(u.Path) {
+					u.Path = u.Path[:len(u.Path)-n]
+				}
+				u.RawPath = trimmedRaw
+			}
+		} else {
+			u.Path += "/"
+			u.RawPath += "/"
+		}
+		return u
+	}
+
+	switch u.Path {
+	case "":
+		u.Path = "/"
+	case "/":
+		u.Path = ""
+	default:
+		if strings.HasSuffix(u.Path, "/") {
+			u.Path = strings.TrimRight(u.Path, "/")
+			if u.Path == "" {
+				u.Path = "/"
+			}
+		} else {
+			u.Path += "/"
+		}
+	}
+	return u
+}
+
+// bookmarkLookupURLs returns deduplicated candidate URL strings in stable
+// order covering normalized, legacy (#147), and their trailing-slash variants
+// so unmigrated rows differing only by a trailing slash are treated as identical.
+func bookmarkLookupURLs(legacy, normalized url.URL) []string {
+	normToggled := toggleTrailingSlash(normalized)
+	legacyToggled := toggleTrailingSlash(legacy)
+	candidates := []string{
+		normalized.String(),
+		legacy.String(),
+		normToggled.String(),
+		legacyToggled.String(),
+	}
+	seen := make(map[string]struct{}, len(candidates))
+	out := make([]string, 0, len(candidates))
+	for _, c := range candidates {
+		if _, ok := seen[c]; ok {
+			continue
+		}
+		seen[c] = struct{}{}
+		out = append(out, c)
+	}
+	return out
+}
+
 // textOrNull maps the empty string to NULL, the way pages and bookmarks store "none".
 func textOrNull(s string) pgtype.Text {
 	return pgtype.Text{String: s, Valid: s != ""}

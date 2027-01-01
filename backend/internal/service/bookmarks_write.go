@@ -29,21 +29,20 @@ func (s *BookmarkService) Create(ctx context.Context, userID uuid.UUID, req Book
 		return Bookmark{}, invalidInput(err.Error())
 	}
 
-	// Preserve 409 behavior for existing unmigrated rows that match the #147
-	// normalized form when re-submitted with the same legacy URL.
-	if legacyStr, normStr := legacyNormalized.String(), normalized.String(); legacyStr != normStr {
-		existingID, lookupErr := s.repo.GetBookmarkIDByUserIDAndURL(ctx, db.GetBookmarkIDByUserIDAndURLParams{
-			UserID: userID,
-			Url:    legacyStr,
-		})
-		switch {
-		case lookupErr == nil:
-			return Bookmark{}, &BookmarkAlreadyExistsError{ExistingBookmarkID: existingID}
-		case errors.Is(lookupErr, pgx.ErrNoRows):
-			// No legacy duplicate; continue with normalized URL.
-		default:
-			return Bookmark{}, lookupErr
-		}
+	// Check normalized, legacy (#147), and trailing-slash variants so existing
+	// unmigrated rows differing only by a trailing slash return 409.
+	candidates := bookmarkLookupURLs(legacyNormalized, normalized)
+	existingID, lookupErr := s.repo.GetBookmarkIDByUserIDAndURLs(ctx, db.GetBookmarkIDByUserIDAndURLsParams{
+		UserID: userID,
+		Urls:   candidates,
+	})
+	switch {
+	case lookupErr == nil:
+		return Bookmark{}, &BookmarkAlreadyExistsError{ExistingBookmarkID: existingID}
+	case errors.Is(lookupErr, pgx.ErrNoRows):
+		// No existing duplicate; continue with normalized URL.
+	default:
+		return Bookmark{}, lookupErr
 	}
 
 	var (
@@ -146,9 +145,16 @@ func (s *BookmarkService) Update(ctx context.Context, userID, bookmarkID uuid.UU
 		if req.URL.String() != pageURL.String() {
 			normalized, normErr := normalizeBookmarkURL(req.URL)
 			legacyNormalized, legacyErr := normalizeBookmarkURLLegacy(req.URL)
-			matchesNormalized := normErr == nil && normalized.String() == pageURL.String()
-			matchesLegacy := legacyErr == nil && legacyNormalized.String() == pageURL.String()
-			if !matchesNormalized && !matchesLegacy {
+			matched := false
+			if normErr == nil && legacyErr == nil {
+				for _, c := range bookmarkLookupURLs(legacyNormalized, normalized) {
+					if c == pageURL.String() {
+						matched = true
+						break
+					}
+				}
+			}
+			if !matched {
 				return ErrURLImmutable
 			}
 		}
