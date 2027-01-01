@@ -472,7 +472,7 @@ func encodeCreateBookmarkResponse(response CreateBookmarkRes, w http.ResponseWri
 
 		return nil
 
-	case *CreateBookmarkConflict:
+	case *BookmarkConflictError:
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(409)
 

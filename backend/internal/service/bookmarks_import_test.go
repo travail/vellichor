@@ -249,3 +249,47 @@ func TestBookmarkServiceImportMergeTagLimitIsolated(t *testing.T) {
 		t.Fatalf("expected failed=1 when merged tags exceed limit, got %+v", res)
 	}
 }
+
+func TestBookmarkServiceImportMatchesLegacyUnmigratedURL(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		strategy DuplicateStrategy
+		wantSkip int
+		wantMrg  int
+	}{
+		{name: "skip", strategy: DuplicateSkip, wantSkip: 1},
+		{name: "merge", strategy: DuplicateMerge, wantMrg: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var lookedUp []string
+			repo := &fakeBookmarkRepo{
+				getByURLsForUpdateFn: func(ctx context.Context, arg db.GetBookmarkWithPageByUserIDAndURLsForUpdateParams) (db.GetBookmarkWithPageByUserIDAndURLsForUpdateRow, error) {
+					lookedUp = arg.Urls
+					for _, u := range arg.Urls {
+						if u == "https://example.com/legacy/" {
+							return db.GetBookmarkWithPageByUserIDAndURLsForUpdateRow{
+								BookmarkID: uuid.New(),
+								PageUrl:    u,
+							}, nil
+						}
+					}
+					return db.GetBookmarkWithPageByUserIDAndURLsForUpdateRow{}, pgx.ErrNoRows
+				},
+			}
+			svc := NewBookmarkService(repo)
+			res, err := svc.Import(context.Background(), uuid.New(), []byte(`<DL><DT><A HREF="https://example.com/legacy">Legacy</A></DL>`), ImportOptions{
+				Format:      ImportFormatHTML,
+				OnDuplicate: tc.strategy,
+			})
+			if err != nil {
+				t.Fatalf("Import: %v", err)
+			}
+			if res.Skipped != tc.wantSkip || res.Merged != tc.wantMrg || res.Created != 0 || res.Failed != 0 {
+				t.Errorf("result = %+v, want skipped=%d merged=%d", res, tc.wantSkip, tc.wantMrg)
+			}
+			if len(lookedUp) != 2 || lookedUp[0] != "https://example.com/legacy" || lookedUp[1] != "https://example.com/legacy/" {
+				t.Errorf("lookedUp = %v, want [normalized, with slash]", lookedUp)
+			}
+		})
+	}
+}

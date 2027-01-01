@@ -780,6 +780,16 @@ components:
           type: string
           description: Request identifier matching the X-Request-ID response header.
 
+    BookmarkConflictError:
+      allOf:
+        - $ref: "#/components/schemas/Error"
+        - type: object
+          properties:
+            existingBookmarkId:
+              type: string
+              format: uuid
+              description: ID of the existing bookmark when known.
+
 paths:
   /signup:
     post:
@@ -1630,7 +1640,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
+                $ref: "#/components/schemas/BookmarkConflictError"
 
   /bookmarks/bulk/tags:
     post:

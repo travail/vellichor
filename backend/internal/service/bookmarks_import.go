@@ -252,6 +252,10 @@ func (s *BookmarkService) importOne(ctx context.Context, userID uuid.UUID, c imp
 	if err != nil {
 		return importSkipped, false, errors.New("url must be an absolute http or https URL")
 	}
+	legacyNormalized, err := normalizeBookmarkURLLegacy(*parsedURL)
+	if err != nil {
+		return importSkipped, false, err
+	}
 	normalized, err := normalizeBookmarkURL(*parsedURL)
 	if err != nil {
 		return importSkipped, false, err
@@ -283,9 +287,9 @@ func (s *BookmarkService) importOne(ctx context.Context, userID uuid.UUID, c imp
 		hitDuplicate bool
 	)
 	err = s.repo.WithinTx(ctx, func(q db.Querier) error {
-		existing, txErr := q.GetBookmarkWithPageByUserIDAndURLForUpdate(ctx, db.GetBookmarkWithPageByUserIDAndURLForUpdateParams{
+		existingRow, txErr := q.GetBookmarkWithPageByUserIDAndURLsForUpdate(ctx, db.GetBookmarkWithPageByUserIDAndURLsForUpdateParams{
 			UserID: userID,
-			Url:    normalized.String(),
+			Urls:   bookmarkLookupURLs(legacyNormalized, normalized),
 		})
 		if txErr == nil {
 			if onDup == DuplicateSkip {
@@ -293,7 +297,7 @@ func (s *BookmarkService) importOne(ctx context.Context, userID uuid.UUID, c imp
 				return nil
 			}
 			outcome = importMerged
-			return mergeExistingBookmark(ctx, q, userID, existing, input, c.isPublic)
+			return mergeExistingBookmark(ctx, q, userID, db.GetBookmarkWithPageByUserIDAndURLForUpdateRow(existingRow), input, c.isPublic)
 		}
 		if !errors.Is(txErr, pgx.ErrNoRows) {
 			return txErr

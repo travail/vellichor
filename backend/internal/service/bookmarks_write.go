@@ -16,6 +16,10 @@ import (
 // Create registers a URL for userID in a single transaction and schedules
 // asynchronous page metadata fetching when the page is still pending.
 func (s *BookmarkService) Create(ctx context.Context, userID uuid.UUID, req BookmarkInput) (Bookmark, error) {
+	legacyNormalized, err := normalizeBookmarkURLLegacy(req.URL)
+	if err != nil {
+		return Bookmark{}, invalidInput(err.Error())
+	}
 	normalized, err := normalizeBookmarkURL(req.URL)
 	if err != nil {
 		return Bookmark{}, invalidInput(err.Error())
@@ -23,6 +27,22 @@ func (s *BookmarkService) Create(ctx context.Context, userID uuid.UUID, req Book
 	input, err := parseBookmarkInput(req)
 	if err != nil {
 		return Bookmark{}, invalidInput(err.Error())
+	}
+
+	// Check normalized, legacy (#147), and trailing-slash variants so existing
+	// unmigrated rows differing only by a trailing slash return 409.
+	candidates := bookmarkLookupURLs(legacyNormalized, normalized)
+	existingID, lookupErr := s.repo.GetBookmarkIDByUserIDAndURLs(ctx, db.GetBookmarkIDByUserIDAndURLsParams{
+		UserID: userID,
+		Urls:   candidates,
+	})
+	switch {
+	case lookupErr == nil:
+		return Bookmark{}, &BookmarkAlreadyExistsError{ExistingBookmarkID: existingID}
+	case errors.Is(lookupErr, pgx.ErrNoRows):
+		// No existing duplicate; continue with normalized URL.
+	default:
+		return Bookmark{}, lookupErr
 	}
 
 	var (
@@ -62,6 +82,15 @@ func (s *BookmarkService) Create(ctx context.Context, userID uuid.UUID, req Book
 		return txErr
 	})
 	if err != nil {
+		if errors.Is(err, ErrBookmarkAlreadyExists) && page.ID != uuid.Nil {
+			existingID, lookupErr := s.repo.GetBookmarkIDByUserIDAndPageID(ctx, db.GetBookmarkIDByUserIDAndPageIDParams{
+				UserID: userID,
+				PageID: page.ID,
+			})
+			if lookupErr == nil && existingID != uuid.Nil {
+				return Bookmark{}, &BookmarkAlreadyExistsError{ExistingBookmarkID: existingID}
+			}
+		}
 		return Bookmark{}, err
 	}
 
@@ -115,7 +144,17 @@ func (s *BookmarkService) Update(ctx context.Context, userID, bookmarkID uuid.UU
 		}
 		if req.URL.String() != pageURL.String() {
 			normalized, normErr := normalizeBookmarkURL(req.URL)
-			if normErr != nil || normalized.String() != pageURL.String() {
+			legacyNormalized, legacyErr := normalizeBookmarkURLLegacy(req.URL)
+			matched := false
+			if normErr == nil && legacyErr == nil {
+				for _, c := range bookmarkLookupURLs(legacyNormalized, normalized) {
+					if c == pageURL.String() {
+						matched = true
+						break
+					}
+				}
+			}
+			if !matched {
 				return ErrURLImmutable
 			}
 		}

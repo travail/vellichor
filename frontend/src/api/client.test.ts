@@ -73,6 +73,39 @@ describe('apiFetch', () => {
     })
   })
 
+  it('reads message, code, requestId, and existingBookmarkId from the error body', async () => {
+    stubFetch(
+      Response.json(
+        {
+          message: 'url already bookmarked',
+          code: 'conflict',
+          requestId: 'req-123',
+          existingBookmarkId: 'bm-123',
+        },
+        { status: 409 },
+      ),
+    )
+
+    const error = await failure(apiFetch('/bookmarks'))
+
+    expect(error).toMatchObject({
+      status: 409,
+      message: 'url already bookmarked',
+      code: 'conflict',
+      requestId: 'req-123',
+      existingBookmarkId: 'bm-123',
+    })
+  })
+
+  it('ignores empty existingBookmarkId in the error body', async () => {
+    stubFetch(Response.json({ message: 'url already bookmarked', existingBookmarkId: '' }, { status: 409 }))
+
+    const error = await failure(apiFetch('/bookmarks'))
+
+    expect(error).toMatchObject({ status: 409, message: 'url already bookmarked' })
+    expect(error).toHaveProperty('existingBookmarkId', undefined)
+  })
+
   it('falls back to X-Request-ID header when body omits requestId', async () => {
     stubFetch(
       Response.json(

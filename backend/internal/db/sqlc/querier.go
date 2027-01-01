@@ -67,6 +67,8 @@ type Querier interface {
 	DeleteUserVerificationTokensByPurpose(ctx context.Context, arg DeleteUserVerificationTokensByPurposeParams) error
 	DeleteVerificationToken(ctx context.Context, id uuid.UUID) (int64, error)
 	GetAPITokenByHash(ctx context.Context, tokenHash string) (ApiToken, error)
+	GetBookmarkIDByUserIDAndPageID(ctx context.Context, arg GetBookmarkIDByUserIDAndPageIDParams) (uuid.UUID, error)
+	GetBookmarkIDByUserIDAndURLs(ctx context.Context, arg GetBookmarkIDByUserIDAndURLsParams) (uuid.UUID, error)
 	GetBookmarkWithPageByIDAndUserID(ctx context.Context, arg GetBookmarkWithPageByIDAndUserIDParams) (GetBookmarkWithPageByIDAndUserIDRow, error)
 	// Same columns as GetBookmarkWithPageByIDAndUserID. FOR UPDATE OF b locks the
 	// bookmarks row only: pages rows are shared by every user who bookmarked the
@@ -75,6 +77,9 @@ type Querier interface {
 	// Finds an existing bookmark by owner and normalized page URL and locks only
 	// the bookmarks row so concurrent imports can safely merge or skip.
 	GetBookmarkWithPageByUserIDAndURLForUpdate(ctx context.Context, arg GetBookmarkWithPageByUserIDAndURLForUpdateParams) (GetBookmarkWithPageByUserIDAndURLForUpdateRow, error)
+	// Finds the oldest existing bookmark matching any candidate URL and locks only
+	// the bookmarks row so concurrent imports can safely merge or skip.
+	GetBookmarkWithPageByUserIDAndURLsForUpdate(ctx context.Context, arg GetBookmarkWithPageByUserIDAndURLsForUpdateParams) (GetBookmarkWithPageByUserIDAndURLsForUpdateRow, error)
 	GetManagedTagByIDAndUserID(ctx context.Context, arg GetManagedTagByIDAndUserIDParams) (GetManagedTagByIDAndUserIDRow, error)
 	// Keeps an existing page's metadata (title, description, favicon_url, meta_status).
 	// Updates updated_at so concurrent orphan cleanup re-evaluating under EvalPlanQual

@@ -1257,7 +1257,7 @@ func decodeCreateBookmarkResponse(resp *http.Response) (res CreateBookmarkRes, _
 			}
 			d := jx.DecodeBytes(buf)
 
-			var response CreateBookmarkConflict
+			var response BookmarkConflictError
 			if err := func() error {
 				if err := response.Decode(d); err != nil {
 					return err

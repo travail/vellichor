@@ -230,8 +230,8 @@ func TestCreateBookmark(t *testing.T) {
 		mustBookmark(t, createAs(t, h, user, bookmarkInput(t, pageURL, f.tag("kept"))))
 
 		res := createAs(t, h, user, bookmarkInput(t, pageURL, f.tag("kept"), f.tag("rolledback")))
-		if _, ok := res.(*api.CreateBookmarkConflict); !ok {
-			t.Fatalf("second registration = %#v, want *api.CreateBookmarkConflict", res)
+		if _, ok := res.(*api.BookmarkConflictError); !ok {
+			t.Fatalf("second registration = %#v, want *api.BookmarkConflictError", res)
 		}
 		if n := f.count(t, "SELECT count(*) FROM bookmarks WHERE user_id = $1", user); n != 1 {
 			t.Errorf("bookmarks = %d, want 1", n)
@@ -389,17 +389,107 @@ func TestCreateBookmarkHTTP(t *testing.T) {
 		token := tagsBearerToken(t, h, f.newUser(t))
 		body := `{"url":"` + f.url("dup") + `"}`
 
-		if status, out := post(t, token, body); status != http.StatusCreated {
-			t.Fatalf("first status = %d, want %d (body: %s)", status, http.StatusCreated, out)
+		firstStatus, firstOut := post(t, token, body)
+		if firstStatus != http.StatusCreated {
+			t.Fatalf("first status = %d, want %d (body: %s)", firstStatus, http.StatusCreated, firstOut)
+		}
+		var created api.Bookmark
+		if err := json.Unmarshal(firstOut, &created); err != nil {
+			t.Fatalf("decode created bookmark: %v", err)
 		}
 		status, out := post(t, token, body)
 		if status != http.StatusConflict {
 			t.Fatalf("second status = %d, want %d (body: %s)", status, http.StatusConflict, out)
 		}
-		var e api.Error
+		var e api.BookmarkConflictError
 		if err := json.Unmarshal(out, &e); err != nil || e.Message == "" {
-			t.Errorf("body = %s, want an Error with a message (err: %v)", out, err)
+			t.Errorf("body = %s, want a BookmarkConflictError with a message (err: %v)", out, err)
 		}
+		if got, ok := e.ExistingBookmarkId.Get(); !ok || got != created.ID {
+			t.Errorf("existingBookmarkId = (%v, %v), want (%v, true)", got, ok, created.ID)
+		}
+	})
+
+	t.Run("tracking params and trailing slash variants collide with 409 and meaningful query params stay distinct", func(t *testing.T) {
+		f := newBookmarksFixture(t, h)
+		token := tagsBearerToken(t, h, f.newUser(t))
+		baseURL := f.url("similar")
+
+		firstStatus, firstOut := post(t, token, `{"url":"`+baseURL+`?id=1&utm_source=newsletter"}`)
+		if firstStatus != http.StatusCreated {
+			t.Fatalf("first status = %d, want %d (body: %s)", firstStatus, http.StatusCreated, firstOut)
+		}
+		var created api.Bookmark
+		if err := json.Unmarshal(firstOut, &created); err != nil {
+			t.Fatalf("decode created bookmark: %v", err)
+		}
+		if got, want := created.Page.URL.String(), baseURL+"?id=1"; got != want {
+			t.Errorf("stored url = %q, want %q", got, want)
+		}
+
+		dupStatus, dupOut := post(t, token, `{"url":"`+baseURL+`/?id=1&fbclid=abc"}`)
+		if dupStatus != http.StatusConflict {
+			t.Fatalf("variant status = %d, want %d (body: %s)", dupStatus, http.StatusConflict, dupOut)
+		}
+		var e api.BookmarkConflictError
+		if err := json.Unmarshal(dupOut, &e); err != nil {
+			t.Fatalf("decode conflict: %v", err)
+		}
+		if got, ok := e.ExistingBookmarkId.Get(); !ok || got != created.ID {
+			t.Errorf("existingBookmarkId = (%v, %v), want (%v, true)", got, ok, created.ID)
+		}
+
+		distinctStatus, distinctOut := post(t, token, `{"url":"`+baseURL+`?id=2"}`)
+		if distinctStatus != http.StatusCreated {
+			t.Fatalf("distinct query status = %d, want %d (body: %s)", distinctStatus, http.StatusCreated, distinctOut)
+		}
+	})
+
+	t.Run("trailing slash differences with existing unmigrated rows return 409 in both directions", func(t *testing.T) {
+		f := newBookmarksFixture(t, h)
+		user := f.newUser(t)
+		token := tagsBearerToken(t, h, user)
+
+		insert := func(rawURL string) uuid.UUID {
+			pageID := uuid.New()
+			bookmarkID := uuid.New()
+			if _, err := h.pool.Exec(context.Background(),
+				"INSERT INTO pages (id, url, meta_status) VALUES ($1, $2, 'fetched')", pageID, rawURL); err != nil {
+				t.Fatalf("insert page %q: %v", rawURL, err)
+			}
+			if _, err := h.pool.Exec(context.Background(),
+				"INSERT INTO bookmarks (id, user_id, page_id) VALUES ($1, $2, $3)", bookmarkID, user, pageID); err != nil {
+				t.Fatalf("insert bookmark %q: %v", rawURL, err)
+			}
+			return bookmarkID
+		}
+		assertConflict := func(submitURL string, wantID uuid.UUID) {
+			t.Helper()
+			status, out := post(t, token, `{"url":"`+submitURL+`"}`)
+			if status != http.StatusConflict {
+				t.Fatalf("POST %q status = %d, want %d (body: %s)", submitURL, status, http.StatusConflict, out)
+			}
+			var e api.BookmarkConflictError
+			if err := json.Unmarshal(out, &e); err != nil {
+				t.Fatalf("decode conflict: %v", err)
+			}
+			if got, ok := e.ExistingBookmarkId.Get(); !ok || got != wantID {
+				t.Errorf("POST %q existingBookmarkId = (%v, %v), want (%v, true)", submitURL, got, ok, wantID)
+			}
+		}
+
+		// Stored with trailing slash; both with and without slash collide.
+		legacyWithSlash := f.url("legacy") + "/"
+		legacyWithoutSlash := f.url("legacy")
+		withSlashID := insert(legacyWithSlash)
+		assertConflict(legacyWithSlash, withSlashID)
+		assertConflict(legacyWithoutSlash, withSlashID)
+		assertConflict(legacyWithoutSlash+"?utm_source=test", withSlashID)
+
+		// Stored without trailing slash; submitting with slash collides.
+		storedWithoutSlash := f.url("legacy-noslash")
+		noSlashID := insert(storedWithoutSlash)
+		assertConflict(storedWithoutSlash+"/", noSlashID)
 	})
 
 	t.Run("invalid requests respond 400", func(t *testing.T) {
@@ -478,7 +568,7 @@ func TestCreateBookmarkConcurrent(t *testing.T) {
 			switch res.(type) {
 			case *api.Bookmark:
 				created++
-			case *api.CreateBookmarkConflict:
+			case *api.BookmarkConflictError:
 				conflicts++
 			default:
 				t.Errorf("unexpected result %#v", res)

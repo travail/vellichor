@@ -23,6 +23,8 @@ type fakeBookmarkRepo struct {
 
 	getOrCreatePageFn      func(ctx context.Context, arg db.GetOrCreatePageParams) (db.Page, error)
 	createBookmarkFn       func(ctx context.Context, arg db.CreateBookmarkParams) (db.Bookmark, error)
+	getBookmarkIDFn        func(ctx context.Context, arg db.GetBookmarkIDByUserIDAndPageIDParams) (uuid.UUID, error)
+	getBookmarkIDByURLsFn  func(ctx context.Context, arg db.GetBookmarkIDByUserIDAndURLsParams) (uuid.UUID, error)
 	requestPageMetaRefFn   func(ctx context.Context, arg db.RequestPageMetaRefreshParams) (db.Page, error)
 	getOrCreateTagsFn      func(ctx context.Context, arg db.GetOrCreateTagsParams) ([]db.GetOrCreateTagsRow, error)
 	createBookmarkTagsFn   func(ctx context.Context, arg db.CreateBookmarkTagsParams) error
@@ -30,6 +32,7 @@ type fakeBookmarkRepo struct {
 	getTagsByBookmarkIDFn  func(ctx context.Context, bookmarkID uuid.UUID) ([]db.Tag, error)
 	getForUpdateFn         func(ctx context.Context, arg db.GetBookmarkWithPageByIDAndUserIDForUpdateParams) (db.GetBookmarkWithPageByIDAndUserIDForUpdateRow, error)
 	getByURLForUpdateFn    func(ctx context.Context, arg db.GetBookmarkWithPageByUserIDAndURLForUpdateParams) (db.GetBookmarkWithPageByUserIDAndURLForUpdateRow, error)
+	getByURLsForUpdateFn   func(ctx context.Context, arg db.GetBookmarkWithPageByUserIDAndURLsForUpdateParams) (db.GetBookmarkWithPageByUserIDAndURLsForUpdateRow, error)
 	updateBookmarkFn       func(ctx context.Context, arg db.UpdateBookmarkRateNoteAndVisibilityParams) (pgtype.Timestamptz, error)
 	deleteBookmarkFn       func(ctx context.Context, arg db.DeleteBookmarkByIDAndUserIDParams) (int64, error)
 	getUserByNameFn        func(ctx context.Context, name string) (db.User, error)
@@ -57,6 +60,20 @@ func (f *fakeBookmarkRepo) CreateBookmark(ctx context.Context, arg db.CreateBook
 		return f.createBookmarkFn(ctx, arg)
 	}
 	return db.Bookmark{ID: arg.ID, UserID: arg.UserID, PageID: arg.PageID, Rate: arg.Rate, Note: arg.Note, IsPublic: arg.IsPublic}, nil
+}
+
+func (f *fakeBookmarkRepo) GetBookmarkIDByUserIDAndPageID(ctx context.Context, arg db.GetBookmarkIDByUserIDAndPageIDParams) (uuid.UUID, error) {
+	if f.getBookmarkIDFn != nil {
+		return f.getBookmarkIDFn(ctx, arg)
+	}
+	return uuid.Nil, pgx.ErrNoRows
+}
+
+func (f *fakeBookmarkRepo) GetBookmarkIDByUserIDAndURLs(ctx context.Context, arg db.GetBookmarkIDByUserIDAndURLsParams) (uuid.UUID, error) {
+	if f.getBookmarkIDByURLsFn != nil {
+		return f.getBookmarkIDByURLsFn(ctx, arg)
+	}
+	return uuid.Nil, pgx.ErrNoRows
 }
 
 func (f *fakeBookmarkRepo) RequestPageMetaRefresh(ctx context.Context, arg db.RequestPageMetaRefreshParams) (db.Page, error) {
@@ -103,6 +120,27 @@ func (f *fakeBookmarkRepo) GetBookmarkWithPageByIDAndUserIDForUpdate(ctx context
 		return f.getForUpdateFn(ctx, arg)
 	}
 	return db.GetBookmarkWithPageByIDAndUserIDForUpdateRow{}, pgx.ErrNoRows
+}
+
+func (f *fakeBookmarkRepo) GetBookmarkWithPageByUserIDAndURLsForUpdate(ctx context.Context, arg db.GetBookmarkWithPageByUserIDAndURLsForUpdateParams) (db.GetBookmarkWithPageByUserIDAndURLsForUpdateRow, error) {
+	if f.getByURLsForUpdateFn != nil {
+		return f.getByURLsForUpdateFn(ctx, arg)
+	}
+	if f.getByURLForUpdateFn != nil {
+		for _, u := range arg.Urls {
+			row, err := f.getByURLForUpdateFn(ctx, db.GetBookmarkWithPageByUserIDAndURLForUpdateParams{
+				UserID: arg.UserID,
+				Url:    u,
+			})
+			if err == nil {
+				return db.GetBookmarkWithPageByUserIDAndURLsForUpdateRow(row), nil
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return db.GetBookmarkWithPageByUserIDAndURLsForUpdateRow{}, err
+			}
+		}
+	}
+	return db.GetBookmarkWithPageByUserIDAndURLsForUpdateRow{}, pgx.ErrNoRows
 }
 
 func (f *fakeBookmarkRepo) GetBookmarkWithPageByUserIDAndURLForUpdate(ctx context.Context, arg db.GetBookmarkWithPageByUserIDAndURLForUpdateParams) (db.GetBookmarkWithPageByUserIDAndURLForUpdateRow, error) {
@@ -342,20 +380,141 @@ func TestBookmarkServiceDeleteWithoutTx(t *testing.T) {
 }
 
 func TestBookmarkServiceCreateDuplicateReturnsAlreadyExistsWithoutNotify(t *testing.T) {
-	notified := false
-	repo := &fakeBookmarkRepo{
-		createBookmarkFn: func(ctx context.Context, arg db.CreateBookmarkParams) (db.Bookmark, error) {
-			return db.Bookmark{}, &pgconn.PgError{Code: "23505", ConstraintName: repository.BookmarksUserPageKey}
-		},
-	}
-	svc := NewBookmarkService(repo, WithPageMetaNotifier(func() { notified = true }))
-	u, _ := url.Parse("https://example.com")
-	_, err := svc.Create(context.Background(), uuid.New(), BookmarkInput{URL: *u})
-	if !errors.Is(err, ErrBookmarkAlreadyExists) {
-		t.Fatalf("err = %v, want ErrBookmarkAlreadyExists", err)
-	}
-	if notified {
-		t.Errorf("notifier must not be called when CreateBookmark fails with conflict")
+	t.Run("returns existing bookmark ID when lookup succeeds", func(t *testing.T) {
+		notified := false
+		existingID := uuid.New()
+		repo := &fakeBookmarkRepo{
+			createBookmarkFn: func(ctx context.Context, arg db.CreateBookmarkParams) (db.Bookmark, error) {
+				return db.Bookmark{}, &pgconn.PgError{Code: "23505", ConstraintName: repository.BookmarksUserPageKey}
+			},
+			getBookmarkIDFn: func(ctx context.Context, arg db.GetBookmarkIDByUserIDAndPageIDParams) (uuid.UUID, error) {
+				return existingID, nil
+			},
+		}
+		svc := NewBookmarkService(repo, WithPageMetaNotifier(func() { notified = true }))
+		u, _ := url.Parse("https://example.com")
+		_, err := svc.Create(context.Background(), uuid.New(), BookmarkInput{URL: *u})
+		if !errors.Is(err, ErrBookmarkAlreadyExists) {
+			t.Fatalf("err = %v, want ErrBookmarkAlreadyExists", err)
+		}
+		var dupErr *BookmarkAlreadyExistsError
+		if !errors.As(err, &dupErr) || dupErr.ExistingBookmarkID != existingID {
+			t.Fatalf("err = %#v, want BookmarkAlreadyExistsError with ID %v", err, existingID)
+		}
+		if notified {
+			t.Errorf("notifier must not be called when CreateBookmark fails with conflict")
+		}
+	})
+
+	t.Run("falls back to ErrBookmarkAlreadyExists when lookup returns ErrNoRows", func(t *testing.T) {
+		repo := &fakeBookmarkRepo{
+			createBookmarkFn: func(ctx context.Context, arg db.CreateBookmarkParams) (db.Bookmark, error) {
+				return db.Bookmark{}, &pgconn.PgError{Code: "23505", ConstraintName: repository.BookmarksUserPageKey}
+			},
+		}
+		svc := NewBookmarkService(repo)
+		u, _ := url.Parse("https://example.com")
+		_, err := svc.Create(context.Background(), uuid.New(), BookmarkInput{URL: *u})
+		if !errors.Is(err, ErrBookmarkAlreadyExists) {
+			t.Fatalf("err = %v, want ErrBookmarkAlreadyExists", err)
+		}
+		var dupErr *BookmarkAlreadyExistsError
+		if errors.As(err, &dupErr) {
+			t.Fatalf("err = %#v, want plain ErrBookmarkAlreadyExists without ID", err)
+		}
+	})
+}
+
+func TestBookmarkServiceCreateLegacyDuplicateAndError(t *testing.T) {
+	t.Run("returns existing bookmark ID without opening tx when candidate URL matches", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			raw     string
+			wantURL string
+		}{
+			{name: "trailing slash", raw: "https://example.com/a/", wantURL: "https://example.com/a/"},
+			{name: "trailing slash absent vs stored slash", raw: "https://example.com/a", wantURL: "https://example.com/a/"},
+			{name: "root without slash vs stored slash", raw: "https://example.com", wantURL: "https://example.com/"},
+			{name: "root with slash vs stored without slash", raw: "https://example.com/", wantURL: "https://example.com"},
+			{name: "tracking param", raw: "HTTPS://EXAMPLE.COM/a?utm_source=x#frag", wantURL: "https://example.com/a?utm_source=x"},
+			{name: "tracking param vs stored slash", raw: "https://example.com/a?utm_source=x", wantURL: "https://example.com/a/"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				existingID := uuid.New()
+				notified := false
+				var lookedUp []string
+				repo := &fakeBookmarkRepo{
+					getBookmarkIDByURLsFn: func(ctx context.Context, arg db.GetBookmarkIDByUserIDAndURLsParams) (uuid.UUID, error) {
+						lookedUp = arg.Urls
+						return existingID, nil
+					},
+				}
+				svc := NewBookmarkService(repo, WithPageMetaNotifier(func() { notified = true }))
+				u, _ := url.Parse(tc.raw)
+				_, err := svc.Create(context.Background(), uuid.New(), BookmarkInput{URL: *u})
+				if !slices.Contains(lookedUp, tc.wantURL) {
+					t.Errorf("looked up urls = %v, want to contain %q", lookedUp, tc.wantURL)
+				}
+				if repo.txCalled {
+					t.Errorf("WithinTx must not be called when candidate URL matches")
+				}
+				if notified {
+					t.Errorf("notifier must not be called when candidate URL matches")
+				}
+				var dupErr *BookmarkAlreadyExistsError
+				if !errors.As(err, &dupErr) || dupErr.ExistingBookmarkID != existingID {
+					t.Fatalf("err = %#v, want BookmarkAlreadyExistsError with ID %v", err, existingID)
+				}
+			})
+		}
+	})
+
+	t.Run("propagates non-ErrNoRows lookup error", func(t *testing.T) {
+		dbErr := errors.New("db unavailable")
+		repo := &fakeBookmarkRepo{
+			getBookmarkIDByURLsFn: func(ctx context.Context, arg db.GetBookmarkIDByUserIDAndURLsParams) (uuid.UUID, error) {
+				return uuid.Nil, dbErr
+			},
+		}
+		svc := NewBookmarkService(repo)
+		u, _ := url.Parse("https://example.com/a/")
+		_, err := svc.Create(context.Background(), uuid.New(), BookmarkInput{URL: *u})
+		if !errors.Is(err, dbErr) {
+			t.Fatalf("err = %v, want %v", err, dbErr)
+		}
+		if repo.txCalled {
+			t.Errorf("WithinTx must not be called when candidate lookup fails")
+		}
+	})
+}
+
+func TestBookmarkServiceUpdateLegacyURLCompatible(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stored string
+		input  string
+	}{
+		{name: "case and fragment difference", stored: "https://example.com/a/", input: "HTTPS://EXAMPLE.COM/a/#frag"},
+		{name: "stored slash vs input without slash", stored: "https://example.com/a/", input: "https://example.com/a"},
+		{name: "stored without slash vs input with slash", stored: "https://example.com/a", input: "https://example.com/a/"},
+		{name: "root without slash vs input with slash", stored: "https://example.com", input: "https://example.com/"},
+		{name: "root with slash vs input without slash", stored: "https://example.com/", input: "https://example.com"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &fakeBookmarkRepo{
+				getForUpdateFn: func(ctx context.Context, arg db.GetBookmarkWithPageByIDAndUserIDForUpdateParams) (db.GetBookmarkWithPageByIDAndUserIDForUpdateRow, error) {
+					return db.GetBookmarkWithPageByIDAndUserIDForUpdateRow{
+						BookmarkID: arg.ID,
+						PageUrl:    tc.stored,
+					}, nil
+				},
+			}
+			svc := NewBookmarkService(repo)
+			u, _ := url.Parse(tc.input)
+			if _, err := svc.Update(context.Background(), uuid.New(), uuid.New(), BookmarkInput{URL: *u}); err != nil {
+				t.Fatalf("Update stored=%q input=%q failed: %v", tc.stored, tc.input, err)
+			}
+		})
 	}
 }
 

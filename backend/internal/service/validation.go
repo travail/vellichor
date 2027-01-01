@@ -155,11 +155,38 @@ func ValidatePassword(password string) error {
 	return nil
 }
 
-// normalizeBookmarkURL validates and normalizes an http(s) bookmark URL.
-// It rejects non-http(s) schemes, empty hosts, and any userinfo, lowercases
-// scheme and host, drops empty or default ports (:80 / :443), keeps IPv6
-// brackets well-formed, and strips fragments.
-func normalizeBookmarkURL(raw url.URL) (url.URL, error) {
+// trackingQueryParams are exact query parameter keys stripped during URL
+// normalization (compared in lowercase). Keys starting with "utm_" are also
+// stripped.
+var trackingQueryParams = map[string]struct{}{
+	"fbclid":  {},
+	"gclid":   {},
+	"gbraid":  {},
+	"wbraid":  {},
+	"msclkid": {},
+	"mc_cid":  {},
+	"mc_eid":  {},
+	"yclid":   {},
+	"igshid":  {},
+	"_ga":     {},
+	"_gl":     {},
+}
+
+func isTrackingQueryParam(key string) bool {
+	lower := strings.ToLower(key)
+	if strings.HasPrefix(lower, "utm_") {
+		return true
+	}
+	_, ok := trackingQueryParams[lower]
+	return ok
+}
+
+// normalizeBookmarkURLLegacy applies the pre-#173 (#147) normalization rules:
+// rejecting non-http(s) schemes, empty hosts, and any userinfo, lowercasing
+// scheme and host, dropping empty or default ports (:80 / :443), keeping IPv6
+// brackets well-formed, and stripping fragments. It is kept so lookups against
+// existing unmigrated pages rows remain backward compatible.
+func normalizeBookmarkURLLegacy(raw url.URL) (url.URL, error) {
 	u := raw
 	scheme := strings.ToLower(u.Scheme)
 	if scheme != "http" && scheme != "https" {
@@ -189,6 +216,122 @@ func normalizeBookmarkURL(raw url.URL) (url.URL, error) {
 	u.Fragment = ""
 	u.RawFragment = ""
 	return u, nil
+}
+
+// normalizeBookmarkURL validates and normalizes an http(s) bookmark URL.
+// On top of normalizeBookmarkURLLegacy, it strips known tracking query
+// parameters, stabilizes query parameter ordering, and normalizes trailing
+// slashes.
+func normalizeBookmarkURL(raw url.URL) (url.URL, error) {
+	u, err := normalizeBookmarkURLLegacy(raw)
+	if err != nil {
+		return url.URL{}, err
+	}
+
+	if u.RawQuery == "" {
+		u.ForceQuery = false
+	} else if parsedQuery, err := url.ParseQuery(u.RawQuery); err == nil {
+		u.ForceQuery = false
+		for key := range parsedQuery {
+			if isTrackingQueryParam(key) {
+				delete(parsedQuery, key)
+			}
+		}
+		if len(parsedQuery) == 0 {
+			u.RawQuery = ""
+		} else {
+			u.RawQuery = parsedQuery.Encode()
+		}
+	}
+
+	if u.RawPath == "" {
+		trimmed := strings.TrimRight(u.Path, "/")
+		if trimmed == "" {
+			u.Path = "/"
+		} else {
+			u.Path = trimmed
+		}
+	} else {
+		trimmedRaw := strings.TrimRight(u.RawPath, "/")
+		if trimmedRaw == "" {
+			u.Path = "/"
+			u.RawPath = ""
+		} else {
+			n := len(u.RawPath) - len(trimmedRaw)
+			if n > 0 && n <= len(u.Path) {
+				u.Path = u.Path[:len(u.Path)-n]
+			}
+			u.RawPath = trimmedRaw
+		}
+	}
+
+	return u, nil
+}
+
+// toggleTrailingSlash returns a copy of u with its trailing slash toggled
+// while preserving percent-encoded slashes in RawPath.
+func toggleTrailingSlash(raw url.URL) url.URL {
+	u := raw
+	if u.RawPath != "" {
+		if strings.HasSuffix(u.RawPath, "/") {
+			trimmedRaw := strings.TrimRight(u.RawPath, "/")
+			if trimmedRaw == "" {
+				u.Path = "/"
+				u.RawPath = ""
+			} else {
+				n := len(u.RawPath) - len(trimmedRaw)
+				if n > 0 && n <= len(u.Path) {
+					u.Path = u.Path[:len(u.Path)-n]
+				}
+				u.RawPath = trimmedRaw
+			}
+		} else {
+			u.Path += "/"
+			u.RawPath += "/"
+		}
+		return u
+	}
+
+	switch u.Path {
+	case "":
+		u.Path = "/"
+	case "/":
+		u.Path = ""
+	default:
+		if strings.HasSuffix(u.Path, "/") {
+			u.Path = strings.TrimRight(u.Path, "/")
+			if u.Path == "" {
+				u.Path = "/"
+			}
+		} else {
+			u.Path += "/"
+		}
+	}
+	return u
+}
+
+// bookmarkLookupURLs returns deduplicated candidate URL strings in stable
+// order covering normalized, legacy (#147), and their trailing-slash variants
+// so unmigrated rows differing only by a trailing slash are treated as identical.
+func bookmarkLookupURLs(legacy, normalized url.URL) []string {
+	normToggled := toggleTrailingSlash(normalized)
+	legacyToggled := toggleTrailingSlash(legacy)
+	candidates := []string{
+		normalized.String(),
+		legacy.String(),
+		normToggled.String(),
+		legacyToggled.String(),
+	}
+	seen := make(map[string]struct{}, len(candidates))
+	out := make([]string, 0, len(candidates))
+	for _, c := range candidates {
+		if _, ok := seen[c]; ok {
+			continue
+		}
+		seen[c] = struct{}{}
+		out = append(out, c)
+	}
+	return out
 }
 
 // textOrNull maps the empty string to NULL, the way pages and bookmarks store "none".
