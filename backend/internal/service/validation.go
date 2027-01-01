@@ -181,12 +181,12 @@ func isTrackingQueryParam(key string) bool {
 	return ok
 }
 
-// normalizeBookmarkURL validates and normalizes an http(s) bookmark URL.
-// It rejects non-http(s) schemes, empty hosts, and any userinfo, lowercases
-// scheme and host, drops empty or default ports (:80 / :443), keeps IPv6
-// brackets well-formed, strips known tracking query parameters and stabilizes
-// query parameter ordering, normalizes trailing slashes, and strips fragments.
-func normalizeBookmarkURL(raw url.URL) (url.URL, error) {
+// normalizeBookmarkURLLegacy applies the pre-#173 (#147) normalization rules:
+// rejecting non-http(s) schemes, empty hosts, and any userinfo, lowercasing
+// scheme and host, dropping empty or default ports (:80 / :443), keeping IPv6
+// brackets well-formed, and stripping fragments. It is kept so lookups against
+// existing unmigrated pages rows remain backward compatible.
+func normalizeBookmarkURLLegacy(raw url.URL) (url.URL, error) {
 	u := raw
 	scheme := strings.ToLower(u.Scheme)
 	if scheme != "http" && scheme != "https" {
@@ -212,6 +212,20 @@ func normalizeBookmarkURL(raw url.URL) (url.URL, error) {
 		u.Host = "[" + host + "]"
 	default:
 		u.Host = host
+	}
+	u.Fragment = ""
+	u.RawFragment = ""
+	return u, nil
+}
+
+// normalizeBookmarkURL validates and normalizes an http(s) bookmark URL.
+// On top of normalizeBookmarkURLLegacy, it strips known tracking query
+// parameters, stabilizes query parameter ordering, and normalizes trailing
+// slashes.
+func normalizeBookmarkURL(raw url.URL) (url.URL, error) {
+	u, err := normalizeBookmarkURLLegacy(raw)
+	if err != nil {
+		return url.URL{}, err
 	}
 
 	if u.RawQuery == "" {
@@ -251,8 +265,6 @@ func normalizeBookmarkURL(raw url.URL) (url.URL, error) {
 		}
 	}
 
-	u.Fragment = ""
-	u.RawFragment = ""
 	return u, nil
 }
 

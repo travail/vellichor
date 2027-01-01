@@ -7,6 +7,11 @@ RETURNING *;
 SELECT id FROM bookmarks
 WHERE user_id = @user_id AND page_id = @page_id;
 
+-- name: GetBookmarkIDByUserIDAndURL :one
+SELECT b.id FROM bookmarks b
+JOIN pages p ON p.id = b.page_id
+WHERE b.user_id = @user_id AND p.url = @url;
+
 -- name: GetBookmarkWithPageByIDAndUserIDForUpdate :one
 -- Same columns as GetBookmarkWithPageByIDAndUserID. FOR UPDATE OF b locks the
 -- bookmarks row only: pages rows are shared by every user who bookmarked the

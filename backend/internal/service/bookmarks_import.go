@@ -252,6 +252,10 @@ func (s *BookmarkService) importOne(ctx context.Context, userID uuid.UUID, c imp
 	if err != nil {
 		return importSkipped, false, errors.New("url must be an absolute http or https URL")
 	}
+	legacyNormalized, err := normalizeBookmarkURLLegacy(*parsedURL)
+	if err != nil {
+		return importSkipped, false, err
+	}
 	normalized, err := normalizeBookmarkURL(*parsedURL)
 	if err != nil {
 		return importSkipped, false, err
@@ -287,6 +291,14 @@ func (s *BookmarkService) importOne(ctx context.Context, userID uuid.UUID, c imp
 			UserID: userID,
 			Url:    normalized.String(),
 		})
+		if errors.Is(txErr, pgx.ErrNoRows) {
+			if legacyStr, normStr := legacyNormalized.String(), normalized.String(); legacyStr != normStr {
+				existing, txErr = q.GetBookmarkWithPageByUserIDAndURLForUpdate(ctx, db.GetBookmarkWithPageByUserIDAndURLForUpdateParams{
+					UserID: userID,
+					Url:    legacyStr,
+				})
+			}
+		}
 		if txErr == nil {
 			if onDup == DuplicateSkip {
 				outcome = importSkipped

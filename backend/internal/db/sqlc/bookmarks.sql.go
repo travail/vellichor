@@ -131,6 +131,24 @@ func (q *Queries) GetBookmarkIDByUserIDAndPageID(ctx context.Context, arg GetBoo
 	return id, err
 }
 
+const getBookmarkIDByUserIDAndURL = `-- name: GetBookmarkIDByUserIDAndURL :one
+SELECT b.id FROM bookmarks b
+JOIN pages p ON p.id = b.page_id
+WHERE b.user_id = $1 AND p.url = $2
+`
+
+type GetBookmarkIDByUserIDAndURLParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	Url    string    `json:"url"`
+}
+
+func (q *Queries) GetBookmarkIDByUserIDAndURL(ctx context.Context, arg GetBookmarkIDByUserIDAndURLParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getBookmarkIDByUserIDAndURL, arg.UserID, arg.Url)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getBookmarkWithPageByIDAndUserIDForUpdate = `-- name: GetBookmarkWithPageByIDAndUserIDForUpdate :one
 SELECT
     b.id                 AS bookmark_id,

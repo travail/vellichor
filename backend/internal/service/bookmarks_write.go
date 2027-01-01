@@ -16,6 +16,10 @@ import (
 // Create registers a URL for userID in a single transaction and schedules
 // asynchronous page metadata fetching when the page is still pending.
 func (s *BookmarkService) Create(ctx context.Context, userID uuid.UUID, req BookmarkInput) (Bookmark, error) {
+	legacyNormalized, err := normalizeBookmarkURLLegacy(req.URL)
+	if err != nil {
+		return Bookmark{}, invalidInput(err.Error())
+	}
 	normalized, err := normalizeBookmarkURL(req.URL)
 	if err != nil {
 		return Bookmark{}, invalidInput(err.Error())
@@ -23,6 +27,23 @@ func (s *BookmarkService) Create(ctx context.Context, userID uuid.UUID, req Book
 	input, err := parseBookmarkInput(req)
 	if err != nil {
 		return Bookmark{}, invalidInput(err.Error())
+	}
+
+	// Preserve 409 behavior for existing unmigrated rows that match the #147
+	// normalized form when re-submitted with the same legacy URL.
+	if legacyStr, normStr := legacyNormalized.String(), normalized.String(); legacyStr != normStr {
+		existingID, lookupErr := s.repo.GetBookmarkIDByUserIDAndURL(ctx, db.GetBookmarkIDByUserIDAndURLParams{
+			UserID: userID,
+			Url:    legacyStr,
+		})
+		switch {
+		case lookupErr == nil:
+			return Bookmark{}, &BookmarkAlreadyExistsError{ExistingBookmarkID: existingID}
+		case errors.Is(lookupErr, pgx.ErrNoRows):
+			// No legacy duplicate; continue with normalized URL.
+		default:
+			return Bookmark{}, lookupErr
+		}
 	}
 
 	var (
@@ -124,7 +145,10 @@ func (s *BookmarkService) Update(ctx context.Context, userID, bookmarkID uuid.UU
 		}
 		if req.URL.String() != pageURL.String() {
 			normalized, normErr := normalizeBookmarkURL(req.URL)
-			if normErr != nil || normalized.String() != pageURL.String() {
+			legacyNormalized, legacyErr := normalizeBookmarkURLLegacy(req.URL)
+			matchesNormalized := normErr == nil && normalized.String() == pageURL.String()
+			matchesLegacy := legacyErr == nil && legacyNormalized.String() == pageURL.String()
+			if !matchesNormalized && !matchesLegacy {
 				return ErrURLImmutable
 			}
 		}
