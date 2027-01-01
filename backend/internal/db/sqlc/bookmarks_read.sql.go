@@ -32,8 +32,12 @@ WHERE b.user_id = $1
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = $3))
   AND ($4::smallint IS NULL OR b.rate >= $4)
-  AND ($5::boolean IS NULL OR (b.read_at IS NOT NULL) = $5::boolean)
-  AND ($6::boolean IS NULL OR (b.archived_at IS NOT NULL) = $6::boolean)
+  AND ($5::boolean IS NULL
+       OR ($5::boolean IS TRUE AND b.read_at IS NOT NULL)
+       OR ($5::boolean IS FALSE AND b.read_at IS NULL))
+  AND ($6::boolean IS NULL
+       OR ($6::boolean IS TRUE AND b.archived_at IS NOT NULL)
+       OR ($6::boolean IS FALSE AND b.archived_at IS NULL))
   AND ($7::boolean IS NULL OR b.is_pinned = $7::boolean)
 `
 
@@ -237,8 +241,12 @@ WHERE b.user_id = $1
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = $3))
   AND ($4::smallint IS NULL OR b.rate >= $4)
-  AND ($5::boolean IS NULL OR (b.read_at IS NOT NULL) = $5::boolean)
-  AND ($6::boolean IS NULL OR (b.archived_at IS NOT NULL) = $6::boolean)
+  AND ($5::boolean IS NULL
+       OR ($5::boolean IS TRUE AND b.read_at IS NOT NULL)
+       OR ($5::boolean IS FALSE AND b.read_at IS NULL))
+  AND ($6::boolean IS NULL
+       OR ($6::boolean IS TRUE AND b.archived_at IS NOT NULL)
+       OR ($6::boolean IS FALSE AND b.archived_at IS NULL))
   AND ($7::boolean IS NULL OR b.is_pinned = $7::boolean)
 ORDER BY b.is_pinned DESC, b.created_at DESC, b.id DESC
 LIMIT $9 OFFSET $8

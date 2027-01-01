@@ -29,8 +29,12 @@ WHERE b.user_id = @user_id
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = sqlc.narg('tag')))
   AND (sqlc.narg('min_rate')::smallint IS NULL OR b.rate >= sqlc.narg('min_rate'))
-  AND (sqlc.narg('is_read')::boolean IS NULL OR (b.read_at IS NOT NULL) = sqlc.narg('is_read')::boolean)
-  AND (sqlc.narg('is_archived')::boolean IS NULL OR (b.archived_at IS NOT NULL) = sqlc.narg('is_archived')::boolean)
+  AND (sqlc.narg('is_read')::boolean IS NULL
+       OR (sqlc.narg('is_read')::boolean IS TRUE AND b.read_at IS NOT NULL)
+       OR (sqlc.narg('is_read')::boolean IS FALSE AND b.read_at IS NULL))
+  AND (sqlc.narg('is_archived')::boolean IS NULL
+       OR (sqlc.narg('is_archived')::boolean IS TRUE AND b.archived_at IS NOT NULL)
+       OR (sqlc.narg('is_archived')::boolean IS FALSE AND b.archived_at IS NULL))
   AND (sqlc.narg('is_pinned')::boolean IS NULL OR b.is_pinned = sqlc.narg('is_pinned')::boolean);
 
 -- name: ListBookmarksWithPageByUserID :many
@@ -72,8 +76,12 @@ WHERE b.user_id = @user_id
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = sqlc.narg('tag')))
   AND (sqlc.narg('min_rate')::smallint IS NULL OR b.rate >= sqlc.narg('min_rate'))
-  AND (sqlc.narg('is_read')::boolean IS NULL OR (b.read_at IS NOT NULL) = sqlc.narg('is_read')::boolean)
-  AND (sqlc.narg('is_archived')::boolean IS NULL OR (b.archived_at IS NOT NULL) = sqlc.narg('is_archived')::boolean)
+  AND (sqlc.narg('is_read')::boolean IS NULL
+       OR (sqlc.narg('is_read')::boolean IS TRUE AND b.read_at IS NOT NULL)
+       OR (sqlc.narg('is_read')::boolean IS FALSE AND b.read_at IS NULL))
+  AND (sqlc.narg('is_archived')::boolean IS NULL
+       OR (sqlc.narg('is_archived')::boolean IS TRUE AND b.archived_at IS NOT NULL)
+       OR (sqlc.narg('is_archived')::boolean IS FALSE AND b.archived_at IS NULL))
   AND (sqlc.narg('is_pinned')::boolean IS NULL OR b.is_pinned = sqlc.narg('is_pinned')::boolean)
 ORDER BY b.is_pinned DESC, b.created_at DESC, b.id DESC
 LIMIT @row_limit OFFSET @row_offset;

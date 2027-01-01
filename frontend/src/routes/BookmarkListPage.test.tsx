@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '../api/queryClient'
+import { ToastProvider } from '../components/ToastProvider'
 import { BookmarkListPage } from './BookmarkListPage'
 
 function renderAt(path: string) {
@@ -549,5 +550,34 @@ describe('BookmarkListPage', () => {
         }),
       ),
     )
+  })
+
+  it('shows an error toast alert when updating status fails', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/tags')) return tagList([])
+      if (url.startsWith('/api/bookmarks?')) {
+        return Response.json({
+          items: [{ ...item(1), readAt: null, archivedAt: null, isPinned: false }],
+          total: 1,
+        })
+      }
+      if (url === '/api/bookmarks/b1/status' && init?.method === 'PATCH') {
+        return Response.json({ message: 'status update failed' }, { status: 500 })
+      }
+      return Response.json({ message: 'unexpected' }, { status: 500 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const router = createMemoryRouter([{ path: '/', element: <BookmarkListPage /> }], { initialEntries: ['/'] })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Pin Title 1' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('status update failed')
   })
 })

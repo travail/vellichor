@@ -108,11 +108,31 @@ func TestBookmarkStatusLifecycleAndFilters(t *testing.T) {
 	}
 
 	// PUT /bookmarks/{id} must preserve existing readAt, archivedAt, and isPinned in DB and response.
+	setAllRes := patchStatusAs(t, h, owner, b1.ID, &api.BookmarkStatusInput{
+		IsRead:     api.NewOptBool(true),
+		IsArchived: api.NewOptBool(true),
+		IsPinned:   api.NewOptBool(true),
+	})
+	b1All, ok := setAllRes.(*api.Bookmark)
+	if !ok || !b1All.IsPinned.Or(false) || b1All.ReadAt.IsNull() || b1All.ArchivedAt.IsNull() {
+		t.Fatalf("expected all status fields set on b1, got %#v", setAllRes)
+	}
 	updateInput := bookmarkInput(t, f.url("1"), f.tag("updated"))
 	updateRes := updateAs(t, h, owner, b1.ID, updateInput)
 	b1Updated, ok := updateRes.(*api.Bookmark)
-	if !ok || !b1Updated.IsPinned.Or(false) {
-		t.Fatalf("PUT must preserve isPinned=true in response, got %#v", updateRes)
+	if !ok {
+		t.Fatalf("PUT failed: %#v", updateRes)
+	}
+	if !b1Updated.IsPinned.Or(false) || !b1Updated.ReadAt.Value.Equal(b1All.ReadAt.Value) || !b1Updated.ArchivedAt.Value.Equal(b1All.ArchivedAt.Value) {
+		t.Fatalf("PUT must preserve all status fields in response, got %#v (want readAt=%v archivedAt=%v pinned=true)", b1Updated, b1All.ReadAt.Value, b1All.ArchivedAt.Value)
+	}
+	getRes, err := h.GetBookmark(ownerCtx, api.GetBookmarkParams{ID: b1.ID})
+	if err != nil {
+		t.Fatalf("GetBookmark: %v", err)
+	}
+	b1Fetched, ok := getRes.(*api.Bookmark)
+	if !ok || !b1Fetched.IsPinned.Or(false) || !b1Fetched.ReadAt.Value.Equal(b1All.ReadAt.Value) || !b1Fetched.ArchivedAt.Value.Equal(b1All.ArchivedAt.Value) {
+		t.Fatalf("GET after PUT must preserve all status fields in DB, got %#v", getRes)
 	}
 
 	// Empty status input returns 400.

@@ -131,7 +131,7 @@ export function BookmarkListPage() {
       await queryClient.invalidateQueries({ queryKey: bookmarkKeys.all })
     },
     onError: (err) => {
-      showToast(asApiError(err).message)
+      showToast(asApiError(err).message, 'error')
     },
   })
 
