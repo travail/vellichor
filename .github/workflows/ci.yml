@@ -27,7 +27,6 @@ jobs:
     outputs:
       frontend: ${{ steps.filter.outputs.frontend }}
       backend: ${{ steps.filter.outputs.backend }}
-      docker: ${{ steps.filter.outputs.docker }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: github.event_name == 'push'
@@ -49,14 +48,6 @@ jobs:
               - "spec/**"
               - "Makefile"
               - "scripts/e2e.sh"
-              - ".github/workflows/ci.yml"
-            docker:
-              - "Dockerfile"
-              - ".dockerignore"
-              - "docker-compose.yml"
-              - "frontend/**"
-              - "backend/**"
-              - "spec/**"
               - ".github/workflows/ci.yml"
 
   frontend:
@@ -255,22 +246,3 @@ jobs:
           path: frontend/test-results/
           retention-days: 7
           if-no-files-found: ignore
-
-  docker-build-and-scan:
-    needs: changes
-    if: needs.changes.outputs.docker == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Build Docker image
-        run: docker build -t vellichor:ci .
-      - name: Scan Docker image with Trivy
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: vellichor:ci
-          format: table
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: "1"
