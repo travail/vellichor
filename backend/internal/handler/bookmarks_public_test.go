@@ -200,6 +200,11 @@ func TestListUserBookmarksHTTP(t *testing.T) {
 		if strings.Contains(string(body), f.url("secret")) {
 			t.Errorf("response leaks the private bookmark: %s", body)
 		}
+		for _, privateKey := range []string{`"note"`, `"readAt"`, `"archivedAt"`, `"isPinned"`} {
+			if strings.Contains(string(body), privateKey) {
+				t.Errorf("public response leaks private field %s: %s", privateKey, body)
+			}
+		}
 	})
 
 	t.Run("an unknown username responds 404 with an Error body", func(t *testing.T) {

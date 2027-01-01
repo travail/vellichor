@@ -15,9 +15,19 @@ import (
 )
 
 type bookmarkFilter struct {
-	q       pgtype.Text
-	tag     pgtype.Text
-	minRate pgtype.Int2
+	q          pgtype.Text
+	tag        pgtype.Text
+	minRate    pgtype.Int2
+	isRead     pgtype.Bool
+	isArchived pgtype.Bool
+	isPinned   pgtype.Bool
+}
+
+func boolFilter(v *bool) pgtype.Bool {
+	if v == nil {
+		return pgtype.Bool{}
+	}
+	return pgtype.Bool{Bool: *v, Valid: true}
 }
 
 func newBookmarkFilter(params ListBookmarksParams) (bookmarkFilter, error) {
@@ -41,6 +51,9 @@ func newBookmarkFilter(params ListBookmarksParams) (bookmarkFilter, error) {
 	if params.MinRate != nil {
 		f.minRate = pgtype.Int2{Int16: int16(*params.MinRate), Valid: true}
 	}
+	f.isRead = boolFilter(params.IsRead)
+	f.isArchived = boolFilter(params.IsArchived)
+	f.isPinned = boolFilter(params.IsPinned)
 	return f, nil
 }
 
@@ -54,10 +67,13 @@ func (s *BookmarkService) List(ctx context.Context, userID uuid.UUID, params Lis
 	}
 
 	total, err := s.repo.CountBookmarksByUserID(ctx, db.CountBookmarksByUserIDParams{
-		UserID:  userID,
-		Q:       filter.q,
-		Tag:     filter.tag,
-		MinRate: filter.minRate,
+		UserID:     userID,
+		Q:          filter.q,
+		Tag:        filter.tag,
+		MinRate:    filter.minRate,
+		IsRead:     filter.isRead,
+		IsArchived: filter.isArchived,
+		IsPinned:   filter.isPinned,
 	})
 	if err != nil {
 		return BookmarkList{}, err
@@ -68,12 +84,15 @@ func (s *BookmarkService) List(ctx context.Context, userID uuid.UUID, params Lis
 	}
 
 	rows, err := s.repo.ListBookmarksWithPageByUserID(ctx, db.ListBookmarksWithPageByUserIDParams{
-		UserID:    userID,
-		Q:         filter.q,
-		Tag:       filter.tag,
-		MinRate:   filter.minRate,
-		RowLimit:  limit,
-		RowOffset: offset,
+		UserID:     userID,
+		Q:          filter.q,
+		Tag:        filter.tag,
+		MinRate:    filter.minRate,
+		IsRead:     filter.isRead,
+		IsArchived: filter.isArchived,
+		IsPinned:   filter.isPinned,
+		RowLimit:   limit,
+		RowOffset:  offset,
 	})
 	if err != nil {
 		return BookmarkList{}, err
@@ -143,9 +162,12 @@ func (s *BookmarkService) ListPublic(ctx context.Context, params ListPublicBookm
 	if err != nil {
 		return BookmarkList{}, err
 	}
-	// The note is the owner's private memo and is never exposed in public views.
+	// The note and personal reading queue status are never exposed in public views.
 	for i := range res.Items {
 		res.Items[i].Note = nil
+		res.Items[i].ReadAt = nil
+		res.Items[i].ArchivedAt = nil
+		res.Items[i].IsPinned = false
 	}
 	return res, nil
 }

@@ -40,6 +40,7 @@ const (
 	SignInOperation                       OperationName = "SignIn"
 	SignUpOperation                       OperationName = "SignUp"
 	UpdateBookmarkOperation               OperationName = "UpdateBookmark"
+	UpdateBookmarkStatusOperation         OperationName = "UpdateBookmarkStatus"
 	UpdateMeOperation                     OperationName = "UpdateMe"
 	VerifyEmailOperation                  OperationName = "VerifyEmail"
 )

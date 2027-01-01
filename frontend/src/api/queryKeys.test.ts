@@ -10,16 +10,16 @@ import {
 } from './queryKeys'
 
 describe('queryKeys', () => {
-  it('builds hierarchical keys with normalized optional rate', () => {
+  it('builds hierarchical keys with normalized optional rate and tab', () => {
     expect(bookmarkKeys.list({ page: 1, limit: 20, q: 'go', tag: '' })).toEqual([
       'bookmarks',
       'list',
-      { page: 1, limit: 20, q: 'go', tag: '', rate: null },
+      { page: 1, limit: 20, q: 'go', tag: '', rate: null, tab: 'all' },
     ])
-    expect(bookmarkKeys.list({ page: 2, limit: 20, q: '', tag: 'web', rate: 5 })).toEqual([
+    expect(bookmarkKeys.list({ page: 2, limit: 20, q: '', tag: 'web', rate: 5, tab: 'unread' })).toEqual([
       'bookmarks',
       'list',
-      { page: 2, limit: 20, q: '', tag: 'web', rate: 5 },
+      { page: 2, limit: 20, q: '', tag: 'web', rate: 5, tab: 'unread' },
     ])
     expect(bookmarkKeys.detail('b1')).toEqual(['bookmarks', 'detail', 'b1'])
     expect(tagKeys.list('go')).toEqual(['tags', 'list', 'go'])

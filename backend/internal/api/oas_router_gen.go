@@ -47,6 +47,9 @@ var (
 	rn31AllowedHeaders = map[string]string{
 		"POST": "Authorization",
 	}
+	rn41AllowedHeaders = map[string]string{
+		"PATCH": "Authorization,Content-Type",
+	}
 	rn38AllowedHeaders = map[string]string{
 		"POST": "Content-Type",
 	}
@@ -550,31 +553,72 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 						return
 					}
 					switch elem[0] {
-					case '/': // Prefix: "/refresh-meta"
+					case '/': // Prefix: "/"
 
-						if l := len("/refresh-meta"); len(elem) >= l && elem[0:l] == "/refresh-meta" {
+						if l := len("/"); len(elem) >= l && elem[0:l] == "/" {
 							elem = elem[l:]
 						} else {
 							break
 						}
 
 						if len(elem) == 0 {
-							// Leaf node.
-							switch r.Method {
-							case "POST":
-								s.handleRefreshBookmarkMetaRequest([1]string{
-									args[0],
-								}, elemIsEscaped, w, r)
-							default:
-								s.notAllowed(w, r, notAllowedParams{
-									allowedMethods: "POST",
-									allowedHeaders: rn31AllowedHeaders,
-									acceptPost:     "",
-									acceptPatch:    "",
-								})
+							break
+						}
+						switch elem[0] {
+						case 'r': // Prefix: "refresh-meta"
+
+							if l := len("refresh-meta"); len(elem) >= l && elem[0:l] == "refresh-meta" {
+								elem = elem[l:]
+							} else {
+								break
 							}
 
-							return
+							if len(elem) == 0 {
+								// Leaf node.
+								switch r.Method {
+								case "POST":
+									s.handleRefreshBookmarkMetaRequest([1]string{
+										args[0],
+									}, elemIsEscaped, w, r)
+								default:
+									s.notAllowed(w, r, notAllowedParams{
+										allowedMethods: "POST",
+										allowedHeaders: rn31AllowedHeaders,
+										acceptPost:     "",
+										acceptPatch:    "",
+									})
+								}
+
+								return
+							}
+
+						case 's': // Prefix: "status"
+
+							if l := len("status"); len(elem) >= l && elem[0:l] == "status" {
+								elem = elem[l:]
+							} else {
+								break
+							}
+
+							if len(elem) == 0 {
+								// Leaf node.
+								switch r.Method {
+								case "PATCH":
+									s.handleUpdateBookmarkStatusRequest([1]string{
+										args[0],
+									}, elemIsEscaped, w, r)
+								default:
+									s.notAllowed(w, r, notAllowedParams{
+										allowedMethods: "PATCH",
+										allowedHeaders: rn41AllowedHeaders,
+										acceptPost:     "",
+										acceptPatch:    "application/json",
+									})
+								}
+
+								return
+							}
+
 						}
 
 					}
@@ -1587,29 +1631,68 @@ func (s *Server) FindPath(method string, u *url.URL) (r Route, _ bool) {
 						}
 					}
 					switch elem[0] {
-					case '/': // Prefix: "/refresh-meta"
+					case '/': // Prefix: "/"
 
-						if l := len("/refresh-meta"); len(elem) >= l && elem[0:l] == "/refresh-meta" {
+						if l := len("/"); len(elem) >= l && elem[0:l] == "/" {
 							elem = elem[l:]
 						} else {
 							break
 						}
 
 						if len(elem) == 0 {
-							// Leaf node.
-							switch method {
-							case "POST":
-								r.name = RefreshBookmarkMetaOperation
-								r.summary = "Schedule an asynchronous metadata refresh for the bookmark's page"
-								r.operationID = "refreshBookmarkMeta"
-								r.operationGroup = ""
-								r.pathPattern = "/bookmarks/{id}/refresh-meta"
-								r.args = args
-								r.count = 1
-								return r, true
-							default:
-								return
+							break
+						}
+						switch elem[0] {
+						case 'r': // Prefix: "refresh-meta"
+
+							if l := len("refresh-meta"); len(elem) >= l && elem[0:l] == "refresh-meta" {
+								elem = elem[l:]
+							} else {
+								break
 							}
+
+							if len(elem) == 0 {
+								// Leaf node.
+								switch method {
+								case "POST":
+									r.name = RefreshBookmarkMetaOperation
+									r.summary = "Schedule an asynchronous metadata refresh for the bookmark's page"
+									r.operationID = "refreshBookmarkMeta"
+									r.operationGroup = ""
+									r.pathPattern = "/bookmarks/{id}/refresh-meta"
+									r.args = args
+									r.count = 1
+									return r, true
+								default:
+									return
+								}
+							}
+
+						case 's': // Prefix: "status"
+
+							if l := len("status"); len(elem) >= l && elem[0:l] == "status" {
+								elem = elem[l:]
+							} else {
+								break
+							}
+
+							if len(elem) == 0 {
+								// Leaf node.
+								switch method {
+								case "PATCH":
+									r.name = UpdateBookmarkStatusOperation
+									r.summary = "Update bookmark reading queue status"
+									r.operationID = "updateBookmarkStatus"
+									r.operationGroup = ""
+									r.pathPattern = "/bookmarks/{id}/status"
+									r.args = args
+									r.count = 1
+									return r, true
+								default:
+									return
+								}
+							}
+
 						}
 
 					}

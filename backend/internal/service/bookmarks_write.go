@@ -76,6 +76,9 @@ func (s *BookmarkService) Create(ctx context.Context, userID uuid.UUID, req Book
 		customTitle:       bookmark.CustomTitle,
 		customDescription: bookmark.CustomDescription,
 		isPublic:          bookmark.IsPublic,
+		readAt:            bookmark.ReadAt,
+		archivedAt:        bookmark.ArchivedAt,
+		isPinned:          bookmark.IsPinned,
 		createdAt:         bookmark.CreatedAt,
 		updatedAt:         bookmark.UpdatedAt,
 		page:              page,
@@ -152,6 +155,9 @@ func (s *BookmarkService) Update(ctx context.Context, userID, bookmarkID uuid.UU
 		customTitle:       input.customTitle,
 		customDescription: input.customDescription,
 		isPublic:          req.IsPublic,
+		readAt:            row.ReadAt,
+		archivedAt:        row.ArchivedAt,
+		isPinned:          row.IsPinned,
 		createdAt:         row.BookmarkCreatedAt,
 		updatedAt:         updatedAt.updatedAt,
 		page: db.Page{
@@ -163,6 +169,34 @@ func (s *BookmarkService) Update(ctx context.Context, userID, bookmarkID uuid.UU
 			MetaStatus:  row.PageMetaStatus,
 		},
 	}, tagsToDomain(tags))
+}
+
+// UpdateStatus partially updates the owner-only reading queue flags of a
+// bookmark owned by userID. At least one field must be specified.
+func (s *BookmarkService) UpdateStatus(ctx context.Context, userID, bookmarkID uuid.UUID, req BookmarkStatusInput) (Bookmark, error) {
+	if req.IsRead == nil && req.IsArchived == nil && req.IsPinned == nil {
+		return Bookmark{}, invalidInput("at least one of isRead, isArchived, or isPinned is required")
+	}
+
+	r, err := s.repo.UpdateBookmarkStatus(ctx, db.UpdateBookmarkStatusParams{
+		ID:         bookmarkID,
+		UserID:     userID,
+		IsRead:     boolFilter(req.IsRead),
+		IsArchived: boolFilter(req.IsArchived),
+		IsPinned:   boolFilter(req.IsPinned),
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Bookmark{}, ErrBookmarkNotFound
+		}
+		return Bookmark{}, err
+	}
+
+	tagsByBookmark, err := s.tagsByBookmarkIDs(ctx, []uuid.UUID{r.BookmarkID})
+	if err != nil {
+		return Bookmark{}, err
+	}
+	return rowToDomain(db.ListBookmarksWithPageByUserIDRow(r), tagsByBookmark[r.BookmarkID])
 }
 
 // RefreshMeta schedules an asynchronous metadata refresh for the page of a

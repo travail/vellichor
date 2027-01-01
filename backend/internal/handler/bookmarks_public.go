@@ -26,9 +26,12 @@ func (h *Handler) ListUserBookmarks(ctx context.Context, params api.ListUserBook
 		}
 	}
 	res := bookmarkListToAPI(list)
-	// Omit the note key entirely in public responses.
+	// Omit private fields (note and personal reading queue status) in public responses.
 	for i := range res.Items {
 		res.Items[i].Note = api.OptNilString{}
+		res.Items[i].ReadAt = api.OptNilDateTime{}
+		res.Items[i].ArchivedAt = api.OptNilDateTime{}
+		res.Items[i].IsPinned = api.OptBool{}
 	}
 	return res, nil
 }

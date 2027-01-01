@@ -28,7 +28,10 @@ WHERE b.user_id = @user_id
   AND (sqlc.narg('tag')::text IS NULL OR EXISTS (
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = sqlc.narg('tag')))
-  AND (sqlc.narg('min_rate')::smallint IS NULL OR b.rate >= sqlc.narg('min_rate'));
+  AND (sqlc.narg('min_rate')::smallint IS NULL OR b.rate >= sqlc.narg('min_rate'))
+  AND (sqlc.narg('is_read')::boolean IS NULL OR (b.read_at IS NOT NULL) = sqlc.narg('is_read')::boolean)
+  AND (sqlc.narg('is_archived')::boolean IS NULL OR (b.archived_at IS NOT NULL) = sqlc.narg('is_archived')::boolean)
+  AND (sqlc.narg('is_pinned')::boolean IS NULL OR b.is_pinned = sqlc.narg('is_pinned')::boolean);
 
 -- name: ListBookmarksWithPageByUserID :many
 -- id is the tie-breaker so that pages stay stable when created_at collides.
@@ -40,6 +43,9 @@ SELECT
     b.custom_title,
     b.custom_description,
     b.is_public,
+    b.read_at,
+    b.archived_at,
+    b.is_pinned,
     b.created_at         AS bookmark_created_at,
     b.updated_at         AS bookmark_updated_at,
     p.id                 AS page_id,
@@ -66,7 +72,10 @@ WHERE b.user_id = @user_id
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = sqlc.narg('tag')))
   AND (sqlc.narg('min_rate')::smallint IS NULL OR b.rate >= sqlc.narg('min_rate'))
-ORDER BY b.created_at DESC, b.id DESC
+  AND (sqlc.narg('is_read')::boolean IS NULL OR (b.read_at IS NOT NULL) = sqlc.narg('is_read')::boolean)
+  AND (sqlc.narg('is_archived')::boolean IS NULL OR (b.archived_at IS NOT NULL) = sqlc.narg('is_archived')::boolean)
+  AND (sqlc.narg('is_pinned')::boolean IS NULL OR b.is_pinned = sqlc.narg('is_pinned')::boolean)
+ORDER BY b.is_pinned DESC, b.created_at DESC, b.id DESC
 LIMIT @row_limit OFFSET @row_offset;
 
 -- name: GetBookmarkWithPageByIDAndUserID :one
@@ -77,6 +86,9 @@ SELECT
     b.custom_title,
     b.custom_description,
     b.is_public,
+    b.read_at,
+    b.archived_at,
+    b.is_pinned,
     b.created_at         AS bookmark_created_at,
     b.updated_at         AS bookmark_updated_at,
     p.id                 AS page_id,
@@ -101,6 +113,9 @@ SELECT
     b.custom_title,
     b.custom_description,
     b.is_public,
+    b.read_at,
+    b.archived_at,
+    b.is_pinned,
     b.created_at         AS bookmark_created_at,
     b.updated_at         AS bookmark_updated_at,
     p.id                 AS page_id,

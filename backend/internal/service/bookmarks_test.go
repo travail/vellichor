@@ -385,12 +385,16 @@ func TestBookmarkServiceListPublicOmitsNote(t *testing.T) {
 		},
 		countPublicFn: func(ctx context.Context, userID uuid.UUID) (int64, error) { return 1, nil },
 		listPublicFn: func(ctx context.Context, arg db.ListPublicBookmarksWithPageByUserIDParams) ([]db.ListPublicBookmarksWithPageByUserIDRow, error) {
+			now := time.Now()
 			return []db.ListPublicBookmarksWithPageByUserIDRow{{
 				BookmarkID:        bid,
 				Note:              pgtype.Text{String: "secret", Valid: true},
 				IsPublic:          true,
-				BookmarkCreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
-				BookmarkUpdatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+				ReadAt:            pgtype.Timestamptz{Time: now, Valid: true},
+				ArchivedAt:        pgtype.Timestamptz{Time: now, Valid: true},
+				IsPinned:          true,
+				BookmarkCreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
+				BookmarkUpdatedAt: pgtype.Timestamptz{Time: now, Valid: true},
 				PageID:            uuid.New(),
 				PageUrl:           "https://example.com",
 			}}, nil
@@ -401,7 +405,7 @@ func TestBookmarkServiceListPublicOmitsNote(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListPublic: %v", err)
 	}
-	if len(res.Items) != 1 || res.Items[0].Note != nil {
-		t.Errorf("expected note to be omitted, got %+v", res.Items)
+	if len(res.Items) != 1 || res.Items[0].Note != nil || res.Items[0].ReadAt != nil || res.Items[0].ArchivedAt != nil || res.Items[0].IsPinned {
+		t.Errorf("expected note and status fields to be omitted, got %+v", res.Items)
 	}
 }

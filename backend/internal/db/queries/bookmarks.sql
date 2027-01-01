@@ -14,6 +14,9 @@ SELECT
     b.custom_title,
     b.custom_description,
     b.is_public,
+    b.read_at,
+    b.archived_at,
+    b.is_pinned,
     b.created_at         AS bookmark_created_at,
     b.updated_at         AS bookmark_updated_at,
     p.id                 AS page_id,
@@ -61,6 +64,46 @@ SET rate               = @rate,
     updated_at         = NOW()
 WHERE id = @id AND user_id = @user_id
 RETURNING updated_at;
+
+-- name: UpdateBookmarkStatus :one
+-- Updates owner-only reading queue flags (read_at, archived_at, is_pinned)
+-- and returns the bookmark joined with its page. Existing timestamps are
+-- preserved when setting is_read/is_archived to true.
+UPDATE bookmarks b
+SET read_at = CASE
+        WHEN sqlc.narg('is_read')::boolean IS NULL THEN b.read_at
+        WHEN sqlc.narg('is_read')::boolean THEN COALESCE(b.read_at, NOW())
+        ELSE NULL
+    END,
+    archived_at = CASE
+        WHEN sqlc.narg('is_archived')::boolean IS NULL THEN b.archived_at
+        WHEN sqlc.narg('is_archived')::boolean THEN COALESCE(b.archived_at, NOW())
+        ELSE NULL
+    END,
+    is_pinned = COALESCE(sqlc.narg('is_pinned')::boolean, b.is_pinned),
+    updated_at = NOW()
+FROM pages p
+WHERE b.id = @id
+  AND b.user_id = @user_id
+  AND p.id = b.page_id
+RETURNING
+    b.id                 AS bookmark_id,
+    b.rate,
+    b.note,
+    b.custom_title,
+    b.custom_description,
+    b.is_public,
+    b.read_at,
+    b.archived_at,
+    b.is_pinned,
+    b.created_at         AS bookmark_created_at,
+    b.updated_at         AS bookmark_updated_at,
+    p.id                 AS page_id,
+    p.url                AS page_url,
+    p.title              AS page_title,
+    p.description        AS page_description,
+    p.favicon_url        AS page_favicon_url,
+    p.meta_status        AS page_meta_status;
 
 -- name: DeleteBookmarkByIDAndUserID :execrows
 DELETE FROM bookmarks WHERE id = @id AND user_id = @user_id;

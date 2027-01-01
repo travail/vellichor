@@ -215,6 +215,12 @@ type Handler interface {
 	//
 	// PUT /bookmarks/{id}
 	UpdateBookmark(ctx context.Context, req *BookmarkInput, params UpdateBookmarkParams) (UpdateBookmarkRes, error)
+	// UpdateBookmarkStatus implements updateBookmarkStatus operation.
+	//
+	// Update bookmark reading queue status.
+	//
+	// PATCH /bookmarks/{id}/status
+	UpdateBookmarkStatus(ctx context.Context, req *BookmarkStatusInput, params UpdateBookmarkStatusParams) (UpdateBookmarkStatusRes, error)
 	// UpdateMe implements updateMe operation.
 	//
 	// Update the authenticated user's name.

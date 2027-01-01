@@ -17,6 +17,7 @@ type BookmarkRepository interface {
 	GetBookmarkWithPageByIDAndUserID(ctx context.Context, arg db.GetBookmarkWithPageByIDAndUserIDParams) (db.GetBookmarkWithPageByIDAndUserIDRow, error)
 	GetBookmarkWithPageByIDAndUserIDForUpdate(ctx context.Context, arg db.GetBookmarkWithPageByIDAndUserIDForUpdateParams) (db.GetBookmarkWithPageByIDAndUserIDForUpdateRow, error)
 	UpdateBookmarkRateNoteAndVisibility(ctx context.Context, arg db.UpdateBookmarkRateNoteAndVisibilityParams) (pgxTimestamptz, error)
+	UpdateBookmarkStatus(ctx context.Context, arg db.UpdateBookmarkStatusParams) (db.UpdateBookmarkStatusRow, error)
 	DeleteBookmarkByIDAndUserID(ctx context.Context, arg db.DeleteBookmarkByIDAndUserIDParams) (int64, error)
 	BulkUpdateBookmarkVisibility(ctx context.Context, arg db.BulkUpdateBookmarkVisibilityParams) (int64, error)
 	BulkDeleteBookmarks(ctx context.Context, arg db.BulkDeleteBookmarksParams) (int64, error)

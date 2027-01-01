@@ -53,6 +53,42 @@ func (h *Handler) UpdateBookmark(ctx context.Context, req *api.BookmarkInput, pa
 	return &res, nil
 }
 
+// UpdateBookmarkStatus partially updates owner-only reading queue flags of one bookmark.
+func (h *Handler) UpdateBookmarkStatus(ctx context.Context, req *api.BookmarkStatusInput, params api.UpdateBookmarkStatusParams) (api.UpdateBookmarkStatusRes, error) {
+	userID, err := requireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var in service.BookmarkStatusInput
+	if req.IsRead.IsSet() {
+		v := req.IsRead.Value
+		in.IsRead = &v
+	}
+	if req.IsArchived.IsSet() {
+		v := req.IsArchived.Value
+		in.IsArchived = &v
+	}
+	if req.IsPinned.IsSet() {
+		v := req.IsPinned.Value
+		in.IsPinned = &v
+	}
+
+	item, err := h.bookmarks.UpdateStatus(ctx, userID, params.ID, in)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrInvalidInput):
+			return apiError[api.UpdateBookmarkStatusBadRequest](ctx, errCodeInvalidRequest, err.Error()), nil
+		case errors.Is(err, service.ErrBookmarkNotFound):
+			return apiError[api.UpdateBookmarkStatusNotFound](ctx, errCodeNotFound, err.Error()), nil
+		default:
+			return nil, err
+		}
+	}
+	res := bookmarkToAPI(item)
+	return &res, nil
+}
+
 // RefreshBookmarkMeta schedules an asynchronous metadata refresh for one bookmark.
 func (h *Handler) RefreshBookmarkMeta(ctx context.Context, params api.RefreshBookmarkMetaParams) (api.RefreshBookmarkMetaRes, error) {
 	userID, err := requireUserID(ctx)

@@ -56,7 +56,7 @@ func (q *Queries) BulkUpdateBookmarkVisibility(ctx context.Context, arg BulkUpda
 const createBookmark = `-- name: CreateBookmark :one
 INSERT INTO bookmarks (id, user_id, page_id, rate, note, custom_title, custom_description, is_public)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, user_id, page_id, rate, is_public, created_at, updated_at, note, custom_title, custom_description
+RETURNING id, user_id, page_id, rate, is_public, created_at, updated_at, note, custom_title, custom_description, read_at, archived_at, is_pinned
 `
 
 type CreateBookmarkParams struct {
@@ -93,6 +93,9 @@ func (q *Queries) CreateBookmark(ctx context.Context, arg CreateBookmarkParams) 
 		&i.Note,
 		&i.CustomTitle,
 		&i.CustomDescription,
+		&i.ReadAt,
+		&i.ArchivedAt,
+		&i.IsPinned,
 	)
 	return i, err
 }
@@ -122,6 +125,9 @@ SELECT
     b.custom_title,
     b.custom_description,
     b.is_public,
+    b.read_at,
+    b.archived_at,
+    b.is_pinned,
     b.created_at         AS bookmark_created_at,
     b.updated_at         AS bookmark_updated_at,
     p.id                 AS page_id,
@@ -148,6 +154,9 @@ type GetBookmarkWithPageByIDAndUserIDForUpdateRow struct {
 	CustomTitle       pgtype.Text        `json:"custom_title"`
 	CustomDescription pgtype.Text        `json:"custom_description"`
 	IsPublic          bool               `json:"is_public"`
+	ReadAt            pgtype.Timestamptz `json:"read_at"`
+	ArchivedAt        pgtype.Timestamptz `json:"archived_at"`
+	IsPinned          bool               `json:"is_pinned"`
 	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
 	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
 	PageID            uuid.UUID          `json:"page_id"`
@@ -171,6 +180,9 @@ func (q *Queries) GetBookmarkWithPageByIDAndUserIDForUpdate(ctx context.Context,
 		&i.CustomTitle,
 		&i.CustomDescription,
 		&i.IsPublic,
+		&i.ReadAt,
+		&i.ArchivedAt,
+		&i.IsPinned,
 		&i.BookmarkCreatedAt,
 		&i.BookmarkUpdatedAt,
 		&i.PageID,
@@ -372,4 +384,104 @@ func (q *Queries) UpdateBookmarkRateNoteAndVisibility(ctx context.Context, arg U
 	var updated_at pgtype.Timestamptz
 	err := row.Scan(&updated_at)
 	return updated_at, err
+}
+
+const updateBookmarkStatus = `-- name: UpdateBookmarkStatus :one
+UPDATE bookmarks b
+SET read_at = CASE
+        WHEN $1::boolean IS NULL THEN b.read_at
+        WHEN $1::boolean THEN COALESCE(b.read_at, NOW())
+        ELSE NULL
+    END,
+    archived_at = CASE
+        WHEN $2::boolean IS NULL THEN b.archived_at
+        WHEN $2::boolean THEN COALESCE(b.archived_at, NOW())
+        ELSE NULL
+    END,
+    is_pinned = COALESCE($3::boolean, b.is_pinned),
+    updated_at = NOW()
+FROM pages p
+WHERE b.id = $4
+  AND b.user_id = $5
+  AND p.id = b.page_id
+RETURNING
+    b.id                 AS bookmark_id,
+    b.rate,
+    b.note,
+    b.custom_title,
+    b.custom_description,
+    b.is_public,
+    b.read_at,
+    b.archived_at,
+    b.is_pinned,
+    b.created_at         AS bookmark_created_at,
+    b.updated_at         AS bookmark_updated_at,
+    p.id                 AS page_id,
+    p.url                AS page_url,
+    p.title              AS page_title,
+    p.description        AS page_description,
+    p.favicon_url        AS page_favicon_url,
+    p.meta_status        AS page_meta_status
+`
+
+type UpdateBookmarkStatusParams struct {
+	IsRead     pgtype.Bool `json:"is_read"`
+	IsArchived pgtype.Bool `json:"is_archived"`
+	IsPinned   pgtype.Bool `json:"is_pinned"`
+	ID         uuid.UUID   `json:"id"`
+	UserID     uuid.UUID   `json:"user_id"`
+}
+
+type UpdateBookmarkStatusRow struct {
+	BookmarkID        uuid.UUID          `json:"bookmark_id"`
+	Rate              pgtype.Int2        `json:"rate"`
+	Note              pgtype.Text        `json:"note"`
+	CustomTitle       pgtype.Text        `json:"custom_title"`
+	CustomDescription pgtype.Text        `json:"custom_description"`
+	IsPublic          bool               `json:"is_public"`
+	ReadAt            pgtype.Timestamptz `json:"read_at"`
+	ArchivedAt        pgtype.Timestamptz `json:"archived_at"`
+	IsPinned          bool               `json:"is_pinned"`
+	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
+	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
+	PageID            uuid.UUID          `json:"page_id"`
+	PageUrl           string             `json:"page_url"`
+	PageTitle         pgtype.Text        `json:"page_title"`
+	PageDescription   pgtype.Text        `json:"page_description"`
+	PageFaviconUrl    pgtype.Text        `json:"page_favicon_url"`
+	PageMetaStatus    string             `json:"page_meta_status"`
+}
+
+// Updates owner-only reading queue flags (read_at, archived_at, is_pinned)
+// and returns the bookmark joined with its page. Existing timestamps are
+// preserved when setting is_read/is_archived to true.
+func (q *Queries) UpdateBookmarkStatus(ctx context.Context, arg UpdateBookmarkStatusParams) (UpdateBookmarkStatusRow, error) {
+	row := q.db.QueryRow(ctx, updateBookmarkStatus,
+		arg.IsRead,
+		arg.IsArchived,
+		arg.IsPinned,
+		arg.ID,
+		arg.UserID,
+	)
+	var i UpdateBookmarkStatusRow
+	err := row.Scan(
+		&i.BookmarkID,
+		&i.Rate,
+		&i.Note,
+		&i.CustomTitle,
+		&i.CustomDescription,
+		&i.IsPublic,
+		&i.ReadAt,
+		&i.ArchivedAt,
+		&i.IsPinned,
+		&i.BookmarkCreatedAt,
+		&i.BookmarkUpdatedAt,
+		&i.PageID,
+		&i.PageUrl,
+		&i.PageTitle,
+		&i.PageDescription,
+		&i.PageFaviconUrl,
+		&i.PageMetaStatus,
+	)
+	return i, err
 }

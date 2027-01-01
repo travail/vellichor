@@ -37,15 +37,16 @@ const (
 )
 
 var operationScopes = map[api.OperationName]string{
-	api.ListTagsOperation:            ScopeBookmarksRead,
-	api.ListBookmarksOperation:       ScopeBookmarksRead,
-	api.GetBookmarkOperation:         ScopeBookmarksRead,
-	api.ExportBookmarksOperation:     ScopeBookmarksRead,
-	api.CreateBookmarkOperation:      ScopeBookmarksWrite,
-	api.UpdateBookmarkOperation:      ScopeBookmarksWrite,
-	api.DeleteBookmarkOperation:      ScopeBookmarksWrite,
-	api.RefreshBookmarkMetaOperation: ScopeBookmarksWrite,
-	api.ImportBookmarksOperation:     ScopeBookmarksWrite,
+	api.ListTagsOperation:             ScopeBookmarksRead,
+	api.ListBookmarksOperation:        ScopeBookmarksRead,
+	api.GetBookmarkOperation:          ScopeBookmarksRead,
+	api.ExportBookmarksOperation:      ScopeBookmarksRead,
+	api.CreateBookmarkOperation:       ScopeBookmarksWrite,
+	api.UpdateBookmarkOperation:       ScopeBookmarksWrite,
+	api.UpdateBookmarkStatusOperation: ScopeBookmarksWrite,
+	api.DeleteBookmarkOperation:       ScopeBookmarksWrite,
+	api.RefreshBookmarkMetaOperation:  ScopeBookmarksWrite,
+	api.ImportBookmarksOperation:      ScopeBookmarksWrite,
 }
 
 // SecurityHandlerOption configures optional SecurityHandler behavior.

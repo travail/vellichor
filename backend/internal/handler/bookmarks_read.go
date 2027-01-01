@@ -31,6 +31,18 @@ func (h *Handler) ListBookmarks(ctx context.Context, params api.ListBookmarksPar
 		v := params.Rate.Value
 		req.MinRate = &v
 	}
+	if params.IsRead.IsSet() {
+		v := params.IsRead.Value
+		req.IsRead = &v
+	}
+	if params.IsArchived.IsSet() {
+		v := params.IsArchived.Value
+		req.IsArchived = &v
+	}
+	if params.IsPinned.IsSet() {
+		v := params.IsPinned.Value
+		req.IsPinned = &v
+	}
 
 	list, err := h.bookmarks.List(ctx, userID, req)
 	if err != nil {

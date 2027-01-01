@@ -54,6 +54,9 @@ type Bookmark struct {
 	CustomTitle       *string
 	CustomDescription *string
 	IsPublic          bool
+	ReadAt            *time.Time
+	ArchivedAt        *time.Time
+	IsPinned          bool
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 }
@@ -75,15 +78,26 @@ type BookmarkInput struct {
 	IsPublic          bool
 }
 
+// BookmarkStatusInput holds optional partial updates for a bookmark's reading
+// queue status. At least one field must be non-nil.
+type BookmarkStatusInput struct {
+	IsRead     *bool
+	IsArchived *bool
+	IsPinned   *bool
+}
+
 // ListBookmarksParams holds optional filters and pagination for listing a
 // user's own bookmarks. It uses a struct so cursor fields can be added later
 // without breaking callers.
 type ListBookmarksParams struct {
-	Q       *string
-	Tag     *string
-	MinRate *int
-	Page    int
-	Limit   int
+	Q          *string
+	Tag        *string
+	MinRate    *int
+	IsRead     *bool
+	IsArchived *bool
+	IsPinned   *bool
+	Page       int
+	Limit      int
 }
 
 // ListPublicBookmarksParams holds pagination for listing a user's public

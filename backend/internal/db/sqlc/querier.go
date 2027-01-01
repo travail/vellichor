@@ -137,6 +137,10 @@ type Querier interface {
 	UnlinkTagsFromBookmarks(ctx context.Context, arg UnlinkTagsFromBookmarksParams) ([]uuid.UUID, error)
 	// Updates the owner-scoped mutable fields of a bookmark. Tags live in bookmark_tags.
 	UpdateBookmarkRateNoteAndVisibility(ctx context.Context, arg UpdateBookmarkRateNoteAndVisibilityParams) (pgtype.Timestamptz, error)
+	// Updates owner-only reading queue flags (read_at, archived_at, is_pinned)
+	// and returns the bookmark joined with its page. Existing timestamps are
+	// preserved when setting is_read/is_archived to true.
+	UpdateBookmarkStatus(ctx context.Context, arg UpdateBookmarkStatusParams) (UpdateBookmarkStatusRow, error)
 	// Records a failed fetch attempt. Transitions to 'failed' immediately when
 	// @permanent is true or once attempts reach @max_attempts; otherwise keeps
 	// 'pending' and schedules the next retry using @backoff_seconds (1-indexed
