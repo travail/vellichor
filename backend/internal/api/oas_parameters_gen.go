@@ -309,6 +309,15 @@ type ListBookmarksParams struct {
 	Tag OptString `json:",omitempty,omitzero"`
 	// Minimum rate. Bookmarks without a rate are excluded.
 	Rate OptInt `json:",omitempty,omitzero"`
+	// Filter by read state. True returns read bookmarks only, false returns unread bookmarks only, and
+	// omitting returns both.
+	IsRead OptBool `json:",omitempty,omitzero"`
+	// Filter by archived state. True returns archived bookmarks only, false returns active (non-archived)
+	// bookmarks only, and omitting returns both.
+	IsArchived OptBool `json:",omitempty,omitzero"`
+	// Filter by pinned state. True returns pinned bookmarks only, false returns unpinned bookmarks only,
+	// and omitting returns both.
+	IsPinned OptBool `json:",omitempty,omitzero"`
 }
 
 func unpackListBookmarksParams(packed middleware.Parameters) (params ListBookmarksParams) {
@@ -355,6 +364,33 @@ func unpackListBookmarksParams(packed middleware.Parameters) (params ListBookmar
 		}
 		if v, ok := packed[key]; ok {
 			params.Rate = v.(OptInt)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "isRead",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.IsRead = v.(OptBool)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "isArchived",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.IsArchived = v.(OptBool)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "isPinned",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.IsPinned = v.(OptBool)
 		}
 	}
 	return params
@@ -702,6 +738,129 @@ func decodeListBookmarksParams(args [0]string, argsEscaped bool, r *http.Request
 	}(); err != nil {
 		return params, &ogenerrors.DecodeParamError{
 			Name: "rate",
+			In:   "query",
+			Err:  err,
+		}
+	}
+	// Decode query: isRead.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "isRead",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotIsReadVal bool
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToBool(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotIsReadVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.IsRead.SetTo(paramsDotIsReadVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "isRead",
+			In:   "query",
+			Err:  err,
+		}
+	}
+	// Decode query: isArchived.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "isArchived",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotIsArchivedVal bool
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToBool(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotIsArchivedVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.IsArchived.SetTo(paramsDotIsArchivedVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "isArchived",
+			In:   "query",
+			Err:  err,
+		}
+	}
+	// Decode query: isPinned.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "isPinned",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotIsPinnedVal bool
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToBool(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotIsPinnedVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.IsPinned.SetTo(paramsDotIsPinnedVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "isPinned",
 			In:   "query",
 			Err:  err,
 		}
@@ -1381,6 +1540,71 @@ func unpackUpdateBookmarkParams(packed middleware.Parameters) (params UpdateBook
 }
 
 func decodeUpdateBookmarkParams(args [1]string, argsEscaped bool, r *http.Request) (params UpdateBookmarkParams, _ error) {
+	// Decode path: id.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "id",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				val, err := d.DecodeValue()
+				if err != nil {
+					return err
+				}
+
+				c, err := conv.ToUUID(val)
+				if err != nil {
+					return err
+				}
+
+				params.ID = c
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "id",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
+// UpdateBookmarkStatusParams is parameters of updateBookmarkStatus operation.
+type UpdateBookmarkStatusParams struct {
+	ID uuid.UUID
+}
+
+func unpackUpdateBookmarkStatusParams(packed middleware.Parameters) (params UpdateBookmarkStatusParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "id",
+			In:   "path",
+		}
+		params.ID = packed[key].(uuid.UUID)
+	}
+	return params
+}
+
+func decodeUpdateBookmarkStatusParams(args [1]string, argsEscaped bool, r *http.Request) (params UpdateBookmarkStatusParams, _ error) {
 	// Decode path: id.
 	if err := func() error {
 		param := args[0]

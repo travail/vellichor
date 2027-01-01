@@ -13,13 +13,17 @@ export function BookmarkItem({
   bookmark,
   actions,
   showMetaStatus = false,
+  showStatus = false,
 }: {
   bookmark: Bookmark
   actions?: ReactNode
   showMetaStatus?: boolean
+  showStatus?: boolean
 }) {
-  const { page, tags, rate, note, isPublic, createdAt } = bookmark
+  const { page, tags, rate, note, isPublic, readAt, archivedAt, isPinned, createdAt } = bookmark
   const { displayTitle, hasTitle, displayDescription } = getBookmarkDisplay(bookmark)
+  const isUnread = readAt == null
+  const isArchived = archivedAt != null
 
   return (
     <article className="space-y-2 py-4">
@@ -48,6 +52,17 @@ export function BookmarkItem({
       <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
         <Rating rate={rate} />
         <span className="rounded border border-line-strong px-2 py-0.5">{isPublic ? 'Public' : 'Private'}</span>
+        {showStatus && isPinned && (
+          <span className="rounded border border-accent bg-surface-subtle px-2 py-0.5 font-medium text-ink">
+            Pinned
+          </span>
+        )}
+        {showStatus && isArchived && (
+          <span className="rounded border border-line-strong px-2 py-0.5">Archived</span>
+        )}
+        {showStatus && !isArchived && isUnread && (
+          <span className="rounded border border-line-strong px-2 py-0.5">Unread</span>
+        )}
         <time dateTime={createdAt}>{dateFormat.format(new Date(createdAt))}</time>
         {actions}
       </div>

@@ -33,6 +33,9 @@ type Bookmark struct {
 	Note              pgtype.Text        `json:"note"`
 	CustomTitle       pgtype.Text        `json:"custom_title"`
 	CustomDescription pgtype.Text        `json:"custom_description"`
+	ReadAt            pgtype.Timestamptz `json:"read_at"`
+	ArchivedAt        pgtype.Timestamptz `json:"archived_at"`
+	IsPinned          bool               `json:"is_pinned"`
 }
 
 type BookmarkTag struct {

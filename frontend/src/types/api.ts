@@ -502,6 +502,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/bookmarks/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update bookmark reading queue status */
+        patch: operations["updateBookmarkStatus"];
+        trace?: never;
+    };
     "/bookmarks/{id}/refresh-meta": {
         parameters: {
             query?: never;
@@ -608,10 +625,25 @@ export interface components {
             /** @description User-specific description override for this bookmark. Null when not set (display falls back to page.description). Unlike note, this is also returned by the public list (GET /bookmarks/@{username}). */
             customDescription?: string | null;
             isPublic: boolean;
+            /** @description Timestamp when the bookmark was marked read. Null when unread. Omitted by the public list (GET /bookmarks/@{username}). */
+            readAt?: string | null;
+            /** @description Timestamp when the bookmark was archived. Null when active. Omitted by the public list (GET /bookmarks/@{username}). */
+            archivedAt?: string | null;
+            /** @description Whether the bookmark is pinned to the top of the owner's list. Omitted by the public list (GET /bookmarks/@{username}). */
+            isPinned?: boolean;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        /** @description Partial update for owner-only reading queue status flags. At least one field must be provided. */
+        BookmarkStatusInput: {
+            /** @description When true, marks the bookmark as read (preserving an existing readAt timestamp). When false, clears readAt to null. */
+            isRead?: boolean;
+            /** @description When true, archives the bookmark (preserving an existing archivedAt timestamp). When false, clears archivedAt to null. */
+            isArchived?: boolean;
+            /** @description When true, pins the bookmark to the top of the owner's list. When false, unpins it. */
+            isPinned?: boolean;
         };
         BookmarkInput: {
             /** Format: uri */
@@ -1851,6 +1883,12 @@ export interface operations {
                 tag?: string;
                 /** @description Minimum rate. Bookmarks without a rate are excluded. */
                 rate?: number;
+                /** @description Filter by read state. True returns read bookmarks only, false returns unread bookmarks only, and omitting returns both. */
+                isRead?: boolean;
+                /** @description Filter by archived state. True returns archived bookmarks only, false returns active (non-archived) bookmarks only, and omitting returns both. */
+                isArchived?: boolean;
+                /** @description Filter by pinned state. True returns pinned bookmarks only, false returns unpinned bookmarks only, and omitting returns both. */
+                isPinned?: boolean;
             };
             header?: never;
             path?: never;
@@ -2406,6 +2444,68 @@ export interface operations {
                 };
             };
             /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateBookmarkStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookmarkStatusInput"];
+            };
+        };
+        responses: {
+            /** @description The updated bookmark */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bookmark"];
+                };
+            };
+            /** @description Bad request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Insufficient token scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Bookmark not found */
             404: {
                 headers: {
                     [name: string]: unknown;

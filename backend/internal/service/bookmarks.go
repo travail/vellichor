@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -62,6 +63,9 @@ type bookmarkRow struct {
 	customTitle       pgtype.Text
 	customDescription pgtype.Text
 	isPublic          bool
+	readAt            pgtype.Timestamptz
+	archivedAt        pgtype.Timestamptz
+	isPinned          bool
 	createdAt         pgtype.Timestamptz
 	updatedAt         pgtype.Timestamptz
 	page              db.Page
@@ -188,6 +192,9 @@ func rowToDomain(r db.ListBookmarksWithPageByUserIDRow, tags []Tag) (Bookmark, e
 		customTitle:       r.CustomTitle,
 		customDescription: r.CustomDescription,
 		isPublic:          r.IsPublic,
+		readAt:            r.ReadAt,
+		archivedAt:        r.ArchivedAt,
+		isPinned:          r.IsPinned,
 		createdAt:         r.BookmarkCreatedAt,
 		updatedAt:         r.BookmarkUpdatedAt,
 		page: db.Page{
@@ -210,12 +217,15 @@ func bookmarkToDomain(r bookmarkRow, tags []Tag) (Bookmark, error) {
 		tags = []Tag{}
 	}
 	res := Bookmark{
-		ID:        r.bookmarkID,
-		Page:      pageToDomain(r.page, *pageURL),
-		Tags:      tags,
-		IsPublic:  r.isPublic,
-		CreatedAt: r.createdAt.Time,
-		UpdatedAt: r.updatedAt.Time,
+		ID:         r.bookmarkID,
+		Page:       pageToDomain(r.page, *pageURL),
+		Tags:       tags,
+		IsPublic:   r.isPublic,
+		ReadAt:     timestamptzPtr(r.readAt),
+		ArchivedAt: timestamptzPtr(r.archivedAt),
+		IsPinned:   r.isPinned,
+		CreatedAt:  r.createdAt.Time,
+		UpdatedAt:  r.updatedAt.Time,
 	}
 	if r.rate.Valid {
 		v := int(r.rate.Int16)
@@ -248,5 +258,13 @@ func textPtr(t pgtype.Text) *string {
 		return nil
 	}
 	v := t.String
+	return &v
+}
+
+func timestamptzPtr(t pgtype.Timestamptz) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	v := t.Time
 	return &v
 }

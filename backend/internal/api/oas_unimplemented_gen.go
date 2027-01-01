@@ -322,6 +322,15 @@ func (UnimplementedHandler) UpdateBookmark(ctx context.Context, req *BookmarkInp
 	return r, ht.ErrNotImplemented
 }
 
+// UpdateBookmarkStatus implements updateBookmarkStatus operation.
+//
+// Update bookmark reading queue status.
+//
+// PATCH /bookmarks/{id}/status
+func (UnimplementedHandler) UpdateBookmarkStatus(ctx context.Context, req *BookmarkStatusInput, params UpdateBookmarkStatusParams) (r UpdateBookmarkStatusRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // UpdateMe implements updateMe operation.
 //
 // Update the authenticated user's name.

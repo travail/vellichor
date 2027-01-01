@@ -7,7 +7,21 @@ import type { BookmarkFilters } from '../api/bookmarks'
 const MAX_QUERY_LENGTH = 200
 const MAX_TAG_LENGTH = 100
 
+export type BookmarkTab = 'all' | 'unread' | 'archived'
+
 export const noFilters: BookmarkFilters = { q: '', tag: '' }
+
+export function parseTab(params: URLSearchParams): BookmarkTab {
+  const tab = params.get('tab')
+  if (tab === 'unread' || tab === 'archived') return tab
+  return 'all'
+}
+
+export function tabToApiFilters(tab: BookmarkTab): { isRead?: boolean; isArchived: boolean } {
+  if (tab === 'unread') return { isRead: false, isArchived: false }
+  if (tab === 'archived') return { isArchived: true }
+  return { isArchived: false }
+}
 
 export function parseFilters(params: URLSearchParams): BookmarkFilters {
   const rate = params.get('rate') ?? ''
@@ -23,8 +37,9 @@ export function hasFilters({ q, tag, rate }: BookmarkFilters): boolean {
 }
 
 /** The query string of the list URL, empty for the unfiltered first page. */
-export function toListSearch({ q, tag, rate }: BookmarkFilters, page = 1): string {
+export function toListSearch({ q, tag, rate }: BookmarkFilters, page = 1, tab: BookmarkTab = 'all'): string {
   const params = new URLSearchParams()
+  if (tab !== 'all') params.set('tab', tab)
   if (q) params.set('q', q)
   if (tag) params.set('tag', tag)
   if (rate) params.set('rate', String(rate))

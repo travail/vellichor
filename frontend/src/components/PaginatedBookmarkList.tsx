@@ -12,6 +12,7 @@ interface PaginatedBookmarkListProps {
   pageTo: (page: number) => To
   emptyMessage: string
   showMetaStatus?: boolean
+  showStatus?: boolean
   renderActions?: (bookmark: Bookmark) => ReactNode
   selection?: {
     selectedIds: ReadonlySet<string>
@@ -26,6 +27,7 @@ export function PaginatedBookmarkList({
   pageTo,
   emptyMessage,
   showMetaStatus = false,
+  showStatus = false,
   renderActions,
   selection,
 }: PaginatedBookmarkListProps) {
@@ -56,7 +58,12 @@ export function PaginatedBookmarkList({
                 />
               )}
               <div className={selection ? 'min-w-0 flex-1' : undefined}>
-                <BookmarkItem bookmark={bookmark} showMetaStatus={showMetaStatus} actions={renderActions?.(bookmark)} />
+                <BookmarkItem
+                  bookmark={bookmark}
+                  showMetaStatus={showMetaStatus}
+                  showStatus={showStatus}
+                  actions={renderActions?.(bookmark)}
+                />
               </div>
             </li>
           ))}

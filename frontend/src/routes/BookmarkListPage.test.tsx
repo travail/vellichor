@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '../api/queryClient'
+import { ToastProvider } from '../components/ToastProvider'
 import { BookmarkListPage } from './BookmarkListPage'
 
 function renderAt(path: string) {
@@ -75,7 +76,7 @@ describe('BookmarkListPage', () => {
 
     expect(screen.getByText('Loading…')).toBeInTheDocument()
     expect(await screen.findByText('No bookmarks yet.')).toBeInTheDocument()
-    expect(fetch.mock.calls[0][0]).toBe('/api/bookmarks?page=1&limit=20')
+    expect(fetch.mock.calls[0][0]).toBe('/api/bookmarks?page=1&limit=20&isArchived=false')
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
   })
 
@@ -91,7 +92,7 @@ describe('BookmarkListPage', () => {
 
     expect(await screen.findByRole('link', { name: 'Title 21' })).toBeInTheDocument()
     expect(router.state.location.search).toBe('?page=2')
-    expect(fetch.mock.calls[1][0]).toBe('/api/bookmarks?page=2&limit=20')
+    expect(fetch.mock.calls[1][0]).toBe('/api/bookmarks?page=2&limit=20&isArchived=false')
     expect(screen.getByRole('link', { name: 'Previous' })).toHaveAttribute('href', '/')
   })
 
@@ -131,7 +132,7 @@ describe('BookmarkListPage', () => {
     renderAt(`/?page=${page}`)
 
     await screen.findByText('No bookmarks yet.')
-    expect(fetch.mock.calls[0][0]).toBe('/api/bookmarks?page=1&limit=20')
+    expect(fetch.mock.calls[0][0]).toBe('/api/bookmarks?page=1&limit=20&isArchived=false')
   })
 
   it('shows an error and retries', async () => {
@@ -157,7 +158,7 @@ describe('BookmarkListPage', () => {
     renderAt('/?q=a+b&tag=go&rate=3&page=2')
 
     expect(await screen.findByRole('link', { name: 'Title 21' })).toBeInTheDocument()
-    expect(fetch.mock.calls[0][0]).toBe('/api/bookmarks?page=2&limit=20&q=a+b&tag=go&rate=3')
+    expect(fetch.mock.calls[0][0]).toBe('/api/bookmarks?page=2&limit=20&q=a+b&tag=go&rate=3&isArchived=false')
     expect(searchBox()).toHaveValue('a b')
     expect(screen.getByRole('combobox', { name: 'Tag' })).toHaveValue('go')
     expect(screen.getByRole('combobox', { name: 'Minimum rating' })).toHaveValue('3')
@@ -191,8 +192,8 @@ describe('BookmarkListPage', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
     expect(searchBox()).toHaveValue('go ')
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-      '/api/bookmarks?page=2&limit=20',
-      '/api/bookmarks?page=1&limit=20&q=go',
+      '/api/bookmarks?page=2&limit=20&isArchived=false',
+      '/api/bookmarks?page=1&limit=20&q=go&isArchived=false',
     ])
   })
 
@@ -464,5 +465,119 @@ describe('BookmarkListPage', () => {
     await screen.findByRole('link', { name: 'Title 2' })
     expect(screen.getByText('0 selected')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('switches between All, Unread, and Archived tabs while preserving active tab on Clear', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.startsWith('/api/tags')) return tagList([])
+      return Response.json({ items: [], total: 0 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const router = renderAt('/?q=go&page=2')
+    expect(await screen.findByText('No bookmarks match.')).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith('/api/bookmarks?page=2&limit=20&q=go&isArchived=false', expect.anything())
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Unread' }))
+    expect(router.state.location.search).toBe('?tab=unread&q=go')
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/bookmarks?page=1&limit=20&q=go&isRead=false&isArchived=false',
+        expect.anything(),
+      ),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(router.state.location.search).toBe('?tab=unread')
+    expect(await screen.findByText('No unread bookmarks.')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Archived' }))
+    expect(router.state.location.search).toBe('?tab=archived')
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith('/api/bookmarks?page=1&limit=20&isArchived=true', expect.anything()),
+    )
+    expect(await screen.findByText('No archived bookmarks.')).toBeInTheDocument()
+  })
+
+  it('toggles pin, read, and archived status via PATCH /bookmarks/{id}/status', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/tags')) return tagList([])
+      if (url.startsWith('/api/bookmarks?')) {
+        return Response.json({
+          items: [{ ...item(1), readAt: null, archivedAt: null, isPinned: false }],
+          total: 1,
+        })
+      }
+      if (url === '/api/bookmarks/b1/status' && init?.method === 'PATCH') {
+        return Response.json({ ...item(1), readAt: '2026-01-03T00:00:00Z', archivedAt: null, isPinned: true })
+      }
+      return Response.json({ message: 'unexpected' }, { status: 500 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderAt('/')
+    await screen.findByRole('link', { name: 'Title 1' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pin Title 1' }))
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/bookmarks/b1/status',
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({ isPinned: true }),
+        }),
+      ),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mark read Title 1' }))
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/bookmarks/b1/status',
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({ isRead: true }),
+        }),
+      ),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archive Title 1' }))
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/bookmarks/b1/status',
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({ isArchived: true }),
+        }),
+      ),
+    )
+  })
+
+  it('shows an error toast alert when updating status fails', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/tags')) return tagList([])
+      if (url.startsWith('/api/bookmarks?')) {
+        return Response.json({
+          items: [{ ...item(1), readAt: null, archivedAt: null, isPinned: false }],
+          total: 1,
+        })
+      }
+      if (url === '/api/bookmarks/b1/status' && init?.method === 'PATCH') {
+        return Response.json({ message: 'status update failed' }, { status: 500 })
+      }
+      return Response.json({ message: 'unexpected' }, { status: 500 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const router = createMemoryRouter([{ path: '/', element: <BookmarkListPage /> }], { initialEntries: ['/'] })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Pin Title 1' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('status update failed')
   })
 })

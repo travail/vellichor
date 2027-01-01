@@ -32,13 +32,23 @@ WHERE b.user_id = $1
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = $3))
   AND ($4::smallint IS NULL OR b.rate >= $4)
+  AND ($5::boolean IS NULL
+       OR ($5::boolean IS TRUE AND b.read_at IS NOT NULL)
+       OR ($5::boolean IS FALSE AND b.read_at IS NULL))
+  AND ($6::boolean IS NULL
+       OR ($6::boolean IS TRUE AND b.archived_at IS NOT NULL)
+       OR ($6::boolean IS FALSE AND b.archived_at IS NULL))
+  AND ($7::boolean IS NULL OR b.is_pinned = $7::boolean)
 `
 
 type CountBookmarksByUserIDParams struct {
-	UserID  uuid.UUID   `json:"user_id"`
-	Q       pgtype.Text `json:"q"`
-	Tag     pgtype.Text `json:"tag"`
-	MinRate pgtype.Int2 `json:"min_rate"`
+	UserID     uuid.UUID   `json:"user_id"`
+	Q          pgtype.Text `json:"q"`
+	Tag        pgtype.Text `json:"tag"`
+	MinRate    pgtype.Int2 `json:"min_rate"`
+	IsRead     pgtype.Bool `json:"is_read"`
+	IsArchived pgtype.Bool `json:"is_archived"`
+	IsPinned   pgtype.Bool `json:"is_pinned"`
 }
 
 // The filter conditions must stay identical to ListBookmarksWithPageByUserID so
@@ -58,6 +68,9 @@ func (q *Queries) CountBookmarksByUserID(ctx context.Context, arg CountBookmarks
 		arg.Q,
 		arg.Tag,
 		arg.MinRate,
+		arg.IsRead,
+		arg.IsArchived,
+		arg.IsPinned,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -83,6 +96,9 @@ SELECT
     b.custom_title,
     b.custom_description,
     b.is_public,
+    b.read_at,
+    b.archived_at,
+    b.is_pinned,
     b.created_at         AS bookmark_created_at,
     b.updated_at         AS bookmark_updated_at,
     p.id                 AS page_id,
@@ -108,6 +124,9 @@ type GetBookmarkWithPageByIDAndUserIDRow struct {
 	CustomTitle       pgtype.Text        `json:"custom_title"`
 	CustomDescription pgtype.Text        `json:"custom_description"`
 	IsPublic          bool               `json:"is_public"`
+	ReadAt            pgtype.Timestamptz `json:"read_at"`
+	ArchivedAt        pgtype.Timestamptz `json:"archived_at"`
+	IsPinned          bool               `json:"is_pinned"`
 	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
 	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
 	PageID            uuid.UUID          `json:"page_id"`
@@ -128,6 +147,9 @@ func (q *Queries) GetBookmarkWithPageByIDAndUserID(ctx context.Context, arg GetB
 		&i.CustomTitle,
 		&i.CustomDescription,
 		&i.IsPublic,
+		&i.ReadAt,
+		&i.ArchivedAt,
+		&i.IsPinned,
 		&i.BookmarkCreatedAt,
 		&i.BookmarkUpdatedAt,
 		&i.PageID,
@@ -190,6 +212,9 @@ SELECT
     b.custom_title,
     b.custom_description,
     b.is_public,
+    b.read_at,
+    b.archived_at,
+    b.is_pinned,
     b.created_at         AS bookmark_created_at,
     b.updated_at         AS bookmark_updated_at,
     p.id                 AS page_id,
@@ -216,17 +241,27 @@ WHERE b.user_id = $1
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = $3))
   AND ($4::smallint IS NULL OR b.rate >= $4)
-ORDER BY b.created_at DESC, b.id DESC
-LIMIT $6 OFFSET $5
+  AND ($5::boolean IS NULL
+       OR ($5::boolean IS TRUE AND b.read_at IS NOT NULL)
+       OR ($5::boolean IS FALSE AND b.read_at IS NULL))
+  AND ($6::boolean IS NULL
+       OR ($6::boolean IS TRUE AND b.archived_at IS NOT NULL)
+       OR ($6::boolean IS FALSE AND b.archived_at IS NULL))
+  AND ($7::boolean IS NULL OR b.is_pinned = $7::boolean)
+ORDER BY b.is_pinned DESC, b.created_at DESC, b.id DESC
+LIMIT $9 OFFSET $8
 `
 
 type ListBookmarksWithPageByUserIDParams struct {
-	UserID    uuid.UUID   `json:"user_id"`
-	Q         pgtype.Text `json:"q"`
-	Tag       pgtype.Text `json:"tag"`
-	MinRate   pgtype.Int2 `json:"min_rate"`
-	RowOffset int32       `json:"row_offset"`
-	RowLimit  int32       `json:"row_limit"`
+	UserID     uuid.UUID   `json:"user_id"`
+	Q          pgtype.Text `json:"q"`
+	Tag        pgtype.Text `json:"tag"`
+	MinRate    pgtype.Int2 `json:"min_rate"`
+	IsRead     pgtype.Bool `json:"is_read"`
+	IsArchived pgtype.Bool `json:"is_archived"`
+	IsPinned   pgtype.Bool `json:"is_pinned"`
+	RowOffset  int32       `json:"row_offset"`
+	RowLimit   int32       `json:"row_limit"`
 }
 
 type ListBookmarksWithPageByUserIDRow struct {
@@ -236,6 +271,9 @@ type ListBookmarksWithPageByUserIDRow struct {
 	CustomTitle       pgtype.Text        `json:"custom_title"`
 	CustomDescription pgtype.Text        `json:"custom_description"`
 	IsPublic          bool               `json:"is_public"`
+	ReadAt            pgtype.Timestamptz `json:"read_at"`
+	ArchivedAt        pgtype.Timestamptz `json:"archived_at"`
+	IsPinned          bool               `json:"is_pinned"`
 	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
 	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
 	PageID            uuid.UUID          `json:"page_id"`
@@ -254,6 +292,9 @@ func (q *Queries) ListBookmarksWithPageByUserID(ctx context.Context, arg ListBoo
 		arg.Q,
 		arg.Tag,
 		arg.MinRate,
+		arg.IsRead,
+		arg.IsArchived,
+		arg.IsPinned,
 		arg.RowOffset,
 		arg.RowLimit,
 	)
@@ -271,6 +312,9 @@ func (q *Queries) ListBookmarksWithPageByUserID(ctx context.Context, arg ListBoo
 			&i.CustomTitle,
 			&i.CustomDescription,
 			&i.IsPublic,
+			&i.ReadAt,
+			&i.ArchivedAt,
+			&i.IsPinned,
 			&i.BookmarkCreatedAt,
 			&i.BookmarkUpdatedAt,
 			&i.PageID,
@@ -298,6 +342,9 @@ SELECT
     b.custom_title,
     b.custom_description,
     b.is_public,
+    b.read_at,
+    b.archived_at,
+    b.is_pinned,
     b.created_at         AS bookmark_created_at,
     b.updated_at         AS bookmark_updated_at,
     p.id                 AS page_id,
@@ -326,6 +373,9 @@ type ListPublicBookmarksWithPageByUserIDRow struct {
 	CustomTitle       pgtype.Text        `json:"custom_title"`
 	CustomDescription pgtype.Text        `json:"custom_description"`
 	IsPublic          bool               `json:"is_public"`
+	ReadAt            pgtype.Timestamptz `json:"read_at"`
+	ArchivedAt        pgtype.Timestamptz `json:"archived_at"`
+	IsPinned          bool               `json:"is_pinned"`
 	BookmarkCreatedAt pgtype.Timestamptz `json:"bookmark_created_at"`
 	BookmarkUpdatedAt pgtype.Timestamptz `json:"bookmark_updated_at"`
 	PageID            uuid.UUID          `json:"page_id"`
@@ -353,6 +403,9 @@ func (q *Queries) ListPublicBookmarksWithPageByUserID(ctx context.Context, arg L
 			&i.CustomTitle,
 			&i.CustomDescription,
 			&i.IsPublic,
+			&i.ReadAt,
+			&i.ArchivedAt,
+			&i.IsPinned,
 			&i.BookmarkCreatedAt,
 			&i.BookmarkUpdatedAt,
 			&i.PageID,

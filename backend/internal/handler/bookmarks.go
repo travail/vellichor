@@ -40,8 +40,19 @@ func bookmarkToAPI(b service.Bookmark) api.Bookmark {
 		Page:      pageToAPI(b.Page),
 		Tags:      tags,
 		IsPublic:  b.IsPublic,
+		IsPinned:  api.NewOptBool(b.IsPinned),
 		CreatedAt: b.CreatedAt,
 		UpdatedAt: b.UpdatedAt,
+	}
+	if b.ReadAt != nil {
+		res.ReadAt = api.NewOptNilDateTime(*b.ReadAt)
+	} else {
+		res.ReadAt.SetToNull()
+	}
+	if b.ArchivedAt != nil {
+		res.ArchivedAt = api.NewOptNilDateTime(*b.ArchivedAt)
+	} else {
+		res.ArchivedAt.SetToNull()
 	}
 	if b.Rate != nil {
 		res.Rate = api.NewOptNilInt(*b.Rate)

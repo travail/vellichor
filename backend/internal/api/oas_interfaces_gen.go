@@ -137,6 +137,10 @@ type UpdateBookmarkRes interface {
 	updateBookmarkRes()
 }
 
+type UpdateBookmarkStatusRes interface {
+	updateBookmarkStatusRes()
+}
+
 type UpdateMeRes interface {
 	updateMeRes()
 }

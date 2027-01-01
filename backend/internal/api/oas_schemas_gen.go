@@ -314,8 +314,17 @@ type Bookmark struct {
 	// /bookmarks/@{username}).
 	CustomDescription OptNilString `json:"customDescription"`
 	IsPublic          bool         `json:"isPublic"`
-	CreatedAt         time.Time    `json:"createdAt"`
-	UpdatedAt         time.Time    `json:"updatedAt"`
+	// Timestamp when the bookmark was marked read. Null when unread. Omitted by the public list (GET
+	// /bookmarks/@{username}).
+	ReadAt OptNilDateTime `json:"readAt"`
+	// Timestamp when the bookmark was archived. Null when active. Omitted by the public list (GET
+	// /bookmarks/@{username}).
+	ArchivedAt OptNilDateTime `json:"archivedAt"`
+	// Whether the bookmark is pinned to the top of the owner's list. Omitted by the public list (GET
+	// /bookmarks/@{username}).
+	IsPinned  OptBool   `json:"isPinned"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // GetID returns the value of ID.
@@ -356,6 +365,21 @@ func (s *Bookmark) GetCustomDescription() OptNilString {
 // GetIsPublic returns the value of IsPublic.
 func (s *Bookmark) GetIsPublic() bool {
 	return s.IsPublic
+}
+
+// GetReadAt returns the value of ReadAt.
+func (s *Bookmark) GetReadAt() OptNilDateTime {
+	return s.ReadAt
+}
+
+// GetArchivedAt returns the value of ArchivedAt.
+func (s *Bookmark) GetArchivedAt() OptNilDateTime {
+	return s.ArchivedAt
+}
+
+// GetIsPinned returns the value of IsPinned.
+func (s *Bookmark) GetIsPinned() OptBool {
+	return s.IsPinned
 }
 
 // GetCreatedAt returns the value of CreatedAt.
@@ -408,6 +432,21 @@ func (s *Bookmark) SetIsPublic(val bool) {
 	s.IsPublic = val
 }
 
+// SetReadAt sets the value of ReadAt.
+func (s *Bookmark) SetReadAt(val OptNilDateTime) {
+	s.ReadAt = val
+}
+
+// SetArchivedAt sets the value of ArchivedAt.
+func (s *Bookmark) SetArchivedAt(val OptNilDateTime) {
+	s.ArchivedAt = val
+}
+
+// SetIsPinned sets the value of IsPinned.
+func (s *Bookmark) SetIsPinned(val OptBool) {
+	s.IsPinned = val
+}
+
 // SetCreatedAt sets the value of CreatedAt.
 func (s *Bookmark) SetCreatedAt(val time.Time) {
 	s.CreatedAt = val
@@ -418,10 +457,11 @@ func (s *Bookmark) SetUpdatedAt(val time.Time) {
 	s.UpdatedAt = val
 }
 
-func (*Bookmark) createBookmarkRes()      {}
-func (*Bookmark) getBookmarkRes()         {}
-func (*Bookmark) refreshBookmarkMetaRes() {}
-func (*Bookmark) updateBookmarkRes()      {}
+func (*Bookmark) createBookmarkRes()       {}
+func (*Bookmark) getBookmarkRes()          {}
+func (*Bookmark) refreshBookmarkMetaRes()  {}
+func (*Bookmark) updateBookmarkRes()       {}
+func (*Bookmark) updateBookmarkStatusRes() {}
 
 // Merged schema.
 // Ref: #/components/schemas/BookmarkConflictError
@@ -909,6 +949,49 @@ func (s *BookmarkList) SetTotal(val int) {
 
 func (*BookmarkList) listBookmarksRes()     {}
 func (*BookmarkList) listUserBookmarksRes() {}
+
+// Partial update for owner-only reading queue status flags. At least one field must be provided.
+// Ref: #/components/schemas/BookmarkStatusInput
+type BookmarkStatusInput struct {
+	// When true, marks the bookmark as read (preserving an existing readAt timestamp). When false, clears
+	// readAt to null.
+	IsRead OptBool `json:"isRead"`
+	// When true, archives the bookmark (preserving an existing archivedAt timestamp). When false, clears
+	// archivedAt to null.
+	IsArchived OptBool `json:"isArchived"`
+	// When true, pins the bookmark to the top of the owner's list. When false, unpins it.
+	IsPinned OptBool `json:"isPinned"`
+}
+
+// GetIsRead returns the value of IsRead.
+func (s *BookmarkStatusInput) GetIsRead() OptBool {
+	return s.IsRead
+}
+
+// GetIsArchived returns the value of IsArchived.
+func (s *BookmarkStatusInput) GetIsArchived() OptBool {
+	return s.IsArchived
+}
+
+// GetIsPinned returns the value of IsPinned.
+func (s *BookmarkStatusInput) GetIsPinned() OptBool {
+	return s.IsPinned
+}
+
+// SetIsRead sets the value of IsRead.
+func (s *BookmarkStatusInput) SetIsRead(val OptBool) {
+	s.IsRead = val
+}
+
+// SetIsArchived sets the value of IsArchived.
+func (s *BookmarkStatusInput) SetIsArchived(val OptBool) {
+	s.IsArchived = val
+}
+
+// SetIsPinned sets the value of IsPinned.
+func (s *BookmarkStatusInput) SetIsPinned(val OptBool) {
+	s.IsPinned = val
+}
 
 // Ref: #/components/schemas/BulkBookmarkDeleteInput
 type BulkBookmarkDeleteInput struct {
@@ -3049,6 +3132,22 @@ func (*UpdateBookmarkForbidden) updateBookmarkRes() {}
 type UpdateBookmarkNotFound Error
 
 func (*UpdateBookmarkNotFound) updateBookmarkRes() {}
+
+type UpdateBookmarkStatusBadRequest Error
+
+func (*UpdateBookmarkStatusBadRequest) updateBookmarkStatusRes() {}
+
+type UpdateBookmarkStatusForbidden Error
+
+func (*UpdateBookmarkStatusForbidden) updateBookmarkStatusRes() {}
+
+type UpdateBookmarkStatusNotFound Error
+
+func (*UpdateBookmarkStatusNotFound) updateBookmarkStatusRes() {}
+
+type UpdateBookmarkStatusUnauthorized Error
+
+func (*UpdateBookmarkStatusUnauthorized) updateBookmarkStatusRes() {}
 
 type UpdateBookmarkUnauthorized Error
 

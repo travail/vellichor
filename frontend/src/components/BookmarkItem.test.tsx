@@ -101,4 +101,53 @@ describe('BookmarkItem', () => {
     expect(screen.queryByRole('link', { name: 'Suspicious' })).not.toBeInTheDocument()
     expect(screen.getByText('Suspicious')).toBeInTheDocument()
   })
+
+  it('shows status badges only when showStatus is enabled', () => {
+    const { rerender } = render(
+      <BookmarkItem
+        bookmark={{
+          ...bookmark,
+          isPinned: true,
+          readAt: null,
+          archivedAt: null,
+        }}
+      />,
+    )
+
+    expect(screen.queryByText('Pinned')).not.toBeInTheDocument()
+    expect(screen.queryByText('Unread')).not.toBeInTheDocument()
+    expect(screen.queryByText('Archived')).not.toBeInTheDocument()
+
+    rerender(
+      <BookmarkItem
+        showStatus
+        bookmark={{
+          ...bookmark,
+          isPinned: true,
+          readAt: null,
+          archivedAt: null,
+        }}
+      />,
+    )
+
+    expect(screen.getByText('Pinned')).toBeInTheDocument()
+    expect(screen.getByText('Unread')).toBeInTheDocument()
+    expect(screen.queryByText('Archived')).not.toBeInTheDocument()
+
+    rerender(
+      <BookmarkItem
+        showStatus
+        bookmark={{
+          ...bookmark,
+          isPinned: false,
+          readAt: '2026-01-03T00:00:00Z',
+          archivedAt: '2026-01-04T00:00:00Z',
+        }}
+      />,
+    )
+
+    expect(screen.queryByText('Pinned')).not.toBeInTheDocument()
+    expect(screen.queryByText('Unread')).not.toBeInTheDocument()
+    expect(screen.getByText('Archived')).toBeInTheDocument()
+  })
 })

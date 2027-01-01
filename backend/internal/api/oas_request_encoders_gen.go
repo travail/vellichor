@@ -306,6 +306,20 @@ func encodeUpdateBookmarkRequest(
 	return nil
 }
 
+func encodeUpdateBookmarkStatusRequest(
+	req *BookmarkStatusInput,
+	r *http.Request,
+) error {
+	const contentType = "application/json"
+	e := new(jx.Encoder)
+	{
+		req.Encode(e)
+	}
+	encoded := e.Bytes()
+	ht.SetBody(r, bytes.NewReader(encoded), contentType)
+	return nil
+}
+
 func encodeUpdateMeRequest(
 	req *UpdateUsernameInput,
 	r *http.Request,
