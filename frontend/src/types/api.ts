@@ -1881,14 +1881,28 @@ export interface operations {
                 q?: string;
                 /** @description Exact tag name (case-sensitive). Leading and trailing whitespace is ignored and a blank value is the same as omitting it. A value containing invalid UTF-8 or a control character is rejected with 400. */
                 tag?: string;
+                /** @description Filter by multiple exact tag names (case-sensitive). Combined according to tagMode (AND by default). Blank items are ignored and duplicates are removed. Any item containing invalid UTF-8 or a control character is rejected with 400. */
+                tags?: string[];
+                /** @description Combination mode for tags filter. "and" requires all specified tags; "or" requires at least one of them. */
+                tagMode?: "and" | "or";
+                /** @description Filter by whether a bookmark has no tags. True returns untagged bookmarks only, false returns tagged bookmarks only, and omitting returns both. */
+                untagged?: boolean;
                 /** @description Minimum rate. Bookmarks without a rate are excluded. */
                 rate?: number;
+                /** @description Filter by visibility. True returns public bookmarks only, false returns private bookmarks only, and omitting returns both. */
+                isPublic?: boolean;
                 /** @description Filter by read state. True returns read bookmarks only, false returns unread bookmarks only, and omitting returns both. */
                 isRead?: boolean;
                 /** @description Filter by archived state. True returns archived bookmarks only, false returns active (non-archived) bookmarks only, and omitting returns both. */
                 isArchived?: boolean;
                 /** @description Filter by pinned state. True returns pinned bookmarks only, false returns unpinned bookmarks only, and omitting returns both. */
                 isPinned?: boolean;
+                /** @description Filter by page metadata fetch status. */
+                metaStatus?: "pending" | "fetched" | "failed";
+                /** @description Exact case-insensitive host match against the bookmarked URL (excluding port and userinfo; IPv6 hosts use bracketed form such as [::1]). Leading and trailing whitespace is ignored and a blank value is treated as omitted. Invalid UTF-8 or control characters are rejected with 400. */
+                domain?: string;
+                /** @description Sort order. Pinned bookmarks always stay first; rate sorts place unrated bookmarks last. */
+                sort?: "created_desc" | "created_asc" | "updated_desc" | "updated_asc" | "rate_desc" | "rate_asc";
             };
             header?: never;
             path?: never;

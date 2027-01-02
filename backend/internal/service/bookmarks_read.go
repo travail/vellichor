@@ -17,10 +17,17 @@ import (
 type bookmarkFilter struct {
 	q          pgtype.Text
 	tag        pgtype.Text
+	tags       []string
+	tagMode    string
+	untagged   pgtype.Bool
 	minRate    pgtype.Int2
+	isPublic   pgtype.Bool
 	isRead     pgtype.Bool
 	isArchived pgtype.Bool
 	isPinned   pgtype.Bool
+	metaStatus pgtype.Text
+	domain     pgtype.Text
+	sortBy     string
 }
 
 func boolFilter(v *bool) pgtype.Bool {
@@ -31,7 +38,10 @@ func boolFilter(v *bool) pgtype.Bool {
 }
 
 func newBookmarkFilter(params ListBookmarksParams) (bookmarkFilter, error) {
-	var f bookmarkFilter
+	f := bookmarkFilter{
+		tagMode: "and",
+		sortBy:  "created_desc",
+	}
 	if params.Q != nil {
 		if q := strings.TrimSpace(*params.Q); q != "" {
 			if !utf8.ValidString(q) || strings.ContainsRune(q, 0) {
@@ -48,12 +58,58 @@ func newBookmarkFilter(params ListBookmarksParams) (bookmarkFilter, error) {
 			f.tag = pgtype.Text{String: tag, Valid: true}
 		}
 	}
+	if len(params.Tags) > 0 {
+		tags, err := normalizeFilterTagNames(params.Tags)
+		if err != nil {
+			return f, invalidInput(err.Error())
+		}
+		if len(tags) > 0 {
+			f.tags = tags
+		}
+	}
+	if params.TagMode != "" {
+		switch params.TagMode {
+		case "and", "or":
+			f.tagMode = params.TagMode
+		default:
+			return f, invalidInput("tagMode must be 'and' or 'or'")
+		}
+	}
+	f.untagged = boolFilter(params.Untagged)
 	if params.MinRate != nil {
 		f.minRate = pgtype.Int2{Int16: int16(*params.MinRate), Valid: true}
 	}
+	f.isPublic = boolFilter(params.IsPublic)
 	f.isRead = boolFilter(params.IsRead)
 	f.isArchived = boolFilter(params.IsArchived)
 	f.isPinned = boolFilter(params.IsPinned)
+	if params.MetaStatus != nil {
+		switch *params.MetaStatus {
+		case "pending", "fetched", "failed":
+			f.metaStatus = pgtype.Text{String: *params.MetaStatus, Valid: true}
+		default:
+			return f, invalidInput("metaStatus must be 'pending', 'fetched', or 'failed'")
+		}
+	}
+	if params.Domain != nil {
+		if !utf8.ValidString(*params.Domain) || strings.IndexFunc(*params.Domain, unicode.IsControl) >= 0 {
+			return f, invalidInput("domain must be valid UTF-8 without control characters")
+		}
+		if domain := strings.ToLower(strings.TrimSpace(*params.Domain)); domain != "" {
+			if utf8.RuneCountInString(domain) > maxDomainLength {
+				return f, invalidInput("domain must be at most 255 characters")
+			}
+			f.domain = pgtype.Text{String: domain, Valid: true}
+		}
+	}
+	if params.Sort != "" {
+		switch params.Sort {
+		case "created_desc", "created_asc", "updated_desc", "updated_asc", "rate_desc", "rate_asc":
+			f.sortBy = params.Sort
+		default:
+			return f, invalidInput("sort must be one of created_desc, created_asc, updated_desc, updated_asc, rate_desc, rate_asc")
+		}
+	}
 	return f, nil
 }
 
@@ -70,10 +126,16 @@ func (s *BookmarkService) List(ctx context.Context, userID uuid.UUID, params Lis
 		UserID:     userID,
 		Q:          filter.q,
 		Tag:        filter.tag,
+		Tags:       filter.tags,
+		TagMode:    filter.tagMode,
+		Untagged:   filter.untagged,
 		MinRate:    filter.minRate,
+		IsPublic:   filter.isPublic,
 		IsRead:     filter.isRead,
 		IsArchived: filter.isArchived,
 		IsPinned:   filter.isPinned,
+		MetaStatus: filter.metaStatus,
+		Domain:     filter.domain,
 	})
 	if err != nil {
 		return BookmarkList{}, err
@@ -87,10 +149,17 @@ func (s *BookmarkService) List(ctx context.Context, userID uuid.UUID, params Lis
 		UserID:     userID,
 		Q:          filter.q,
 		Tag:        filter.tag,
+		Tags:       filter.tags,
+		TagMode:    filter.tagMode,
+		Untagged:   filter.untagged,
 		MinRate:    filter.minRate,
+		IsPublic:   filter.isPublic,
 		IsRead:     filter.isRead,
 		IsArchived: filter.isArchived,
 		IsPinned:   filter.isPinned,
+		MetaStatus: filter.metaStatus,
+		Domain:     filter.domain,
+		SortBy:     filter.sortBy,
 		RowLimit:   limit,
 		RowOffset:  offset,
 	})

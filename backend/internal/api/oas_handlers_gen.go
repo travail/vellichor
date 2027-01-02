@@ -3617,9 +3617,25 @@ func (s *Server) handleListBookmarksRequest(args [0]string, argsEscaped bool, w 
 					In:   "query",
 				}: params.Tag,
 				{
+					Name: "tags",
+					In:   "query",
+				}: params.Tags,
+				{
+					Name: "tagMode",
+					In:   "query",
+				}: params.TagMode,
+				{
+					Name: "untagged",
+					In:   "query",
+				}: params.Untagged,
+				{
 					Name: "rate",
 					In:   "query",
 				}: params.Rate,
+				{
+					Name: "isPublic",
+					In:   "query",
+				}: params.IsPublic,
 				{
 					Name: "isRead",
 					In:   "query",
@@ -3632,6 +3648,18 @@ func (s *Server) handleListBookmarksRequest(args [0]string, argsEscaped bool, w 
 					Name: "isPinned",
 					In:   "query",
 				}: params.IsPinned,
+				{
+					Name: "metaStatus",
+					In:   "query",
+				}: params.MetaStatus,
+				{
+					Name: "domain",
+					In:   "query",
+				}: params.Domain,
+				{
+					Name: "sort",
+					In:   "query",
+				}: params.Sort,
 			},
 			Raw: r,
 		}

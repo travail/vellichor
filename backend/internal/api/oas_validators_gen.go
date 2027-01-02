@@ -1281,6 +1281,49 @@ func (s ImportBookmarksReqOnDuplicate) Validate() error {
 	}
 }
 
+func (s ListBookmarksMetaStatus) Validate() error {
+	switch s {
+	case "pending":
+		return nil
+	case "fetched":
+		return nil
+	case "failed":
+		return nil
+	default:
+		return errors.Errorf("invalid value: %v", s)
+	}
+}
+
+func (s ListBookmarksSort) Validate() error {
+	switch s {
+	case "created_desc":
+		return nil
+	case "created_asc":
+		return nil
+	case "updated_desc":
+		return nil
+	case "updated_asc":
+		return nil
+	case "rate_desc":
+		return nil
+	case "rate_asc":
+		return nil
+	default:
+		return errors.Errorf("invalid value: %v", s)
+	}
+}
+
+func (s ListBookmarksTagMode) Validate() error {
+	switch s {
+	case "and":
+		return nil
+	case "or":
+		return nil
+	default:
+		return errors.Errorf("invalid value: %v", s)
+	}
+}
+
 func (s ListManagedTagsSort) Validate() error {
 	switch s {
 	case "name":

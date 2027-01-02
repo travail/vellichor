@@ -5,7 +5,7 @@ import { asApiError } from '../api/asApiError'
 import { ApiError } from '../api/client'
 import { bookmarkKeys, invalidateBookmarksQueries, tagKeys } from '../api/queryKeys'
 import { deleteTag, listManagedTags, mergeTags, renameTag, type ManagedTag, type TagSort } from '../api/tags'
-import { toListSearch } from '../components/bookmarkFilters'
+import { noFilters, toListSearch } from '../components/bookmarkFilters'
 import { validateTagName } from '../components/bookmarkForm'
 import { ErrorNotice } from '../components/ErrorNotice'
 import { useToast } from '../components/toast-context'
@@ -234,7 +234,7 @@ export function TagManagementPage() {
                   className="h-4 w-4 rounded border-line-strong"
                 />
                 <Link
-                  to={`/${toListSearch({ q: '', tag: tag.name })}`}
+                  to={`/${toListSearch({ ...noFilters, tags: [tag.name] })}`}
                   className="font-medium break-all underline"
                 >
                   {tag.name}

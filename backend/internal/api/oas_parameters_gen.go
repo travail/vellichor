@@ -3,6 +3,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 
@@ -307,8 +308,21 @@ type ListBookmarksParams struct {
 	// Exact tag name (case-sensitive). Leading and trailing whitespace is ignored and a blank value is the
 	// same as omitting it. A value containing invalid UTF-8 or a control character is rejected with 400.
 	Tag OptString `json:",omitempty,omitzero"`
+	// Filter by multiple exact tag names (case-sensitive). Combined according to tagMode (AND by default).
+	// Blank items are ignored and duplicates are removed. Any item containing invalid UTF-8 or a control
+	// character is rejected with 400.
+	Tags []string `json:",omitempty"`
+	// Combination mode for tags filter. "and" requires all specified tags; "or" requires at least one of
+	// them.
+	TagMode OptListBookmarksTagMode `json:",omitempty,omitzero"`
+	// Filter by whether a bookmark has no tags. True returns untagged bookmarks only, false returns tagged
+	// bookmarks only, and omitting returns both.
+	Untagged OptBool `json:",omitempty,omitzero"`
 	// Minimum rate. Bookmarks without a rate are excluded.
 	Rate OptInt `json:",omitempty,omitzero"`
+	// Filter by visibility. True returns public bookmarks only, false returns private bookmarks only, and
+	// omitting returns both.
+	IsPublic OptBool `json:",omitempty,omitzero"`
 	// Filter by read state. True returns read bookmarks only, false returns unread bookmarks only, and
 	// omitting returns both.
 	IsRead OptBool `json:",omitempty,omitzero"`
@@ -318,6 +332,14 @@ type ListBookmarksParams struct {
 	// Filter by pinned state. True returns pinned bookmarks only, false returns unpinned bookmarks only,
 	// and omitting returns both.
 	IsPinned OptBool `json:",omitempty,omitzero"`
+	// Filter by page metadata fetch status.
+	MetaStatus OptListBookmarksMetaStatus `json:",omitempty,omitzero"`
+	// Exact case-insensitive host match against the bookmarked URL (excluding port and userinfo; IPv6
+	// hosts use bracketed form such as [::1]). Leading and trailing whitespace is ignored and a blank
+	// value is treated as omitted. Invalid UTF-8 or control characters are rejected with 400.
+	Domain OptString `json:",omitempty,omitzero"`
+	// Sort order. Pinned bookmarks always stay first; rate sorts place unrated bookmarks last.
+	Sort OptListBookmarksSort `json:",omitempty,omitzero"`
 }
 
 func unpackListBookmarksParams(packed middleware.Parameters) (params ListBookmarksParams) {
@@ -359,11 +381,47 @@ func unpackListBookmarksParams(packed middleware.Parameters) (params ListBookmar
 	}
 	{
 		key := middleware.ParameterKey{
+			Name: "tags",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.Tags = v.([]string)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "tagMode",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.TagMode = v.(OptListBookmarksTagMode)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "untagged",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.Untagged = v.(OptBool)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
 			Name: "rate",
 			In:   "query",
 		}
 		if v, ok := packed[key]; ok {
 			params.Rate = v.(OptInt)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "isPublic",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.IsPublic = v.(OptBool)
 		}
 	}
 	{
@@ -391,6 +449,33 @@ func unpackListBookmarksParams(packed middleware.Parameters) (params ListBookmar
 		}
 		if v, ok := packed[key]; ok {
 			params.IsPinned = v.(OptBool)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "metaStatus",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.MetaStatus = v.(OptListBookmarksMetaStatus)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "domain",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.Domain = v.(OptString)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "sort",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.Sort = v.(OptListBookmarksSort)
 		}
 	}
 	return params
@@ -676,6 +761,196 @@ func decodeListBookmarksParams(args [0]string, argsEscaped bool, r *http.Request
 			Err:  err,
 		}
 	}
+	// Decode query: tags.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "tags",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				return d.DecodeArray(func(d uri.Decoder) error {
+					var paramsDotTagsVal string
+					if err := func() error {
+						val, err := d.DecodeValue()
+						if err != nil {
+							return err
+						}
+
+						c, err := conv.ToString(val)
+						if err != nil {
+							return err
+						}
+
+						paramsDotTagsVal = c
+						return nil
+					}(); err != nil {
+						return err
+					}
+					params.Tags = append(params.Tags, paramsDotTagsVal)
+					return nil
+				})
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if params.Tags == nil {
+					return nil // optional
+				}
+				if err := (validate.Array{
+					MinLength:    0,
+					MinLengthSet: false,
+					MaxLength:    50,
+					MaxLengthSet: true,
+				}).ValidateLength(len(params.Tags)); err != nil {
+					return errors.Wrap(err, "array")
+				}
+				var failures []validate.FieldError
+				for i, elem := range params.Tags {
+					if err := func() error {
+						if err := (validate.String{
+							MinLength:     0,
+							MinLengthSet:  false,
+							MaxLength:     100,
+							MaxLengthSet:  true,
+							Email:         false,
+							Hostname:      false,
+							Regex:         nil,
+							MinNumeric:    0,
+							MinNumericSet: false,
+							MaxNumeric:    0,
+							MaxNumericSet: false,
+						}).Validate(string(elem)); err != nil {
+							return errors.Wrap(err, "string")
+						}
+						return nil
+					}(); err != nil {
+						failures = append(failures, validate.FieldError{
+							Name:  fmt.Sprintf("[%d]", i),
+							Error: err,
+						})
+					}
+				}
+				if len(failures) > 0 {
+					return &validate.Error{Fields: failures}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "tags",
+			In:   "query",
+			Err:  err,
+		}
+	}
+	// Set default value for query: tagMode.
+	{
+		val := ListBookmarksTagMode("and")
+		params.TagMode.SetTo(val)
+	}
+	// Decode query: tagMode.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "tagMode",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotTagModeVal ListBookmarksTagMode
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotTagModeVal = ListBookmarksTagMode(c)
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.TagMode.SetTo(paramsDotTagModeVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.TagMode.Get(); ok {
+					if err := func() error {
+						if err := value.Validate(); err != nil {
+							return err
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "tagMode",
+			In:   "query",
+			Err:  err,
+		}
+	}
+	// Decode query: untagged.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "untagged",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotUntaggedVal bool
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToBool(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotUntaggedVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.Untagged.SetTo(paramsDotUntaggedVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "untagged",
+			In:   "query",
+			Err:  err,
+		}
+	}
 	// Decode query: rate.
 	if err := func() error {
 		cfg := uri.QueryParameterDecodingConfig{
@@ -738,6 +1013,47 @@ func decodeListBookmarksParams(args [0]string, argsEscaped bool, r *http.Request
 	}(); err != nil {
 		return params, &ogenerrors.DecodeParamError{
 			Name: "rate",
+			In:   "query",
+			Err:  err,
+		}
+	}
+	// Decode query: isPublic.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "isPublic",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotIsPublicVal bool
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToBool(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotIsPublicVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.IsPublic.SetTo(paramsDotIsPublicVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "isPublic",
 			In:   "query",
 			Err:  err,
 		}
@@ -861,6 +1177,191 @@ func decodeListBookmarksParams(args [0]string, argsEscaped bool, r *http.Request
 	}(); err != nil {
 		return params, &ogenerrors.DecodeParamError{
 			Name: "isPinned",
+			In:   "query",
+			Err:  err,
+		}
+	}
+	// Decode query: metaStatus.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "metaStatus",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotMetaStatusVal ListBookmarksMetaStatus
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotMetaStatusVal = ListBookmarksMetaStatus(c)
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.MetaStatus.SetTo(paramsDotMetaStatusVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.MetaStatus.Get(); ok {
+					if err := func() error {
+						if err := value.Validate(); err != nil {
+							return err
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "metaStatus",
+			In:   "query",
+			Err:  err,
+		}
+	}
+	// Decode query: domain.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "domain",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotDomainVal string
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotDomainVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.Domain.SetTo(paramsDotDomainVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.Domain.Get(); ok {
+					if err := func() error {
+						if err := (validate.String{
+							MinLength:     0,
+							MinLengthSet:  false,
+							MaxLength:     255,
+							MaxLengthSet:  true,
+							Email:         false,
+							Hostname:      false,
+							Regex:         nil,
+							MinNumeric:    0,
+							MinNumericSet: false,
+							MaxNumeric:    0,
+							MaxNumericSet: false,
+						}).Validate(string(value)); err != nil {
+							return errors.Wrap(err, "string")
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "domain",
+			In:   "query",
+			Err:  err,
+		}
+	}
+	// Set default value for query: sort.
+	{
+		val := ListBookmarksSort("created_desc")
+		params.Sort.SetTo(val)
+	}
+	// Decode query: sort.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "sort",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotSortVal ListBookmarksSort
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotSortVal = ListBookmarksSort(c)
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.Sort.SetTo(paramsDotSortVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.Sort.Get(); ok {
+					if err := func() error {
+						if err := value.Validate(); err != nil {
+							return err
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "sort",
 			In:   "query",
 			Err:  err,
 		}

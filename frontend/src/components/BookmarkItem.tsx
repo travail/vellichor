@@ -14,11 +14,13 @@ export function BookmarkItem({
   actions,
   showMetaStatus = false,
   showStatus = false,
+  onTagClick,
 }: {
   bookmark: Bookmark
   actions?: ReactNode
   showMetaStatus?: boolean
   showStatus?: boolean
+  onTagClick?: (tagName: string) => void
 }) {
   const { page, tags, rate, note, isPublic, readAt, archivedAt, isPinned, createdAt } = bookmark
   const { displayTitle, hasTitle, displayDescription } = getBookmarkDisplay(bookmark)
@@ -47,7 +49,7 @@ export function BookmarkItem({
           <p className="mt-1 text-xs text-ink-muted">Fetching metadata…</p>
         )}
       </div>
-      <TagList tags={tags} />
+      <TagList tags={tags} onTagClick={onTagClick} />
       {note && <p className="text-sm break-words whitespace-pre-wrap text-ink-secondary">{note}</p>}
       <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
         <Rating rate={rate} />

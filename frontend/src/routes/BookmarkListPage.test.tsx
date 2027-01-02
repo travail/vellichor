@@ -26,7 +26,7 @@ function item(n: number) {
   return {
     id: `b${n}`,
     page: { id: `p${n}`, url: `https://example.com/${n}`, title: `Title ${n}` },
-    tags: [],
+    tags: [] as { id: string; name: string; createdAt: string; updatedAt: string }[],
     isPublic: false,
     createdAt: '2026-01-02T03:04:05Z',
     updatedAt: '2026-01-02T03:04:05Z',
@@ -158,24 +158,24 @@ describe('BookmarkListPage', () => {
     renderAt('/?q=a+b&tag=go&rate=3&page=2')
 
     expect(await screen.findByRole('link', { name: 'Title 21' })).toBeInTheDocument()
-    expect(fetch.mock.calls[0][0]).toBe('/api/bookmarks?page=2&limit=20&q=a+b&tag=go&rate=3&isArchived=false')
+    expect(fetch.mock.calls[0][0]).toBe('/api/bookmarks?page=2&limit=20&q=a+b&tags=go&rate=3&isArchived=false')
     expect(searchBox()).toHaveValue('a b')
-    expect(screen.getByRole('combobox', { name: 'Tag' })).toHaveValue('go')
+    expect(screen.getByRole('button', { name: 'Remove tag go' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Minimum rating' })).toHaveValue('3')
-    expect(screen.getByRole('link', { name: 'Previous' })).toHaveAttribute('href', '/?q=a+b&tag=go&rate=3')
-    expect(screen.getByRole('link', { name: 'Next' })).toHaveAttribute('href', '/?q=a+b&tag=go&rate=3&page=3')
+    expect(screen.getByRole('link', { name: 'Previous' })).toHaveAttribute('href', '/?q=a+b&tags=go&rate=3')
+    expect(screen.getByRole('link', { name: 'Next' })).toHaveAttribute('href', '/?q=a+b&tags=go&rate=3&page=3')
   })
 
-  it('keeps a tag from the URL in the tag combobox when it is absent from listTags', async () => {
+  it('keeps a tag from the URL in the selected tags when it is absent from listTags', async () => {
     stubSameList({ items: [item(1)], total: 1 }, ['go', 'web'])
 
     renderAt('/?tag=rust')
 
-    const tagInput = screen.getByRole('combobox', { name: 'Tag' })
-    expect(tagInput).toHaveValue('rust')
+    expect(screen.getByRole('button', { name: 'Remove tag rust' })).toBeInTheDocument()
+    const tagInput = screen.getByRole('combobox', { name: 'Tags' })
     fireEvent.focus(tagInput)
     expect(await screen.findByRole('option', { name: 'go' })).toBeInTheDocument()
-    expect(tagInput).toHaveValue('rust')
+    expect(screen.getByRole('button', { name: 'Remove tag rust' })).toBeInTheDocument()
   })
 
   it('applies the typed text after a pause, and from the first page', async () => {
@@ -230,13 +230,13 @@ describe('BookmarkListPage', () => {
     expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument()
 
     fireEvent.change(searchBox(), { target: { value: 'web' } })
-    const tagInput = screen.getByRole('combobox', { name: 'Tag' })
+    const tagInput = screen.getByRole('combobox', { name: 'Tags' })
     fireEvent.focus(tagInput)
     fireEvent.mouseDown(await screen.findByRole('option', { name: 'go' }))
-    expect(router.state.location.search).toBe('?q=web&tag=go')
+    expect(router.state.location.search).toBe('?q=web&tags=go')
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Minimum rating' }), { target: { value: '4' } })
-    expect(router.state.location.search).toBe('?q=web&tag=go&rate=4')
+    expect(router.state.location.search).toBe('?q=web&tags=go&rate=4')
     expect(router.state.historyAction).toBe('PUSH')
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
@@ -244,6 +244,7 @@ describe('BookmarkListPage', () => {
     expect(router.state.historyAction).toBe('PUSH')
     expect(searchBox()).toHaveValue('')
     expect(tagInput).toHaveValue('')
+    expect(screen.queryByRole('button', { name: 'Remove tag go' })).not.toBeInTheDocument()
     expect(searchBox()).toHaveFocus()
   })
 
@@ -284,29 +285,29 @@ describe('BookmarkListPage', () => {
     stubFetch(() => Promise.resolve(Response.json({ items: [item(1)], total: 1 })), tags)
 
     renderAt('/')
-    const tagInput = screen.getByRole('combobox', { name: 'Tag' })
+    const tagInput = screen.getByRole('combobox', { name: 'Tags' })
     fireEvent.focus(tagInput)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Cannot load the tags. boom')
+    expect(await screen.findByRole('alert')).toHaveTextContent('boom')
     expect(await screen.findByRole('link', { name: 'Title 1' })).toBeInTheDocument()
 
     // Simulate real browser blur when moving focus to the Retry button.
     fireEvent.blur(tagInput)
-    expect(screen.getByRole('alert')).toHaveTextContent('Cannot load the tags. boom')
+    expect(screen.getByRole('alert')).toHaveTextContent('boom')
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
 
     expect(await screen.findByRole('option', { name: 'go' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('clears the selected tag when clicking the Clear tag button', async () => {
+  it('clears the selected tag when clicking the Remove tag button', async () => {
     stubSameList({ items: [item(1)], total: 1 }, ['go'])
-    const router = renderAt('/?tag=go')
+    const router = renderAt('/?tags=go')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Clear tag' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove tag go' }))
 
     expect(router.state.location.search).toBe('')
-    expect(screen.getByRole('combobox', { name: 'Tag' })).toHaveValue('')
+    expect(screen.queryByRole('button', { name: 'Remove tag go' })).not.toBeInTheDocument()
   })
 
   it('follows the URL when it changes from outside', async () => {
@@ -322,7 +323,8 @@ describe('BookmarkListPage', () => {
 
   it.each([
     [`q=${'a'.repeat(201)}`, 'The search text must be at most 200 characters.'],
-    [`tag=${'a'.repeat(101)}`, 'The tag must be at most 100 characters.'],
+    [`tags=${'a'.repeat(101)}`, 'Each tag must be at most 100 characters.'],
+    [`domain=${'a'.repeat(256)}`, 'The domain must be at most 255 characters.'],
   ])('rejects too long conditions without asking the server (%#)', async (search, message) => {
     const fetch = stubSameList({ items: [], total: 0 })
 
@@ -579,5 +581,111 @@ describe('BookmarkListPage', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Pin Title 1' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('status update failed')
+  })
+
+  it('displays singular and plural total bookmark counts', async () => {
+    const fetch = stubList({ items: [item(1)], total: 1 }, { items: [item(1), item(2)], total: 45 })
+    const router = renderAt('/')
+
+    expect(await screen.findByText('1 bookmark')).toBeInTheDocument()
+
+    await act(() => router.navigate('/?q=many'))
+    expect(await screen.findByText('45 bookmarks')).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('supports multi-tag AND/OR, untagged toggle, visibility, metaStatus, domain, and sort', async () => {
+    const fetch = stubSameList({ items: [item(1)], total: 1 }, ['go', 'web'])
+    const router = renderAt('/?page=2')
+
+    const tagInput = screen.getByRole('combobox', { name: 'Tags' })
+    fireEvent.focus(tagInput)
+    fireEvent.mouseDown(await screen.findByRole('option', { name: 'go' }))
+    fireEvent.focus(tagInput)
+    fireEvent.mouseDown(await screen.findByRole('option', { name: 'web' }))
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Tag match' }), { target: { value: 'or' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Visibility' }), { target: { value: 'true' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Metadata' }), { target: { value: 'failed' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Sort' }), { target: { value: 'rate_desc' } })
+
+    const domainInput = screen.getByLabelText('Domain')
+    fireEvent.change(domainInput, { target: { value: 'github.com' } })
+    fireEvent.submit(screen.getByRole('search'))
+
+    await waitFor(() => {
+      const params = new URLSearchParams(router.state.location.search)
+      expect(params.getAll('tags')).toEqual(['go', 'web'])
+      expect(params.get('tagMode')).toBe('or')
+      expect(params.get('isPublic')).toBe('true')
+      expect(params.get('metaStatus')).toBe('failed')
+      expect(params.get('domain')).toBe('github.com')
+      expect(params.get('sort')).toBe('rate_desc')
+      expect(params.get('page')).toBeNull()
+    })
+
+    const lastCall = fetch.mock.calls.at(-1)?.[0] ?? ''
+    expect(lastCall).toContain('tags=go')
+    expect(lastCall).toContain('tags=web')
+    expect(lastCall).toContain('tagMode=or')
+    expect(lastCall).toContain('isPublic=true')
+    expect(lastCall).toContain('metaStatus=failed')
+    expect(lastCall).toContain('domain=github.com')
+    expect(lastCall).toContain('sort=rate_desc')
+
+    // Enabling "Untagged only" clears selected tags while keeping TagInput usable.
+    const untaggedCheckbox = screen.getByRole('checkbox', { name: 'Untagged only' })
+    fireEvent.click(untaggedCheckbox)
+    expect(untaggedCheckbox).toBeChecked()
+    expect(screen.queryByRole('button', { name: 'Remove tag go' })).not.toBeInTheDocument()
+    expect(new URLSearchParams(router.state.location.search).get('untagged')).toBe('true')
+    expect(tagInput).toBeEnabled()
+
+    // Adding a tag automatically clears "Untagged only".
+    fireEvent.focus(tagInput)
+    fireEvent.mouseDown(await screen.findByRole('option', { name: 'go' }))
+    expect(untaggedCheckbox).not.toBeChecked()
+    expect(new URLSearchParams(router.state.location.search).get('untagged')).toBeNull()
+  })
+
+  it('filters by clicking a tag on a bookmark item without duplicating or keeping untagged', async () => {
+    const taggedItem = {
+      ...item(1),
+      tags: [{ id: 't1', name: 'go', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }],
+    }
+    stubSameList({ items: [taggedItem], total: 1 })
+    const router = renderAt('/?untagged=true&page=2')
+
+    const tagBtn = await screen.findByRole('button', { name: 'go' })
+    fireEvent.click(tagBtn)
+    expect(router.state.location.search).toBe('?tags=go')
+
+    // Clicking the same tag again must not duplicate it.
+    fireEvent.click(await screen.findByRole('button', { name: 'go' }))
+    expect(router.state.location.search).toBe('?tags=go')
+  })
+
+  it('focuses search input on "/" outside editable fields', async () => {
+    stubSameList({ items: [], total: 0 })
+    renderAt('/')
+
+    const input = searchBox()
+    expect(input).not.toHaveFocus()
+
+    // Inside a select, "/" should not steal focus.
+    const sortSelect = screen.getByRole('combobox', { name: 'Sort' })
+    sortSelect.focus()
+    fireEvent.keyDown(sortSelect, { key: '/' })
+    expect(input).not.toHaveFocus()
+
+    // With modifier key, "/" should not steal focus.
+    fireEvent.keyDown(window, { key: '/', ctrlKey: true })
+    expect(input).not.toHaveFocus()
+
+    // On document body, "/" focuses the search box and calls preventDefault.
+    const ev = new KeyboardEvent('keydown', { key: '/', cancelable: true, bubbles: true })
+    document.body.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(true)
+    expect(input).toHaveFocus()
   })
 })

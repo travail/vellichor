@@ -1605,6 +1605,40 @@ paths:
           schema:
             type: string
             maxLength: 100
+        - name: tags
+          in: query
+          description: >-
+            Filter by multiple exact tag names (case-sensitive). Combined
+            according to tagMode (AND by default). Blank items are ignored and
+            duplicates are removed. Any item containing invalid UTF-8 or a
+            control character is rejected with 400.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 50
+            items:
+              type: string
+              maxLength: 100
+        - name: tagMode
+          in: query
+          description: >-
+            Combination mode for tags filter. "and" requires all specified
+            tags; "or" requires at least one of them.
+          schema:
+            type: string
+            enum:
+              - and
+              - or
+            default: and
+        - name: untagged
+          in: query
+          description: >-
+            Filter by whether a bookmark has no tags. True returns untagged
+            bookmarks only, false returns tagged bookmarks only, and omitting
+            returns both.
+          schema:
+            type: boolean
         - name: rate
           in: query
           description: >-
@@ -1613,6 +1647,13 @@ paths:
             type: integer
             minimum: 1
             maximum: 5
+        - name: isPublic
+          in: query
+          description: >-
+            Filter by visibility. True returns public bookmarks only, false
+            returns private bookmarks only, and omitting returns both.
+          schema:
+            type: boolean
         - name: isRead
           in: query
           description: >-
@@ -1635,6 +1676,42 @@ paths:
             returns unpinned bookmarks only, and omitting returns both.
           schema:
             type: boolean
+        - name: metaStatus
+          in: query
+          description: >-
+            Filter by page metadata fetch status.
+          schema:
+            type: string
+            enum:
+              - pending
+              - fetched
+              - failed
+        - name: domain
+          in: query
+          description: >-
+            Exact case-insensitive host match against the bookmarked URL
+            (excluding port and userinfo; IPv6 hosts use bracketed form such as
+            [::1]). Leading and trailing whitespace is ignored and a blank value
+            is treated as omitted. Invalid UTF-8 or control characters are
+            rejected with 400.
+          schema:
+            type: string
+            maxLength: 255
+        - name: sort
+          in: query
+          description: >-
+            Sort order. Pinned bookmarks always stay first; rate sorts place
+            unrated bookmarks last.
+          schema:
+            type: string
+            enum:
+              - created_desc
+              - created_asc
+              - updated_desc
+              - updated_asc
+              - rate_desc
+              - rate_asc
+            default: created_desc
       responses:
         "200":
           description: >-

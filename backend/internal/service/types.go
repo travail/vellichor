@@ -92,10 +92,17 @@ type BookmarkStatusInput struct {
 type ListBookmarksParams struct {
 	Q          *string
 	Tag        *string
+	Tags       []string
+	TagMode    string
+	Untagged   *bool
 	MinRate    *int
+	IsPublic   *bool
 	IsRead     *bool
 	IsArchived *bool
 	IsPinned   *bool
+	MetaStatus *string
+	Domain     *string
+	Sort       string
 	Page       int
 	Limit      int
 }

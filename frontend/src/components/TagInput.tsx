@@ -16,6 +16,7 @@ export function TagInput({
   onComposingChange,
   externalError,
   label = 'Tags',
+  placeholder = 'Add a tag and press Enter',
 }: {
   value: string[]
   onChange: (tags: string[]) => void
@@ -24,6 +25,7 @@ export function TagInput({
   onComposingChange?: (composing: boolean) => void
   externalError?: string
   label?: string
+  placeholder?: string
 }) {
   const inputId = useId()
   const errorId = useId()
@@ -109,7 +111,7 @@ export function TagInput({
         suggestions={filteredSuggestions}
         open={open}
         onOpenChange={setOpen}
-        placeholder="Add a tag and press Enter"
+        placeholder={placeholder}
         onSelect={addTag}
         onSubmit={addTag}
         onComposingChange={(next) => {

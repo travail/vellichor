@@ -27,9 +27,23 @@ func (h *Handler) ListBookmarks(ctx context.Context, params api.ListBookmarksPar
 		v := params.Tag.Value
 		req.Tag = &v
 	}
+	if len(params.Tags) > 0 {
+		req.Tags = params.Tags
+	}
+	if params.TagMode.IsSet() {
+		req.TagMode = string(params.TagMode.Value)
+	}
+	if params.Untagged.IsSet() {
+		v := params.Untagged.Value
+		req.Untagged = &v
+	}
 	if params.Rate.IsSet() {
 		v := params.Rate.Value
 		req.MinRate = &v
+	}
+	if params.IsPublic.IsSet() {
+		v := params.IsPublic.Value
+		req.IsPublic = &v
 	}
 	if params.IsRead.IsSet() {
 		v := params.IsRead.Value
@@ -42,6 +56,17 @@ func (h *Handler) ListBookmarks(ctx context.Context, params api.ListBookmarksPar
 	if params.IsPinned.IsSet() {
 		v := params.IsPinned.Value
 		req.IsPinned = &v
+	}
+	if params.MetaStatus.IsSet() {
+		v := string(params.MetaStatus.Value)
+		req.MetaStatus = &v
+	}
+	if params.Domain.IsSet() {
+		v := params.Domain.Value
+		req.Domain = &v
+	}
+	if params.Sort.IsSet() {
+		req.Sort = string(params.Sort.Value)
 	}
 
 	list, err := h.bookmarks.List(ctx, userID, req)

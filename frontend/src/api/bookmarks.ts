@@ -5,11 +5,27 @@ export type BookmarkInput = Schemas['BookmarkInput']
 export type BookmarkList = Schemas['BookmarkList']
 export type BookmarkStatusInput = Schemas['BookmarkStatusInput']
 
-/** An empty q or tag, and a missing rate, do not filter. rate is a minimum. */
+export type TagMode = 'and' | 'or'
+export type MetaStatus = 'pending' | 'fetched' | 'failed'
+export type BookmarkSort =
+  | 'created_desc'
+  | 'created_asc'
+  | 'updated_desc'
+  | 'updated_asc'
+  | 'rate_desc'
+  | 'rate_asc'
+
+/** Default/empty values do not filter or change the default sort order. */
 export interface BookmarkFilters {
   q: string
-  tag: string
+  tags: string[]
+  tagMode: TagMode
+  untagged?: boolean
   rate?: number
+  isPublic?: boolean
+  metaStatus?: MetaStatus
+  domain: string
+  sort: BookmarkSort
 }
 
 export interface ListBookmarksParams extends Partial<BookmarkFilters> {
@@ -21,16 +37,39 @@ export interface ListBookmarksParams extends Partial<BookmarkFilters> {
 }
 
 export function listBookmarks(
-  { page, limit, q, tag, rate, isRead, isArchived, isPinned }: ListBookmarksParams,
+  {
+    page,
+    limit,
+    q,
+    tags,
+    tagMode,
+    untagged,
+    rate,
+    isPublic,
+    isRead,
+    isArchived,
+    isPinned,
+    metaStatus,
+    domain,
+    sort,
+  }: ListBookmarksParams,
   signal?: AbortSignal,
 ): Promise<BookmarkList> {
   const query = new URLSearchParams({ page: String(page), limit: String(limit) })
   if (q) query.set('q', q)
-  if (tag) query.set('tag', tag)
+  if (tags) {
+    for (const tag of tags) query.append('tags', tag)
+  }
+  if (tagMode && tagMode !== 'and') query.set('tagMode', tagMode)
+  if (untagged !== undefined) query.set('untagged', String(untagged))
   if (rate) query.set('rate', String(rate))
+  if (isPublic !== undefined) query.set('isPublic', String(isPublic))
   if (isRead !== undefined) query.set('isRead', String(isRead))
   if (isArchived !== undefined) query.set('isArchived', String(isArchived))
   if (isPinned !== undefined) query.set('isPinned', String(isPinned))
+  if (metaStatus) query.set('metaStatus', metaStatus)
+  if (domain) query.set('domain', domain)
+  if (sort && sort !== 'created_desc') query.set('sort', sort)
   return apiFetch<BookmarkList>(`/bookmarks?${query}`, { signal })
 }
 
