@@ -178,6 +178,15 @@ func (UnimplementedHandler) ImportBookmarks(ctx context.Context, req *ImportBook
 	return r, ht.ErrNotImplemented
 }
 
+// LinkGoogle implements linkGoogle operation.
+//
+// Link a Google account to the authenticated user.
+//
+// POST /users/me/google/link
+func (UnimplementedHandler) LinkGoogle(ctx context.Context, req *GoogleCallbackInput) (r LinkGoogleRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // ListAPITokens implements listAPITokens operation.
 //
 // List API tokens.
@@ -202,6 +211,15 @@ func (UnimplementedHandler) ListBookmarks(ctx context.Context, params ListBookma
 //
 // GET /tags/manage
 func (UnimplementedHandler) ListManagedTags(ctx context.Context, params ListManagedTagsParams) (r ListManagedTagsRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// ListSessions implements listSessions operation.
+//
+// List active sessions for the authenticated user.
+//
+// GET /users/me/sessions
+func (UnimplementedHandler) ListSessions(ctx context.Context) (r ListSessionsRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
 
@@ -295,6 +313,33 @@ func (UnimplementedHandler) RevokeAPIToken(ctx context.Context, params RevokeAPI
 	return r, ht.ErrNotImplemented
 }
 
+// RevokeOtherSessions implements revokeOtherSessions operation.
+//
+// Revoke all other active sessions for the authenticated user.
+//
+// DELETE /users/me/sessions
+func (UnimplementedHandler) RevokeOtherSessions(ctx context.Context) (r RevokeOtherSessionsRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// RevokeSession implements revokeSession operation.
+//
+// Revoke a specific active session.
+//
+// DELETE /users/me/sessions/{id}
+func (UnimplementedHandler) RevokeSession(ctx context.Context, params RevokeSessionParams) (r RevokeSessionRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// SetPassword implements setPassword operation.
+//
+// Set or change the authenticated user's password.
+//
+// PUT /users/me/password
+func (UnimplementedHandler) SetPassword(ctx context.Context, req *SetPasswordInput) (r SetPasswordRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // SignIn implements signIn operation.
 //
 // Sign in with email and password.
@@ -310,6 +355,15 @@ func (UnimplementedHandler) SignIn(ctx context.Context, req *SignInInput) (r Sig
 //
 // POST /signup
 func (UnimplementedHandler) SignUp(ctx context.Context, req *SignUpInput) (r SignUpRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// UnlinkGoogle implements unlinkGoogle operation.
+//
+// Unlink the Google account from the authenticated user.
+//
+// DELETE /users/me/google
+func (UnimplementedHandler) UnlinkGoogle(ctx context.Context, req *DeleteGoogleLinkInput) (r UnlinkGoogleRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
 

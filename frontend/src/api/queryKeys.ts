@@ -51,6 +51,11 @@ export const accountKeys = {
   me: () => ['account', 'me'] as const,
 }
 
+export const sessionKeys = {
+  all: ['sessions'] as const,
+  list: () => ['sessions', 'list'] as const,
+}
+
 export const apiTokenKeys = {
   all: ['api-tokens'] as const,
   list: () => ['api-tokens', 'list'] as const,

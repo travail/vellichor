@@ -27,9 +27,9 @@ func (q *Queries) ConsumeRefreshToken(ctx context.Context, id uuid.UUID) (int64,
 }
 
 const createRefreshToken = `-- name: CreateRefreshToken :one
-INSERT INTO refresh_tokens (id, family_id, user_id, token_hash, expires_at)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, family_id, user_id, token_hash, expires_at, consumed_at, revoked_at, created_at
+INSERT INTO refresh_tokens (id, family_id, user_id, token_hash, expires_at, user_agent, ip_address)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, family_id, user_id, token_hash, expires_at, consumed_at, revoked_at, created_at, user_agent, ip_address
 `
 
 type CreateRefreshTokenParams struct {
@@ -38,6 +38,8 @@ type CreateRefreshTokenParams struct {
 	UserID    uuid.UUID          `json:"user_id"`
 	TokenHash string             `json:"token_hash"`
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+	UserAgent string             `json:"user_agent"`
+	IpAddress string             `json:"ip_address"`
 }
 
 func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (RefreshToken, error) {
@@ -47,6 +49,8 @@ func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshToken
 		arg.UserID,
 		arg.TokenHash,
 		arg.ExpiresAt,
+		arg.UserAgent,
+		arg.IpAddress,
 	)
 	var i RefreshToken
 	err := row.Scan(
@@ -58,6 +62,8 @@ func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshToken
 		&i.ConsumedAt,
 		&i.RevokedAt,
 		&i.CreatedAt,
+		&i.UserAgent,
+		&i.IpAddress,
 	)
 	return i, err
 }
@@ -74,7 +80,7 @@ func (q *Queries) DeleteExpiredOrRevokedRefreshTokens(ctx context.Context) error
 }
 
 const getRefreshTokenByHashForUpdate = `-- name: GetRefreshTokenByHashForUpdate :one
-SELECT id, family_id, user_id, token_hash, expires_at, consumed_at, revoked_at, created_at FROM refresh_tokens
+SELECT id, family_id, user_id, token_hash, expires_at, consumed_at, revoked_at, created_at, user_agent, ip_address FROM refresh_tokens
 WHERE token_hash = $1
 FOR UPDATE
 `
@@ -91,8 +97,127 @@ func (q *Queries) GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash 
 		&i.ConsumedAt,
 		&i.RevokedAt,
 		&i.CreatedAt,
+		&i.UserAgent,
+		&i.IpAddress,
 	)
 	return i, err
+}
+
+const listActiveSessionsByUserID = `-- name: ListActiveSessionsByUserID :many
+WITH active AS (
+    SELECT DISTINCT ON (rt.family_id)
+        rt.family_id,
+        rt.user_agent,
+        rt.ip_address,
+        rt.created_at AS last_active_at,
+        rt.expires_at
+    FROM refresh_tokens AS rt
+    WHERE rt.user_id = $1
+      AND rt.consumed_at IS NULL
+      AND rt.revoked_at IS NULL
+      AND rt.expires_at > NOW()
+    ORDER BY rt.family_id, rt.created_at DESC
+),
+starts AS (
+    SELECT rt.family_id, MIN(rt.created_at)::timestamptz AS created_at
+    FROM refresh_tokens AS rt
+    WHERE rt.user_id = $1
+      AND rt.revoked_at IS NULL
+    GROUP BY rt.family_id
+)
+SELECT
+    a.family_id,
+    a.user_agent,
+    a.ip_address,
+    s.created_at,
+    a.last_active_at,
+    a.expires_at
+FROM active AS a
+JOIN starts AS s ON s.family_id = a.family_id
+ORDER BY a.last_active_at DESC
+`
+
+type ListActiveSessionsByUserIDRow struct {
+	FamilyID     uuid.UUID          `json:"family_id"`
+	UserAgent    string             `json:"user_agent"`
+	IpAddress    string             `json:"ip_address"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	LastActiveAt pgtype.Timestamptz `json:"last_active_at"`
+	ExpiresAt    pgtype.Timestamptz `json:"expires_at"`
+}
+
+func (q *Queries) ListActiveSessionsByUserID(ctx context.Context, userID uuid.UUID) ([]ListActiveSessionsByUserIDRow, error) {
+	rows, err := q.db.Query(ctx, listActiveSessionsByUserID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListActiveSessionsByUserIDRow
+	for rows.Next() {
+		var i ListActiveSessionsByUserIDRow
+		if err := rows.Scan(
+			&i.FamilyID,
+			&i.UserAgent,
+			&i.IpAddress,
+			&i.CreatedAt,
+			&i.LastActiveAt,
+			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const revokeActiveRefreshTokenFamily = `-- name: RevokeActiveRefreshTokenFamily :execrows
+UPDATE refresh_tokens AS rt
+SET revoked_at = COALESCE(rt.revoked_at, NOW())
+WHERE rt.user_id = $1
+  AND rt.family_id = $2
+  AND rt.revoked_at IS NULL
+  AND EXISTS (
+      SELECT 1 FROM refresh_tokens AS active
+      WHERE active.user_id = $1
+        AND active.family_id = $2
+        AND active.consumed_at IS NULL
+        AND active.revoked_at IS NULL
+        AND active.expires_at > NOW()
+  )
+`
+
+type RevokeActiveRefreshTokenFamilyParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	FamilyID uuid.UUID `json:"family_id"`
+}
+
+func (q *Queries) RevokeActiveRefreshTokenFamily(ctx context.Context, arg RevokeActiveRefreshTokenFamilyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeActiveRefreshTokenFamily, arg.UserID, arg.FamilyID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const revokeOtherUserRefreshTokens = `-- name: RevokeOtherUserRefreshTokens :exec
+UPDATE refresh_tokens
+SET revoked_at = COALESCE(revoked_at, NOW())
+WHERE user_id = $1
+  AND family_id <> $2
+  AND revoked_at IS NULL
+`
+
+type RevokeOtherUserRefreshTokensParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	FamilyID uuid.UUID `json:"family_id"`
+}
+
+func (q *Queries) RevokeOtherUserRefreshTokens(ctx context.Context, arg RevokeOtherUserRefreshTokensParams) error {
+	_, err := q.db.Exec(ctx, revokeOtherUserRefreshTokens, arg.UserID, arg.FamilyID)
+	return err
 }
 
 const revokeRefreshTokenFamily = `-- name: RevokeRefreshTokenFamily :exec

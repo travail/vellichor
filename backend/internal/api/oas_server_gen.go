@@ -119,6 +119,12 @@ type Handler interface {
 	//
 	// POST /bookmarks/import
 	ImportBookmarks(ctx context.Context, req *ImportBookmarksReq) (ImportBookmarksRes, error)
+	// LinkGoogle implements linkGoogle operation.
+	//
+	// Link a Google account to the authenticated user.
+	//
+	// POST /users/me/google/link
+	LinkGoogle(ctx context.Context, req *GoogleCallbackInput) (LinkGoogleRes, error)
 	// ListAPITokens implements listAPITokens operation.
 	//
 	// List API tokens.
@@ -137,6 +143,12 @@ type Handler interface {
 	//
 	// GET /tags/manage
 	ListManagedTags(ctx context.Context, params ListManagedTagsParams) (ListManagedTagsRes, error)
+	// ListSessions implements listSessions operation.
+	//
+	// List active sessions for the authenticated user.
+	//
+	// GET /users/me/sessions
+	ListSessions(ctx context.Context) (ListSessionsRes, error)
 	// ListTags implements listTags operation.
 	//
 	// List tags.
@@ -197,6 +209,24 @@ type Handler interface {
 	//
 	// DELETE /tokens/{id}
 	RevokeAPIToken(ctx context.Context, params RevokeAPITokenParams) (RevokeAPITokenRes, error)
+	// RevokeOtherSessions implements revokeOtherSessions operation.
+	//
+	// Revoke all other active sessions for the authenticated user.
+	//
+	// DELETE /users/me/sessions
+	RevokeOtherSessions(ctx context.Context) (RevokeOtherSessionsRes, error)
+	// RevokeSession implements revokeSession operation.
+	//
+	// Revoke a specific active session.
+	//
+	// DELETE /users/me/sessions/{id}
+	RevokeSession(ctx context.Context, params RevokeSessionParams) (RevokeSessionRes, error)
+	// SetPassword implements setPassword operation.
+	//
+	// Set or change the authenticated user's password.
+	//
+	// PUT /users/me/password
+	SetPassword(ctx context.Context, req *SetPasswordInput) (SetPasswordRes, error)
 	// SignIn implements signIn operation.
 	//
 	// Sign in with email and password.
@@ -209,6 +239,12 @@ type Handler interface {
 	//
 	// POST /signup
 	SignUp(ctx context.Context, req *SignUpInput) (SignUpRes, error)
+	// UnlinkGoogle implements unlinkGoogle operation.
+	//
+	// Unlink the Google account from the authenticated user.
+	//
+	// DELETE /users/me/google
+	UnlinkGoogle(ctx context.Context, req *DeleteGoogleLinkInput) (UnlinkGoogleRes, error)
 	// UpdateBookmark implements updateBookmark operation.
 	//
 	// Update a bookmark.

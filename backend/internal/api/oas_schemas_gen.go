@@ -246,6 +246,7 @@ func (s *Account) SetUpdatedAt(val time.Time) {
 }
 
 func (*Account) getMyAccountRes() {}
+func (*Account) linkGoogleRes()   {}
 
 type AuthGoogleCallbackBadRequest Error
 
@@ -1363,6 +1364,21 @@ type DeleteBookmarkUnauthorized Error
 
 func (*DeleteBookmarkUnauthorized) deleteBookmarkRes() {}
 
+// Ref: #/components/schemas/DeleteGoogleLinkInput
+type DeleteGoogleLinkInput struct {
+	Password string `json:"password"`
+}
+
+// GetPassword returns the value of Password.
+func (s *DeleteGoogleLinkInput) GetPassword() string {
+	return s.Password
+}
+
+// SetPassword sets the value of Password.
+func (s *DeleteGoogleLinkInput) SetPassword(val string) {
+	s.Password = val
+}
+
 type DeleteMeBadRequest Error
 
 func (*DeleteMeBadRequest) deleteMeRes() {}
@@ -1816,6 +1832,26 @@ type ImportBookmarksUnauthorized Error
 
 func (*ImportBookmarksUnauthorized) importBookmarksRes() {}
 
+type LinkGoogleBadRequest Error
+
+func (*LinkGoogleBadRequest) linkGoogleRes() {}
+
+type LinkGoogleConflict Error
+
+func (*LinkGoogleConflict) linkGoogleRes() {}
+
+type LinkGoogleNotImplemented Error
+
+func (*LinkGoogleNotImplemented) linkGoogleRes() {}
+
+type LinkGoogleTooManyRequests Error
+
+func (*LinkGoogleTooManyRequests) linkGoogleRes() {}
+
+type LinkGoogleUnauthorized Error
+
+func (*LinkGoogleUnauthorized) linkGoogleRes() {}
+
 type ListBookmarksBadRequest Error
 
 func (*ListBookmarksBadRequest) listBookmarksRes() {}
@@ -2034,6 +2070,14 @@ func (s *ListManagedTagsSort) UnmarshalText(data []byte) error {
 type ListManagedTagsUnauthorized Error
 
 func (*ListManagedTagsUnauthorized) listManagedTagsRes() {}
+
+type ListSessionsTooManyRequests Error
+
+func (*ListSessionsTooManyRequests) listSessionsRes() {}
+
+type ListSessionsUnauthorized Error
+
+func (*ListSessionsUnauthorized) listSessionsRes() {}
 
 type ListTagsBadRequest Error
 
@@ -3279,6 +3323,187 @@ type RevokeAPITokenUnauthorized Error
 
 func (*RevokeAPITokenUnauthorized) revokeAPITokenRes() {}
 
+// RevokeOtherSessionsNoContent is response for RevokeOtherSessions operation.
+type RevokeOtherSessionsNoContent struct{}
+
+func (*RevokeOtherSessionsNoContent) revokeOtherSessionsRes() {}
+
+type RevokeOtherSessionsTooManyRequests Error
+
+func (*RevokeOtherSessionsTooManyRequests) revokeOtherSessionsRes() {}
+
+type RevokeOtherSessionsUnauthorized Error
+
+func (*RevokeOtherSessionsUnauthorized) revokeOtherSessionsRes() {}
+
+type RevokeSessionBadRequest Error
+
+func (*RevokeSessionBadRequest) revokeSessionRes() {}
+
+// RevokeSessionNoContent is response for RevokeSession operation.
+type RevokeSessionNoContent struct{}
+
+func (*RevokeSessionNoContent) revokeSessionRes() {}
+
+type RevokeSessionNotFound Error
+
+func (*RevokeSessionNotFound) revokeSessionRes() {}
+
+type RevokeSessionTooManyRequests Error
+
+func (*RevokeSessionTooManyRequests) revokeSessionRes() {}
+
+type RevokeSessionUnauthorized Error
+
+func (*RevokeSessionUnauthorized) revokeSessionRes() {}
+
+// Ref: #/components/schemas/Session
+type Session struct {
+	ID           uuid.UUID `json:"id"`
+	UserAgent    string    `json:"userAgent"`
+	IpAddress    string    `json:"ipAddress"`
+	CreatedAt    time.Time `json:"createdAt"`
+	LastActiveAt time.Time `json:"lastActiveAt"`
+	ExpiresAt    time.Time `json:"expiresAt"`
+	IsCurrent    bool      `json:"isCurrent"`
+}
+
+// GetID returns the value of ID.
+func (s *Session) GetID() uuid.UUID {
+	return s.ID
+}
+
+// GetUserAgent returns the value of UserAgent.
+func (s *Session) GetUserAgent() string {
+	return s.UserAgent
+}
+
+// GetIpAddress returns the value of IpAddress.
+func (s *Session) GetIpAddress() string {
+	return s.IpAddress
+}
+
+// GetCreatedAt returns the value of CreatedAt.
+func (s *Session) GetCreatedAt() time.Time {
+	return s.CreatedAt
+}
+
+// GetLastActiveAt returns the value of LastActiveAt.
+func (s *Session) GetLastActiveAt() time.Time {
+	return s.LastActiveAt
+}
+
+// GetExpiresAt returns the value of ExpiresAt.
+func (s *Session) GetExpiresAt() time.Time {
+	return s.ExpiresAt
+}
+
+// GetIsCurrent returns the value of IsCurrent.
+func (s *Session) GetIsCurrent() bool {
+	return s.IsCurrent
+}
+
+// SetID sets the value of ID.
+func (s *Session) SetID(val uuid.UUID) {
+	s.ID = val
+}
+
+// SetUserAgent sets the value of UserAgent.
+func (s *Session) SetUserAgent(val string) {
+	s.UserAgent = val
+}
+
+// SetIpAddress sets the value of IpAddress.
+func (s *Session) SetIpAddress(val string) {
+	s.IpAddress = val
+}
+
+// SetCreatedAt sets the value of CreatedAt.
+func (s *Session) SetCreatedAt(val time.Time) {
+	s.CreatedAt = val
+}
+
+// SetLastActiveAt sets the value of LastActiveAt.
+func (s *Session) SetLastActiveAt(val time.Time) {
+	s.LastActiveAt = val
+}
+
+// SetExpiresAt sets the value of ExpiresAt.
+func (s *Session) SetExpiresAt(val time.Time) {
+	s.ExpiresAt = val
+}
+
+// SetIsCurrent sets the value of IsCurrent.
+func (s *Session) SetIsCurrent(val bool) {
+	s.IsCurrent = val
+}
+
+// Ref: #/components/schemas/SessionList
+type SessionList struct {
+	Sessions []Session `json:"sessions"`
+}
+
+// GetSessions returns the value of Sessions.
+func (s *SessionList) GetSessions() []Session {
+	return s.Sessions
+}
+
+// SetSessions sets the value of Sessions.
+func (s *SessionList) SetSessions(val []Session) {
+	s.Sessions = val
+}
+
+func (*SessionList) listSessionsRes() {}
+
+type SetPasswordBadRequest Error
+
+func (*SetPasswordBadRequest) setPasswordRes() {}
+
+type SetPasswordForbidden Error
+
+func (*SetPasswordForbidden) setPasswordRes() {}
+
+// Ref: #/components/schemas/SetPasswordInput
+type SetPasswordInput struct {
+	CurrentPassword OptString `json:"currentPassword"`
+	// Password. At least 12 characters (Unicode code points) and at most 72 bytes in UTF-8. No mix of
+	// character classes is required. Anything else is answered with 400.
+	NewPassword string `json:"newPassword"`
+}
+
+// GetCurrentPassword returns the value of CurrentPassword.
+func (s *SetPasswordInput) GetCurrentPassword() OptString {
+	return s.CurrentPassword
+}
+
+// GetNewPassword returns the value of NewPassword.
+func (s *SetPasswordInput) GetNewPassword() string {
+	return s.NewPassword
+}
+
+// SetCurrentPassword sets the value of CurrentPassword.
+func (s *SetPasswordInput) SetCurrentPassword(val OptString) {
+	s.CurrentPassword = val
+}
+
+// SetNewPassword sets the value of NewPassword.
+func (s *SetPasswordInput) SetNewPassword(val string) {
+	s.NewPassword = val
+}
+
+// SetPasswordNoContent is response for SetPassword operation.
+type SetPasswordNoContent struct{}
+
+func (*SetPasswordNoContent) setPasswordRes() {}
+
+type SetPasswordTooManyRequests Error
+
+func (*SetPasswordTooManyRequests) setPasswordRes() {}
+
+type SetPasswordUnauthorized Error
+
+func (*SetPasswordUnauthorized) setPasswordRes() {}
+
 // Ref: #/components/schemas/SignInInput
 type SignInInput struct {
 	Email    string `json:"email"`
@@ -3416,6 +3641,31 @@ func (s *TagList) SetTotal(val int) {
 }
 
 func (*TagList) listTagsRes() {}
+
+type UnlinkGoogleBadRequest Error
+
+func (*UnlinkGoogleBadRequest) unlinkGoogleRes() {}
+
+type UnlinkGoogleConflict Error
+
+func (*UnlinkGoogleConflict) unlinkGoogleRes() {}
+
+type UnlinkGoogleForbidden Error
+
+func (*UnlinkGoogleForbidden) unlinkGoogleRes() {}
+
+// UnlinkGoogleNoContent is response for UnlinkGoogle operation.
+type UnlinkGoogleNoContent struct{}
+
+func (*UnlinkGoogleNoContent) unlinkGoogleRes() {}
+
+type UnlinkGoogleTooManyRequests Error
+
+func (*UnlinkGoogleTooManyRequests) unlinkGoogleRes() {}
+
+type UnlinkGoogleUnauthorized Error
+
+func (*UnlinkGoogleUnauthorized) unlinkGoogleRes() {}
 
 type UpdateBookmarkBadRequest Error
 

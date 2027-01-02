@@ -226,4 +226,26 @@ func TestTokenServiceIssueParse(t *testing.T) {
 			t.Errorf("rotated Parse(newToken) = %+v, want user=%s ver=3", gotNew, userID)
 		}
 	})
+
+	t.Run("IssueSession embeds and parses sid claim", func(t *testing.T) {
+		svc := NewTokenService(randomSecret(t), time.Hour)
+		userID := uuid.New()
+		sessionID := uuid.New()
+
+		if _, err := svc.IssueSession(userID, 1, uuid.Nil); err == nil {
+			t.Fatal("IssueSession(uuid.Nil) unexpectedly succeeded")
+		}
+
+		token, err := svc.IssueSession(userID, 2, sessionID)
+		if err != nil {
+			t.Fatalf("IssueSession: %v", err)
+		}
+		claims, err := svc.Parse(token)
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		if claims.UserID != userID || claims.TokenVersion != 2 || claims.SessionID != sessionID {
+			t.Errorf("Parse = %+v, want user=%s ver=2 sid=%s", claims, userID, sessionID)
+		}
+	})
 }

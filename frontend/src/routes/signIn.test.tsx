@@ -259,3 +259,39 @@ describe('returnPath', () => {
     expect(returnPath(from)).toBe(expected)
   })
 })
+
+describe('Google callback in link mode', () => {
+  it('links Google account and navigates to /settings', async () => {
+    savePendingGoogleSignIn({ state: 's1', from: '/settings', mode: 'link' })
+    const fetchMock = stubApi({
+      '/api/users/me': () => Response.json(testUser),
+      '/api/users/me/google/link': () =>
+        Response.json({
+          id: testUser.id,
+          name: testUser.name,
+          email: 't@example.com',
+          hasPassword: true,
+          hasGoogle: true,
+          createdAt: '',
+          updatedAt: '',
+        }),
+    })
+    const router = renderAt('/auth/google/callback?code=c1&state=s1')
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings'))
+    expect(callsTo(fetchMock, '/api/users/me/google/link')).toHaveLength(1)
+  })
+
+  it('shows link-specific heading and back link on error', async () => {
+    savePendingGoogleSignIn({ state: 's1', from: '/settings', mode: 'link' })
+    stubApi({
+      '/api/users/me': () => Response.json(testUser),
+      '/api/users/me/google/link': () => Response.json({ message: 'conflict' }, { status: 409 }),
+    })
+    renderAt('/auth/google/callback?code=c1&state=s1')
+
+    expect(await screen.findByRole('heading', { name: 'Linking Google account' })).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('conflict')
+    expect(screen.getByRole('link', { name: 'Back to account settings' })).toHaveAttribute('href', '/settings')
+  })
+})

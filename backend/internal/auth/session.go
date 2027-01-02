@@ -29,17 +29,13 @@ func GenerateRefreshToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// SetSessionCookies queues both the access and refresh HttpOnly cookies on ctx.
-func SetSessionCookies(ctx context.Context, cfg SessionCookieConfig, accessToken, refreshToken string) error {
+// SetAccessCookie queues the access HttpOnly cookie on ctx.
+func SetAccessCookie(ctx context.Context, cfg SessionCookieConfig, accessToken string) error {
 	accessMaxAge := int(cfg.AccessTTL.Seconds())
 	if accessMaxAge <= 0 {
 		accessMaxAge = 1
 	}
-	refreshMaxAge := int(cfg.RefreshTTL.Seconds())
-	if refreshMaxAge <= 0 {
-		refreshMaxAge = 1
-	}
-	if err := SetCookie(ctx, &http.Cookie{
+	return SetCookie(ctx, &http.Cookie{
 		Name:     AccessCookieName,
 		Value:    accessToken,
 		Path:     AccessCookiePath,
@@ -47,7 +43,16 @@ func SetSessionCookies(ctx context.Context, cfg SessionCookieConfig, accessToken
 		HttpOnly: true,
 		Secure:   cfg.Secure,
 		SameSite: http.SameSiteLaxMode,
-	}); err != nil {
+	})
+}
+
+// SetSessionCookies queues both the access and refresh HttpOnly cookies on ctx.
+func SetSessionCookies(ctx context.Context, cfg SessionCookieConfig, accessToken, refreshToken string) error {
+	refreshMaxAge := int(cfg.RefreshTTL.Seconds())
+	if refreshMaxAge <= 0 {
+		refreshMaxAge = 1
+	}
+	if err := SetAccessCookie(ctx, cfg, accessToken); err != nil {
 		return err
 	}
 	return SetCookie(ctx, &http.Cookie{

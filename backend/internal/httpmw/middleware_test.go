@@ -264,3 +264,39 @@ func TestRecover(t *testing.T) {
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/abort", nil))
 	})
 }
+
+func TestSanitizeUserAgentAndRequestMetadata(t *testing.T) {
+	if got := SanitizeUserAgent("Mozilla/5.0\x00\n\t(Test)"); got != "Mozilla/5.0(Test)" {
+		t.Errorf("SanitizeUserAgent = %q, want %q", got, "Mozilla/5.0(Test)")
+	}
+	longUA := string(make([]rune, MaxUserAgentRunes+20))
+	if got := SanitizeUserAgent(longUA); len(got) != 0 {
+		// null runes are control chars and stripped
+		t.Errorf("SanitizeUserAgent(nulls) = %q, want empty", got)
+	}
+	validLong := ""
+	for i := 0; i < MaxUserAgentRunes+10; i++ {
+		validLong += "あ"
+	}
+	if got := len([]rune(SanitizeUserAgent(validLong))); got != MaxUserAgentRunes {
+		t.Errorf("SanitizeUserAgent rune len = %d, want %d", got, MaxUserAgentRunes)
+	}
+
+	var captured RequestMetadata
+	h := RequestMetadataMiddleware(true, 1)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		captured = RequestMetadataFromContext(r.Context())
+		w.WriteHeader(http.StatusOK)
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/api/test", nil)
+	req.RemoteAddr = "10.0.0.1:1234"
+	req.Header.Set("X-Forwarded-For", "203.0.113.9")
+	req.Header.Set("User-Agent", "TestAgent/1.0\r\n")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+
+	if captured.IPAddress != "203.0.113.9" {
+		t.Errorf("IPAddress = %q, want %q", captured.IPAddress, "203.0.113.9")
+	}
+	if captured.UserAgent != "TestAgent/1.0" {
+		t.Errorf("UserAgent = %q, want %q", captured.UserAgent, "TestAgent/1.0")
+	}
+}

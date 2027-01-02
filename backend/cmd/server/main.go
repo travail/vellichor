@@ -467,6 +467,12 @@ func defaultRateLimitRules() []ratelimit.Rule {
 		{Method: http.MethodPost, Path: "/api/auth/password-reset/confirm", Limiter: ratelimit.New(10, time.Minute)},
 		{Method: http.MethodPost, Path: "/api/users/me/email-change", Limiter: ratelimit.New(5, time.Minute)},
 		{Method: http.MethodPost, Path: "/api/users/me/email-change/confirm", Limiter: ratelimit.New(10, time.Minute)},
+		{Method: http.MethodPost, Path: "/api/users/me/google/link", Limiter: ratelimit.New(10, time.Minute)},
+		{Method: http.MethodDelete, Path: "/api/users/me/google", Limiter: ratelimit.New(5, time.Minute)},
+		{Method: http.MethodPut, Path: "/api/users/me/password", Limiter: ratelimit.New(5, time.Minute)},
+		{Method: http.MethodGet, Path: "/api/users/me/sessions", Limiter: ratelimit.New(30, time.Minute)},
+		{Method: http.MethodDelete, Path: "/api/users/me/sessions", Limiter: ratelimit.New(10, time.Minute)},
+		{Method: http.MethodDelete, Path: "/api/users/me/sessions/", Prefix: true, Limiter: ratelimit.New(20, time.Minute)},
 		{Method: http.MethodDelete, Path: "/api/users/me", Limiter: ratelimit.New(5, time.Minute)},
 		{Method: http.MethodGet, Path: "/api/tokens", Limiter: ratelimit.New(30, time.Minute)},
 		{Method: http.MethodPost, Path: "/api/tokens", Limiter: ratelimit.New(10, time.Minute)},
@@ -532,10 +538,12 @@ func newRootHandler(apiHandler http.Handler, staticFS fs.FS, opts rootOptions) h
 		opts.rateLimitRules,
 		opts.trustProxy,
 		opts.trustedProxyHops,
-		auth.CSRFMiddleware(
-			opts.allowedOrigins,
-			opts.trustProxy,
-			auth.CookieJarMiddleware(apiDispatch),
+		httpmw.RequestMetadataMiddleware(opts.trustProxy, opts.trustedProxyHops)(
+			auth.CSRFMiddleware(
+				opts.allowedOrigins,
+				opts.trustProxy,
+				auth.CookieJarMiddleware(apiDispatch),
+			),
 		),
 	)
 	mux.Handle("/api/", wrapped)

@@ -72,6 +72,8 @@ type RefreshToken struct {
 	ConsumedAt pgtype.Timestamptz `json:"consumed_at"`
 	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	UserAgent  string             `json:"user_agent"`
+	IpAddress  string             `json:"ip_address"`
 }
 
 type Tag struct {

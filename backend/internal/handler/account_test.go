@@ -15,6 +15,8 @@ import (
 	"github.com/travail/vellichor/backend/internal/auth"
 	"github.com/travail/vellichor/backend/internal/crypto"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
+	"github.com/travail/vellichor/backend/internal/googleauth"
+	"github.com/travail/vellichor/backend/internal/httpmw"
 )
 
 func seedAccountPasswordUser(t *testing.T, h *testHandler, password string) (db.User, string) {
@@ -527,5 +529,319 @@ func TestDeleteMeCascadesAndGuards(t *testing.T) {
 	}
 	if _, ok := gOkRes.(*api.DeleteMeNoContent); !ok {
 		t.Fatalf("got %#v, want *api.DeleteMeNoContent", gOkRes)
+	}
+}
+
+func authedSessionWithJar(t *testing.T, h *testHandler, userID uuid.UUID, version int32, sessionID uuid.UUID, op api.OperationName) (context.Context, *auth.CookieJar) {
+	t.Helper()
+	token, err := h.tokens.IssueSession(userID, version, sessionID)
+	if err != nil {
+		t.Fatalf("IssueSession: %v", err)
+	}
+	sec := auth.NewSecurityHandler(h.tokens, auth.WithTokenVersionChecker(h.store))
+	ctx, err := sec.HandleCookieAuth(context.Background(), op, api.CookieAuth{APIKey: token})
+	if err != nil {
+		t.Fatalf("HandleCookieAuth: %v", err)
+	}
+	return auth.WithCookieJarContext(ctx)
+}
+
+func TestLinkAndUnlinkGoogle(t *testing.T) {
+	h := newTestHandler(t)
+	ctx := context.Background()
+
+	u, pw := seedAccountPasswordUser(t, h, "link-google-password-123")
+	other := seedGoogleOnlyUser(t, h)
+
+	// 501 when Google is not enabled.
+	lCtx, _ := authedWithJar(t, h, u.ID, api.LinkGoogleOperation)
+	res501, err := h.LinkGoogle(lCtx, &api.GoogleCallbackInput{Code: "c", State: api.NewOptString("s")})
+	if err != nil {
+		t.Fatalf("LinkGoogle 501: %v", err)
+	}
+	if _, ok := res501.(*api.LinkGoogleNotImplemented); !ok {
+		t.Fatalf("got %#v, want *api.LinkGoogleNotImplemented", res501)
+	}
+
+	sub := "sub-" + uuid.New().String()
+	enableGoogle(t, h, profileProvider(googleauth.Profile{
+		Sub:           sub,
+		Email:         "different-" + u.Email,
+		EmailVerified: true,
+	}))
+
+	// Link with verified different email succeeds and clears OAuth state cookie.
+	state, nonce := validState(t, h)
+	lCtx, jar := authedWithJar(t, h, u.ID, api.LinkGoogleOperation)
+	lCtx = auth.WithRequestCookieContext(lCtx, map[string]string{auth.OAuthStateCookieName: nonce})
+	okRes, err := h.LinkGoogle(lCtx, &api.GoogleCallbackInput{Code: "code-1", State: api.NewOptString(state)})
+	if err != nil {
+		t.Fatalf("LinkGoogle ok: %v", err)
+	}
+	acc, ok := okRes.(*api.Account)
+	if !ok {
+		t.Fatalf("got %#v, want *api.Account", okRes)
+	}
+	if !acc.HasGoogle || acc.Email != u.Email {
+		t.Errorf("linked account = %+v, want hasGoogle=true email=%q", acc, u.Email)
+	}
+	if val, ok := cookieValueByName(jar, auth.OAuthStateCookieName); !ok || val != "" {
+		t.Errorf("expected cleared oauth state cookie, got (%q, %v)", val, ok)
+	}
+
+	// Idempotent re-link with same sub returns 200.
+	state2, nonce2 := validState(t, h)
+	lCtx2, _ := authedWithJar(t, h, u.ID, api.LinkGoogleOperation)
+	lCtx2 = auth.WithRequestCookieContext(lCtx2, map[string]string{auth.OAuthStateCookieName: nonce2})
+	idemRes, err := h.LinkGoogle(lCtx2, &api.GoogleCallbackInput{Code: "code-2", State: api.NewOptString(state2)})
+	if err != nil {
+		t.Fatalf("LinkGoogle idempotent: %v", err)
+	}
+	if _, ok := idemRes.(*api.Account); !ok {
+		t.Fatalf("got %#v, want *api.Account", idemRes)
+	}
+
+	// Linking another user's sub fails with 409.
+	enableGoogle(t, h, profileProvider(googleauth.Profile{
+		Sub:           other.GoogleSub.String,
+		Email:         other.Email,
+		EmailVerified: true,
+	}))
+	u2, _ := seedAccountPasswordUser(t, h, "link-conflict-pw-123")
+	state3, nonce3 := validState(t, h)
+	lCtx3, jar3 := authedWithJar(t, h, u2.ID, api.LinkGoogleOperation)
+	lCtx3 = auth.WithRequestCookieContext(lCtx3, map[string]string{auth.OAuthStateCookieName: nonce3})
+	confRes, err := h.LinkGoogle(lCtx3, &api.GoogleCallbackInput{Code: "code-3", State: api.NewOptString(state3)})
+	if err != nil {
+		t.Fatalf("LinkGoogle conflict: %v", err)
+	}
+	if _, ok := confRes.(*api.LinkGoogleConflict); !ok {
+		t.Fatalf("got %#v, want *api.LinkGoogleConflict", confRes)
+	}
+	if val, ok := cookieValueByName(jar3, auth.OAuthStateCookieName); !ok || val != "" {
+		t.Errorf("expected cleared oauth state cookie on 409, got (%q, %v)", val, ok)
+	}
+
+	// Unverified email fails with 400.
+	enableGoogle(t, h, profileProvider(googleauth.Profile{
+		Sub:           "unverified-" + uuid.New().String(),
+		Email:         "unverified@example.com",
+		EmailVerified: false,
+	}))
+	state4, nonce4 := validState(t, h)
+	lCtx4, _ := authedWithJar(t, h, u2.ID, api.LinkGoogleOperation)
+	lCtx4 = auth.WithRequestCookieContext(lCtx4, map[string]string{auth.OAuthStateCookieName: nonce4})
+	badRes, err := h.LinkGoogle(lCtx4, &api.GoogleCallbackInput{Code: "code-4", State: api.NewOptString(state4)})
+	if err != nil {
+		t.Fatalf("LinkGoogle unverified: %v", err)
+	}
+	if _, ok := badRes.(*api.LinkGoogleBadRequest); !ok {
+		t.Fatalf("got %#v, want *api.LinkGoogleBadRequest", badRes)
+	}
+
+	// Google-only user cannot unlink (409).
+	gCtx, _ := authedWithJar(t, h, other.ID, api.UnlinkGoogleOperation)
+	gUnlinkRes, err := h.UnlinkGoogle(gCtx, &api.DeleteGoogleLinkInput{Password: "anything"})
+	if err != nil {
+		t.Fatalf("UnlinkGoogle google-only: %v", err)
+	}
+	if _, ok := gUnlinkRes.(*api.UnlinkGoogleConflict); !ok {
+		t.Fatalf("got %#v, want *api.UnlinkGoogleConflict", gUnlinkRes)
+	}
+
+	// Wrong password returns 403.
+	uCtx, _ := authedWithJar(t, h, u.ID, api.UnlinkGoogleOperation)
+	forbRes, err := h.UnlinkGoogle(uCtx, &api.DeleteGoogleLinkInput{Password: "wrong"})
+	if err != nil {
+		t.Fatalf("UnlinkGoogle wrong pw: %v", err)
+	}
+	if _, ok := forbRes.(*api.UnlinkGoogleForbidden); !ok {
+		t.Fatalf("got %#v, want *api.UnlinkGoogleForbidden", forbRes)
+	}
+
+	// Valid password unlinks Google and is idempotent.
+	unlinkOK, err := h.UnlinkGoogle(uCtx, &api.DeleteGoogleLinkInput{Password: pw})
+	if err != nil {
+		t.Fatalf("UnlinkGoogle ok: %v", err)
+	}
+	if _, ok := unlinkOK.(*api.UnlinkGoogleNoContent); !ok {
+		t.Fatalf("got %#v, want *api.UnlinkGoogleNoContent", unlinkOK)
+	}
+	updated, err := h.queries.GetUserByID(ctx, u.ID)
+	if err != nil {
+		t.Fatalf("GetUserByID: %v", err)
+	}
+	if updated.GoogleSub.Valid {
+		t.Errorf("expected google_sub to be NULL, got %q", updated.GoogleSub.String)
+	}
+	unlinkIdem, err := h.UnlinkGoogle(uCtx, &api.DeleteGoogleLinkInput{Password: pw})
+	if err != nil {
+		t.Fatalf("UnlinkGoogle idempotent: %v", err)
+	}
+	if _, ok := unlinkIdem.(*api.UnlinkGoogleNoContent); !ok {
+		t.Fatalf("got %#v, want *api.UnlinkGoogleNoContent", unlinkIdem)
+	}
+}
+
+func TestSetPasswordAndSessions(t *testing.T) {
+	h := newTestHandler(t)
+	ctx := context.Background()
+
+	// 1. Google-only user sets initial password.
+	gUser := seedGoogleOnlyUser(t, h)
+	seedUserVerificationToken(t, h, gUser.ID, "password_reset", "pending-reset-"+uuid.New().String(), time.Now().Add(time.Hour))
+	s1 := seedUserRefreshToken(t, h, gUser.ID)
+	s2 := seedUserRefreshToken(t, h, gUser.ID)
+
+	setCtx, jar := authedSessionWithJar(t, h, gUser.ID, gUser.TokenVersion, s1.FamilyID, api.SetPasswordOperation)
+	setRes, err := h.SetPassword(setCtx, &api.SetPasswordInput{NewPassword: "initial-strong-password-123"})
+	if err != nil {
+		t.Fatalf("SetPassword initial: %v", err)
+	}
+	if _, ok := setRes.(*api.SetPasswordNoContent); !ok {
+		t.Fatalf("got %#v, want *api.SetPasswordNoContent", setRes)
+	}
+	if val, ok := cookieValueByName(jar, auth.AccessCookieName); !ok || val == "" {
+		t.Errorf("expected refreshed %s cookie, got (%q, %v)", auth.AccessCookieName, val, ok)
+	}
+	var vtCount int
+	_ = h.pool.QueryRow(ctx, "SELECT COUNT(*) FROM verification_tokens WHERE user_id = $1", gUser.ID).Scan(&vtCount)
+	if vtCount != 0 {
+		t.Errorf("expected pending verification tokens cleared, got %d", vtCount)
+	}
+	// s2 should be revoked, s1 should remain active.
+	var s1Revoked, s2Revoked int
+	_ = h.pool.QueryRow(ctx, "SELECT COUNT(*) FROM refresh_tokens WHERE family_id = $1 AND revoked_at IS NULL", s1.FamilyID).Scan(&s1Revoked)
+	_ = h.pool.QueryRow(ctx, "SELECT COUNT(*) FROM refresh_tokens WHERE family_id = $1 AND revoked_at IS NULL", s2.FamilyID).Scan(&s2Revoked)
+	if s1Revoked != 1 || s2Revoked != 0 {
+		t.Errorf("unexpected active counts after SetPassword: s1=%d s2=%d", s1Revoked, s2Revoked)
+	}
+
+	// Wrong currentPassword returns 403.
+	uAfter, _ := h.queries.GetUserByID(ctx, gUser.ID)
+	chgCtx, _ := authedSessionWithJar(t, h, uAfter.ID, uAfter.TokenVersion, s1.FamilyID, api.SetPasswordOperation)
+	forbRes, err := h.SetPassword(chgCtx, &api.SetPasswordInput{
+		CurrentPassword: api.NewOptString("wrong-password"),
+		NewPassword:     "another-strong-password-123",
+	})
+	if err != nil {
+		t.Fatalf("SetPassword wrong current: %v", err)
+	}
+	if _, ok := forbRes.(*api.SetPasswordForbidden); !ok {
+		t.Fatalf("got %#v, want *api.SetPasswordForbidden", forbRes)
+	}
+
+	// 2. Sessions management: seed rotated session s3 and active session s4.
+	u, _ := seedAccountPasswordUser(t, h, "sessions-password-123")
+	metaCtx := httpmw.WithRequestMetadata(ctx, httpmw.RequestMetadata{
+		IPAddress: "198.51.100.10",
+		UserAgent: "BrowserA/1.0",
+	})
+	s3Family := uuid.New()
+	firstAt := time.Now().Add(-2 * time.Hour)
+	_, err = h.pool.Exec(metaCtx,
+		"INSERT INTO refresh_tokens (id, family_id, user_id, token_hash, expires_at, consumed_at, created_at, user_agent, ip_address) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+		uuid.New(), s3Family, u.ID, crypto.HashToken("old-tok-"+uuid.New().String()), time.Now().Add(time.Hour), time.Now().Add(-time.Hour), firstAt, "OldAgent", "198.51.100.1",
+	)
+	if err != nil {
+		t.Fatalf("insert consumed refresh token: %v", err)
+	}
+	_, err = h.queries.CreateRefreshToken(metaCtx, db.CreateRefreshTokenParams{
+		ID:        uuid.New(),
+		FamilyID:  s3Family,
+		UserID:    u.ID,
+		TokenHash: crypto.HashToken("cur-tok-" + uuid.New().String()),
+		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+		UserAgent: "BrowserA/2.0",
+		IpAddress: "198.51.100.10",
+	})
+	if err != nil {
+		t.Fatalf("CreateRefreshToken s3: %v", err)
+	}
+	s4 := seedUserRefreshToken(t, h, u.ID)
+	s5 := seedUserRefreshToken(t, h, u.ID)
+
+	listCtx, _ := authedSessionWithJar(t, h, u.ID, u.TokenVersion, s3Family, api.ListSessionsOperation)
+	listRes, err := h.ListSessions(listCtx)
+	if err != nil {
+		t.Fatalf("ListSessions: %v", err)
+	}
+	sessions, ok := listRes.(*api.SessionList)
+	if !ok {
+		t.Fatalf("got %#v, want *api.SessionList", listRes)
+	}
+	if len(sessions.Sessions) != 3 {
+		t.Fatalf("len(sessions) = %d, want 3", len(sessions.Sessions))
+	}
+	var foundS3 bool
+	for _, sess := range sessions.Sessions {
+		if sess.ID == s3Family {
+			foundS3 = true
+			if !sess.IsCurrent || sess.UserAgent != "BrowserA/2.0" || sess.IpAddress != "198.51.100.10" {
+				t.Errorf("s3 session = %+v", sess)
+			}
+			if sess.CreatedAt.After(firstAt.Add(time.Minute)) {
+				t.Errorf("s3 CreatedAt = %v, want ~%v (initial login time)", sess.CreatedAt, firstAt)
+			}
+		}
+	}
+	if !foundS3 {
+		t.Fatal("s3 session not found in ListSessions")
+	}
+
+	// Revoke s4 (other session) re-issues access cookie for s3.
+	revCtx, revJar := authedSessionWithJar(t, h, u.ID, u.TokenVersion, s3Family, api.RevokeSessionOperation)
+	revRes, err := h.RevokeSession(revCtx, api.RevokeSessionParams{ID: s4.FamilyID})
+	if err != nil {
+		t.Fatalf("RevokeSession s4: %v", err)
+	}
+	if _, ok := revRes.(*api.RevokeSessionNoContent); !ok {
+		t.Fatalf("got %#v, want *api.RevokeSessionNoContent", revRes)
+	}
+	if val, ok := cookieValueByName(revJar, auth.AccessCookieName); !ok || val == "" {
+		t.Errorf("expected re-issued access cookie, got (%q, %v)", val, ok)
+	}
+
+	// Revoking already revoked s4 returns 404.
+	u2, _ := h.queries.GetUserByID(ctx, u.ID)
+	revAgainCtx, _ := authedSessionWithJar(t, h, u2.ID, u2.TokenVersion, s3Family, api.RevokeSessionOperation)
+	notFoundRes, err := h.RevokeSession(revAgainCtx, api.RevokeSessionParams{ID: s4.FamilyID})
+	if err != nil {
+		t.Fatalf("RevokeSession s4 again: %v", err)
+	}
+	if _, ok := notFoundRes.(*api.RevokeSessionNotFound); !ok {
+		t.Fatalf("got %#v, want *api.RevokeSessionNotFound", notFoundRes)
+	}
+
+	// RevokeOtherSessions revokes s5 and keeps s3.
+	revOtherCtx, revOtherJar := authedSessionWithJar(t, h, u2.ID, u2.TokenVersion, s3Family, api.RevokeOtherSessionsOperation)
+	revOtherRes, err := h.RevokeOtherSessions(revOtherCtx)
+	if err != nil {
+		t.Fatalf("RevokeOtherSessions: %v", err)
+	}
+	if _, ok := revOtherRes.(*api.RevokeOtherSessionsNoContent); !ok {
+		t.Fatalf("got %#v, want *api.RevokeOtherSessionsNoContent", revOtherRes)
+	}
+	if val, ok := cookieValueByName(revOtherJar, auth.AccessCookieName); !ok || val == "" {
+		t.Errorf("expected re-issued access cookie after RevokeOtherSessions, got (%q, %v)", val, ok)
+	}
+	var s5Active int
+	_ = h.pool.QueryRow(ctx, "SELECT COUNT(*) FROM refresh_tokens WHERE family_id = $1 AND revoked_at IS NULL", s5.FamilyID).Scan(&s5Active)
+	if s5Active != 0 {
+		t.Errorf("expected s5 revoked, active count = %d", s5Active)
+	}
+
+	// Revoking current session s3 clears session cookies.
+	u3, _ := h.queries.GetUserByID(ctx, u.ID)
+	revSelfCtx, revSelfJar := authedSessionWithJar(t, h, u3.ID, u3.TokenVersion, s3Family, api.RevokeSessionOperation)
+	revSelfRes, err := h.RevokeSession(revSelfCtx, api.RevokeSessionParams{ID: s3Family})
+	if err != nil {
+		t.Fatalf("RevokeSession self: %v", err)
+	}
+	if _, ok := revSelfRes.(*api.RevokeSessionNoContent); !ok {
+		t.Fatalf("got %#v, want *api.RevokeSessionNoContent", revSelfRes)
+	}
+	if val, ok := cookieValueByName(revSelfJar, auth.AccessCookieName); !ok || val != "" {
+		t.Errorf("expected cleared access cookie on self revoke, got (%q, %v)", val, ok)
 	}
 }

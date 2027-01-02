@@ -2,19 +2,29 @@ import { useEffect, useRef, useState } from 'react'
 import { asApiError } from '../api/asApiError'
 import { getGoogleAuthUrl } from '../api/auth'
 import { ApiError } from '../api/client'
-import { savePendingGoogleSignIn } from '../auth/googleSignIn'
+import { savePendingGoogleSignIn, type GoogleAuthMode } from '../auth/googleSignIn'
 import { useIsMounted } from '../auth/useIsMounted'
 import { secondaryButtonClass } from './ui'
 
 type GoogleAuthButtonProps = {
   label: string
   from: string
+  mode?: GoogleAuthMode
+  fullWidth?: boolean
   disabled: boolean
   onPendingChange: (pending: boolean) => void
   onError: (error: ApiError | undefined) => void
 }
 
-export function GoogleAuthButton({ label, from, disabled, onPendingChange, onError }: GoogleAuthButtonProps) {
+export function GoogleAuthButton({
+  label,
+  from,
+  mode,
+  fullWidth = true,
+  disabled,
+  onPendingChange,
+  onError,
+}: GoogleAuthButtonProps) {
   const [unavailable, setUnavailable] = useState(false)
   const isMounted = useIsMounted()
   const onPendingChangeRef = useRef(onPendingChange)
@@ -42,7 +52,7 @@ export function GoogleAuthButton({ label, from, disabled, onPendingChange, onErr
       if (!isMounted()) return
       const state = new URL(authUrl).searchParams.get('state')
       if (!state) throw new ApiError(0, 'Cannot start Google sign-in')
-      savePendingGoogleSignIn({ state, from })
+      savePendingGoogleSignIn(mode ? { state, from, mode } : { state, from })
       window.location.assign(authUrl)
     } catch (caught) {
       const apiError = asApiError(caught)
@@ -58,7 +68,7 @@ export function GoogleAuthButton({ label, from, disabled, onPendingChange, onErr
         type="button"
         onClick={handleGoogle}
         disabled={disabled || unavailable}
-        className={`${secondaryButtonClass} w-full`}
+        className={fullWidth ? `${secondaryButtonClass} w-full` : secondaryButtonClass}
       >
         {label}
       </button>

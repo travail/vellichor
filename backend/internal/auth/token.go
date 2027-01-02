@@ -22,16 +22,18 @@ const (
 	DefaultKeyID = "default"
 )
 
-// Claims contains the verified identity and token version extracted from an
-// access JWT.
+// Claims contains the verified identity, token version, and optional session
+// family ID extracted from an access JWT.
 type Claims struct {
 	UserID       uuid.UUID
 	TokenVersion int32
+	SessionID    uuid.UUID
 }
 
 type accessClaims struct {
 	jwt.RegisteredClaims
-	TokenVersion int32 `json:"ver"`
+	TokenVersion int32  `json:"ver"`
+	SessionID    string `json:"sid,omitempty"`
 }
 
 // TokenServiceOption configures optional TokenService settings.
@@ -117,10 +119,27 @@ func NewTokenService(secret []byte, ttl time.Duration, opts ...TokenServiceOptio
 // Issue signs an access JWT for userID and tokenVersion, valid for the
 // service's TTL.
 func (s *TokenService) Issue(userID uuid.UUID, tokenVersion int32) (string, error) {
+	return s.issue(userID, tokenVersion, uuid.Nil)
+}
+
+// IssueSession signs an access JWT bound to sessionID (refresh token family),
+// valid for the service's TTL.
+func (s *TokenService) IssueSession(userID uuid.UUID, tokenVersion int32, sessionID uuid.UUID) (string, error) {
+	if sessionID == uuid.Nil {
+		return "", errors.New("auth: session id must not be nil")
+	}
+	return s.issue(userID, tokenVersion, sessionID)
+}
+
+func (s *TokenService) issue(userID uuid.UUID, tokenVersion int32, sessionID uuid.UUID) (string, error) {
 	if tokenVersion <= 0 {
 		return "", errors.New("auth: token version must be positive")
 	}
 	now := time.Now()
+	var sid string
+	if sessionID != uuid.Nil {
+		sid = sessionID.String()
+	}
 	claims := accessClaims{
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    s.issuer,
@@ -130,6 +149,7 @@ func (s *TokenService) Issue(userID uuid.UUID, tokenVersion int32) (string, erro
 			ExpiresAt: jwt.NewNumericDate(now.Add(s.ttl)),
 		},
 		TokenVersion: tokenVersion,
+		SessionID:    sid,
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	token.Header["kid"] = s.activeKID
@@ -170,8 +190,16 @@ func (s *TokenService) Parse(tokenString string) (Claims, error) {
 	if claims.TokenVersion <= 0 {
 		return Claims{}, errors.New("auth: invalid token version claim")
 	}
+	var sessionID uuid.UUID
+	if claims.SessionID != "" {
+		sessionID, err = uuid.Parse(claims.SessionID)
+		if err != nil || sessionID == uuid.Nil {
+			return Claims{}, fmt.Errorf("auth: invalid session id claim: %w", err)
+		}
+	}
 	return Claims{
 		UserID:       userID,
 		TokenVersion: claims.TokenVersion,
+		SessionID:    sessionID,
 	}, nil
 }

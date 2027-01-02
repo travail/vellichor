@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
+
 	"github.com/travail/vellichor/backend/internal/api"
 	"github.com/travail/vellichor/backend/internal/auth"
 	"github.com/travail/vellichor/backend/internal/service"
@@ -140,6 +142,140 @@ func (h *Handler) ConfirmEmailChange(ctx context.Context, req *api.EmailChangeCo
 		return nil, err
 	}
 	return &api.ConfirmEmailChangeNoContent{}, nil
+}
+
+// UnlinkGoogle removes the Google sign-in link from the authenticated user.
+func (h *Handler) UnlinkGoogle(ctx context.Context, req *api.DeleteGoogleLinkInput) (api.UnlinkGoogleRes, error) {
+	userID, err := requireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	err = h.auth.UnlinkGoogle(ctx, userID, req.Password)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrUserNotFound):
+			return apiError[api.UnlinkGoogleUnauthorized](ctx, errCodeUnauthorized, meUnauthorizedMessage), nil
+		case errors.Is(err, service.ErrInvalidPassword):
+			return apiError[api.UnlinkGoogleForbidden](ctx, errCodeForbidden, err.Error()), nil
+		case errors.Is(err, service.ErrConflict):
+			return apiError[api.UnlinkGoogleConflict](ctx, errCodeConflict, err.Error()), nil
+		case errors.Is(err, service.ErrInvalidInput):
+			return apiError[api.UnlinkGoogleBadRequest](ctx, errCodeInvalidRequest, err.Error()), nil
+		default:
+			return nil, err
+		}
+	}
+	return &api.UnlinkGoogleNoContent{}, nil
+}
+
+// SetPassword sets or updates the authenticated user's password.
+func (h *Handler) SetPassword(ctx context.Context, req *api.SetPasswordInput) (api.SetPasswordRes, error) {
+	userID, err := requireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := h.auth.SetPassword(ctx, userID, currentSessionPtr(ctx), req.CurrentPassword.Or(""), req.NewPassword)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrUserNotFound):
+			return apiError[api.SetPasswordUnauthorized](ctx, errCodeUnauthorized, meUnauthorizedMessage), nil
+		case errors.Is(err, service.ErrInvalidPassword):
+			return apiError[api.SetPasswordForbidden](ctx, errCodeForbidden, err.Error()), nil
+		case errors.Is(err, service.ErrInvalidInput):
+			return apiError[api.SetPasswordBadRequest](ctx, errCodeInvalidRequest, err.Error()), nil
+		default:
+			return nil, err
+		}
+	}
+	if err := h.applySessionUpdate(ctx, res); err != nil {
+		return nil, err
+	}
+	return &api.SetPasswordNoContent{}, nil
+}
+
+// ListSessions returns active login sessions for the authenticated user.
+func (h *Handler) ListSessions(ctx context.Context) (api.ListSessionsRes, error) {
+	userID, err := requireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	sessions, err := h.auth.ListSessions(ctx, userID, currentSessionPtr(ctx))
+	if err != nil {
+		return nil, err
+	}
+	items := make([]api.Session, 0, len(sessions))
+	for _, s := range sessions {
+		items = append(items, api.Session{
+			ID:           s.ID,
+			UserAgent:    s.UserAgent,
+			IpAddress:    s.IPAddress,
+			CreatedAt:    s.CreatedAt,
+			LastActiveAt: s.LastActiveAt,
+			ExpiresAt:    s.ExpiresAt,
+			IsCurrent:    s.IsCurrent,
+		})
+	}
+	return &api.SessionList{Sessions: items}, nil
+}
+
+// RevokeSession revokes a specific active session for the authenticated user.
+func (h *Handler) RevokeSession(ctx context.Context, params api.RevokeSessionParams) (api.RevokeSessionRes, error) {
+	userID, err := requireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := h.auth.RevokeSession(ctx, userID, params.ID, currentSessionPtr(ctx))
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrSessionNotFound):
+			return apiError[api.RevokeSessionNotFound](ctx, errCodeNotFound, err.Error()), nil
+		default:
+			return nil, err
+		}
+	}
+	if err := h.applySessionUpdate(ctx, res); err != nil {
+		return nil, err
+	}
+	return &api.RevokeSessionNoContent{}, nil
+}
+
+// RevokeOtherSessions revokes all active sessions except the current one.
+func (h *Handler) RevokeOtherSessions(ctx context.Context) (api.RevokeOtherSessionsRes, error) {
+	userID, err := requireUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := h.auth.RevokeOtherSessions(ctx, userID, currentSessionPtr(ctx))
+	if err != nil {
+		return nil, err
+	}
+	if err := h.applySessionUpdate(ctx, res); err != nil {
+		return nil, err
+	}
+	return &api.RevokeOtherSessionsNoContent{}, nil
+}
+
+func (h *Handler) applySessionUpdate(ctx context.Context, res service.SessionUpdateResult) error {
+	if res.ClearCookies {
+		return auth.ClearSessionCookies(ctx, h.sessionCfg)
+	}
+	if res.NewAccessToken != "" {
+		return auth.SetAccessCookie(ctx, h.sessionCfg, res.NewAccessToken)
+	}
+	return nil
+}
+
+func currentSessionPtr(ctx context.Context) *uuid.UUID {
+	sid, ok := auth.SessionIDFromContext(ctx)
+	if !ok {
+		return nil
+	}
+	return &sid
 }
 
 func accountToAPI(a service.Account) *api.Account {

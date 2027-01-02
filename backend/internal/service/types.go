@@ -168,3 +168,21 @@ type RefreshResult struct {
 	User    User
 	Tokens  SessionTokens
 }
+
+// Session represents an active login session (refresh token family).
+type Session struct {
+	ID           uuid.UUID
+	UserAgent    string
+	IPAddress    string
+	CreatedAt    time.Time
+	LastActiveAt time.Time
+	ExpiresAt    time.Time
+	IsCurrent    bool
+}
+
+// SessionUpdateResult describes how the handler should update session cookies
+// after an action that bumps token_version or revokes sessions.
+type SessionUpdateResult struct {
+	NewAccessToken string
+	ClearCookies   bool
+}

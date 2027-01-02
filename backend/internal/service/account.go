@@ -321,6 +321,270 @@ func verifyUserPassword(passwordHash, password string) error {
 	return err
 }
 
+// LinkGoogle verifies the OAuth state and code, then links the verified Google
+// account to userID without changing the user's email address.
+func (s *AuthService) LinkGoogle(ctx context.Context, userID uuid.UUID, state, code, cookieNonce string) (Account, error) {
+	profile, err := s.verifyGoogleCallbackState(ctx, state, code, cookieNonce)
+	if err != nil {
+		return Account{}, err
+	}
+	if !profile.EmailVerified {
+		return Account{}, ErrGoogleRejected
+	}
+
+	u, err := s.repo.GetUserByID(ctx, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Account{}, ErrUserNotFound
+	}
+	if err != nil {
+		return Account{}, err
+	}
+	if u.GoogleSub.Valid {
+		if u.GoogleSub.String == profile.Sub {
+			return accountToDomain(u), nil
+		}
+		return Account{}, conflict("another Google account is already linked")
+	}
+
+	if existing, err := s.repo.GetUserByGoogleSub(ctx, pgtype.Text{String: profile.Sub, Valid: true}); err == nil {
+		if existing.ID == userID {
+			return accountToDomain(existing), nil
+		}
+		return Account{}, conflict("Google account is already linked to another user")
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return Account{}, err
+	}
+
+	linked, err := s.repo.LinkGoogleSub(ctx, db.LinkGoogleSubParams{
+		ID:        userID,
+		GoogleSub: pgtype.Text{String: profile.Sub, Valid: true},
+	})
+	if errors.Is(err, pgx.ErrNoRows) || repository.IsUniqueViolation(err, "") {
+		current, curErr := s.repo.GetUserByID(ctx, userID)
+		if errors.Is(curErr, pgx.ErrNoRows) {
+			return Account{}, ErrUserNotFound
+		}
+		if curErr != nil {
+			return Account{}, curErr
+		}
+		if current.GoogleSub.Valid && current.GoogleSub.String == profile.Sub {
+			return accountToDomain(current), nil
+		}
+		return Account{}, conflict("Google account link conflict")
+	}
+	if err != nil {
+		return Account{}, err
+	}
+	return accountToDomain(linked), nil
+}
+
+// UnlinkGoogle removes the linked Google account from userID after verifying
+// that a password is configured and currentPassword matches.
+func (s *AuthService) UnlinkGoogle(ctx context.Context, userID uuid.UUID, password string) error {
+	u, err := s.repo.GetUserByID(ctx, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrUserNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !u.PasswordHash.Valid {
+		return conflict("cannot unlink Google without a password")
+	}
+	if err := verifyUserPassword(u.PasswordHash.String, password); err != nil {
+		return err
+	}
+	if !u.GoogleSub.Valid {
+		return nil
+	}
+	if _, err := s.repo.UnlinkGoogleSub(ctx, userID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrUserNotFound
+		}
+		return err
+	}
+	return nil
+}
+
+// SetPassword sets or updates the user's password, invalidates pending
+// password_reset tokens, and revokes all other sessions while keeping the
+// current session alive when currentSessionID is present.
+func (s *AuthService) SetPassword(ctx context.Context, userID uuid.UUID, currentSessionID *uuid.UUID, currentPassword, newPassword string) (SessionUpdateResult, error) {
+	u, err := s.repo.GetUserByID(ctx, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return SessionUpdateResult{}, ErrUserNotFound
+	}
+	if err != nil {
+		return SessionUpdateResult{}, err
+	}
+
+	if u.PasswordHash.Valid {
+		if err := verifyUserPassword(u.PasswordHash.String, currentPassword); err != nil {
+			return SessionUpdateResult{}, err
+		}
+	}
+	if err := ValidatePassword(newPassword); err != nil {
+		return SessionUpdateResult{}, invalidInput("invalid password: " + err.Error())
+	}
+
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return SessionUpdateResult{}, err
+	}
+
+	hasSession := currentSessionID != nil && *currentSessionID != uuid.Nil
+	var updatedTokenVersion int32
+	err = s.repo.WithinTx(ctx, func(q db.Querier) error {
+		updated, txErr := q.UpdateUserPassword(ctx, db.UpdateUserPasswordParams{
+			ID:           userID,
+			PasswordHash: pgtype.Text{String: string(passwordHash), Valid: true},
+		})
+		if txErr != nil {
+			if errors.Is(txErr, pgx.ErrNoRows) {
+				return ErrUserNotFound
+			}
+			return txErr
+		}
+		updatedTokenVersion = updated.TokenVersion
+
+		if txErr := q.DeleteUserVerificationTokensByPurpose(ctx, db.DeleteUserVerificationTokensByPurposeParams{
+			UserID:  pgtype.UUID{Bytes: userID, Valid: true},
+			Purpose: tokenPurposePasswordReset,
+		}); txErr != nil {
+			return txErr
+		}
+
+		if hasSession {
+			return q.RevokeOtherUserRefreshTokens(ctx, db.RevokeOtherUserRefreshTokensParams{
+				UserID:   userID,
+				FamilyID: *currentSessionID,
+			})
+		}
+		return q.RevokeUserRefreshTokens(ctx, userID)
+	})
+	if err != nil {
+		return SessionUpdateResult{}, err
+	}
+
+	if !hasSession {
+		return SessionUpdateResult{ClearCookies: true}, nil
+	}
+	newAccess, err := s.tokens.IssueSession(userID, updatedTokenVersion, *currentSessionID)
+	if err != nil {
+		return SessionUpdateResult{}, err
+	}
+	return SessionUpdateResult{NewAccessToken: newAccess}, nil
+}
+
+// ListSessions returns active login sessions for userID.
+func (s *AuthService) ListSessions(ctx context.Context, userID uuid.UUID, currentSessionID *uuid.UUID) ([]Session, error) {
+	rows, err := s.repo.ListActiveSessionsByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	sessions := make([]Session, 0, len(rows))
+	for _, r := range rows {
+		isCurrent := currentSessionID != nil && *currentSessionID != uuid.Nil && r.FamilyID == *currentSessionID
+		sessions = append(sessions, Session{
+			ID:           r.FamilyID,
+			UserAgent:    r.UserAgent,
+			IPAddress:    r.IpAddress,
+			CreatedAt:    r.CreatedAt.Time,
+			LastActiveAt: r.LastActiveAt.Time,
+			ExpiresAt:    r.ExpiresAt.Time,
+			IsCurrent:    isCurrent,
+		})
+	}
+	return sessions, nil
+}
+
+// RevokeSession revokes an active session family for userID.
+func (s *AuthService) RevokeSession(ctx context.Context, userID, familyID uuid.UUID, currentSessionID *uuid.UUID) (SessionUpdateResult, error) {
+	hasCurrent := currentSessionID != nil && *currentSessionID != uuid.Nil
+	keepCurrent := hasCurrent && familyID != *currentSessionID
+	var newVersion int32
+
+	err := s.repo.WithinTx(ctx, func(q db.Querier) error {
+		affected, txErr := q.RevokeActiveRefreshTokenFamily(ctx, db.RevokeActiveRefreshTokenFamilyParams{
+			UserID:   userID,
+			FamilyID: familyID,
+		})
+		if txErr != nil {
+			return txErr
+		}
+		if affected == 0 {
+			return ErrSessionNotFound
+		}
+		if txErr := q.IncrementUserTokenVersion(ctx, userID); txErr != nil {
+			return txErr
+		}
+		if keepCurrent {
+			ver, txErr := q.GetUserTokenVersion(ctx, userID)
+			if txErr != nil {
+				return txErr
+			}
+			newVersion = ver
+		}
+		return nil
+	})
+	if err != nil {
+		return SessionUpdateResult{}, err
+	}
+
+	if !keepCurrent {
+		return SessionUpdateResult{ClearCookies: true}, nil
+	}
+	newAccess, err := s.tokens.IssueSession(userID, newVersion, *currentSessionID)
+	if err != nil {
+		return SessionUpdateResult{}, err
+	}
+	return SessionUpdateResult{NewAccessToken: newAccess}, nil
+}
+
+// RevokeOtherSessions revokes all active sessions except currentSessionID.
+func (s *AuthService) RevokeOtherSessions(ctx context.Context, userID uuid.UUID, currentSessionID *uuid.UUID) (SessionUpdateResult, error) {
+	hasCurrent := currentSessionID != nil && *currentSessionID != uuid.Nil
+	var newVersion int32
+
+	err := s.repo.WithinTx(ctx, func(q db.Querier) error {
+		if hasCurrent {
+			if txErr := q.RevokeOtherUserRefreshTokens(ctx, db.RevokeOtherUserRefreshTokensParams{
+				UserID:   userID,
+				FamilyID: *currentSessionID,
+			}); txErr != nil {
+				return txErr
+			}
+		} else {
+			if txErr := q.RevokeUserRefreshTokens(ctx, userID); txErr != nil {
+				return txErr
+			}
+		}
+		if txErr := q.IncrementUserTokenVersion(ctx, userID); txErr != nil {
+			return txErr
+		}
+		if hasCurrent {
+			ver, txErr := q.GetUserTokenVersion(ctx, userID)
+			if txErr != nil {
+				return txErr
+			}
+			newVersion = ver
+		}
+		return nil
+	})
+	if err != nil {
+		return SessionUpdateResult{}, err
+	}
+
+	if !hasCurrent {
+		return SessionUpdateResult{ClearCookies: true}, nil
+	}
+	newAccess, err := s.tokens.IssueSession(userID, newVersion, *currentSessionID)
+	if err != nil {
+		return SessionUpdateResult{}, err
+	}
+	return SessionUpdateResult{NewAccessToken: newAccess}, nil
+}
+
 func accountToDomain(u db.User) Account {
 	return Account{
 		ID:          u.ID,

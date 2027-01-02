@@ -56,6 +56,7 @@ describe('AccountSettingsPage', () => {
       }
       if (url === '/api/users/me/account') return Response.json(passwordAccount)
       if (url === '/api/tokens') return Response.json({ items: [] })
+      if (url === '/api/users/me/sessions') return Response.json({ sessions: [] })
       if (url === '/api/auth/refresh') {
         refreshCalls += 1
         return new Response(null, { status: 401 })
@@ -68,7 +69,7 @@ describe('AccountSettingsPage', () => {
 
     expect(await screen.findByText('alice@example.com')).toBeInTheDocument()
     const pwInputs = screen.getAllByLabelText('Current password')
-    fireEvent.change(pwInputs[1]!, { target: { value: 'wrong-pass' } })
+    fireEvent.change(pwInputs.at(-1)!, { target: { value: 'wrong-pass' } })
     fireEvent.click(screen.getByRole('button', { name: 'Delete account' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('invalid password')
@@ -95,7 +96,7 @@ describe('AccountSettingsPage', () => {
 
     expect(await screen.findByText('alice@example.com')).toBeInTheDocument()
     const pwInputs = screen.getAllByLabelText('Current password')
-    fireEvent.change(pwInputs[1]!, { target: { value: 'correct-password-123' } })
+    fireEvent.change(pwInputs.at(-1)!, { target: { value: 'correct-password-123' } })
     fireEvent.click(screen.getByRole('button', { name: 'Delete account' }))
 
     await waitFor(() => {
@@ -168,5 +169,87 @@ describe('AccountSettingsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save username' }))
     expect(screen.queryByText('Username updated.')).not.toBeInTheDocument()
     expect(screen.getByText('Use 3 to 30 characters.')).toBeInTheDocument()
+  })
+
+  it('sets password for a Google-only account and disables Google disconnect until password is set', async () => {
+    let hasPassword = false
+    let setPwBody: Record<string, unknown> | undefined
+    renderSettings(async (url, init) => {
+      if (url === '/api/users/me' && !init?.method) {
+        return Response.json({ id: 'u1', name: 'alice', createdAt: '', updatedAt: '' })
+      }
+      if (url === '/api/users/me/account') {
+        return Response.json({ ...passwordAccount, hasPassword, hasGoogle: true })
+      }
+      if (url === '/api/users/me/sessions') return Response.json({ sessions: [] })
+      if (url === '/api/users/me/password' && init?.method === 'PUT') {
+        setPwBody = JSON.parse(String(init.body)) as Record<string, unknown>
+        hasPassword = true
+        return new Response(null, { status: 204 })
+      }
+      return new Response(null, { status: 404 })
+    })
+
+    expect(await screen.findByText('Set a password before disconnecting your Google account so you do not lose access.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Disconnect Google' })).toBeDisabled()
+
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'new-strong-password-123' } })
+    fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'new-strong-password-123' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Set password' }))
+
+    expect(await screen.findByText('Password set.')).toBeInTheDocument()
+    expect(setPwBody).toEqual({ newPassword: 'new-strong-password-123' })
+  })
+
+  it('manages active sessions (list, revoke other, sign out current)', async () => {
+    let sessions = [
+      {
+        id: 's1',
+        userAgent: 'Firefox/130',
+        ipAddress: '192.0.2.1',
+        createdAt: '2026-01-01T00:00:00Z',
+        lastActiveAt: '2026-01-02T00:00:00Z',
+        expiresAt: '2026-02-01T00:00:00Z',
+        isCurrent: true,
+      },
+      {
+        id: 's2',
+        userAgent: 'Chrome/130',
+        ipAddress: '198.51.100.2',
+        createdAt: '2026-01-01T00:00:00Z',
+        lastActiveAt: '2026-01-01T12:00:00Z',
+        expiresAt: '2026-02-01T00:00:00Z',
+        isCurrent: false,
+      },
+    ]
+    const router = renderSettings(async (url, init) => {
+      if (url === '/api/users/me' && !init?.method) {
+        return Response.json({ id: 'u1', name: 'alice', createdAt: '', updatedAt: '' })
+      }
+      if (url === '/api/users/me/account') return Response.json(passwordAccount)
+      if (url === '/api/users/me/sessions' && !init?.method) return Response.json({ sessions })
+      if (url === '/api/users/me/sessions/s2' && init?.method === 'DELETE') {
+        sessions = sessions.filter((s) => s.id !== 's2')
+        return new Response(null, { status: 204 })
+      }
+      if (url === '/api/users/me/sessions/s1' && init?.method === 'DELETE') {
+        return new Response(null, { status: 204 })
+      }
+      return new Response(null, { status: 404 })
+    })
+
+    expect(await screen.findByText('Firefox/130')).toBeInTheDocument()
+    expect(screen.getByText('Chrome/130')).toBeInTheDocument()
+    expect(screen.getByText('Current session')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke' }))
+    expect(await screen.findByText('Session signed out.')).toBeInTheDocument()
+    expect(screen.queryByText('Chrome/130')).not.toBeInTheDocument()
+
+    const signOutButtons = screen.getAllByRole('button', { name: 'Sign out' })
+    fireEvent.click(signOutButtons.at(-1)!)
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/signin')
+    })
   })
 })
