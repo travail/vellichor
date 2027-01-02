@@ -28,14 +28,35 @@ WHERE b.user_id = @user_id
   AND (sqlc.narg('tag')::text IS NULL OR EXISTS (
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = sqlc.narg('tag')))
+  AND (sqlc.narg('tags')::text[] IS NULL
+       OR cardinality(sqlc.narg('tags')::text[]) = 0
+       OR (sqlc.arg('tag_mode')::text = 'or' AND EXISTS (
+           SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
+           WHERE bt.bookmark_id = b.id AND t.name = ANY(sqlc.narg('tags')::text[])
+       ))
+       OR (sqlc.arg('tag_mode')::text = 'and' AND (
+           SELECT COUNT(DISTINCT t.name) FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
+           WHERE bt.bookmark_id = b.id AND t.name = ANY(sqlc.narg('tags')::text[])
+       ) = cardinality(sqlc.narg('tags')::text[])))
+  AND (sqlc.narg('untagged')::boolean IS NULL
+       OR (sqlc.narg('untagged')::boolean IS TRUE AND NOT EXISTS (
+           SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id = b.id
+       ))
+       OR (sqlc.narg('untagged')::boolean IS FALSE AND EXISTS (
+           SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id = b.id
+       )))
   AND (sqlc.narg('min_rate')::smallint IS NULL OR b.rate >= sqlc.narg('min_rate'))
+  AND (sqlc.narg('is_public')::boolean IS NULL OR b.is_public = sqlc.narg('is_public')::boolean)
   AND (sqlc.narg('is_read')::boolean IS NULL
        OR (sqlc.narg('is_read')::boolean IS TRUE AND b.read_at IS NOT NULL)
        OR (sqlc.narg('is_read')::boolean IS FALSE AND b.read_at IS NULL))
   AND (sqlc.narg('is_archived')::boolean IS NULL
        OR (sqlc.narg('is_archived')::boolean IS TRUE AND b.archived_at IS NOT NULL)
        OR (sqlc.narg('is_archived')::boolean IS FALSE AND b.archived_at IS NULL))
-  AND (sqlc.narg('is_pinned')::boolean IS NULL OR b.is_pinned = sqlc.narg('is_pinned')::boolean);
+  AND (sqlc.narg('is_pinned')::boolean IS NULL OR b.is_pinned = sqlc.narg('is_pinned')::boolean)
+  AND (sqlc.narg('meta_status')::text IS NULL OR p.meta_status = sqlc.narg('meta_status')::text)
+  AND (sqlc.narg('domain')::text IS NULL
+       OR lower(substring(p.url FROM '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/@?#]+@)?(\[[^\]]+\]|[^/:?#]+)')) = sqlc.narg('domain')::text);
 
 -- name: ListBookmarksWithPageByUserID :many
 -- id is the tie-breaker so that pages stay stable when created_at collides.
@@ -75,7 +96,25 @@ WHERE b.user_id = @user_id
   AND (sqlc.narg('tag')::text IS NULL OR EXISTS (
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = sqlc.narg('tag')))
+  AND (sqlc.narg('tags')::text[] IS NULL
+       OR cardinality(sqlc.narg('tags')::text[]) = 0
+       OR (sqlc.arg('tag_mode')::text = 'or' AND EXISTS (
+           SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
+           WHERE bt.bookmark_id = b.id AND t.name = ANY(sqlc.narg('tags')::text[])
+       ))
+       OR (sqlc.arg('tag_mode')::text = 'and' AND (
+           SELECT COUNT(DISTINCT t.name) FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
+           WHERE bt.bookmark_id = b.id AND t.name = ANY(sqlc.narg('tags')::text[])
+       ) = cardinality(sqlc.narg('tags')::text[])))
+  AND (sqlc.narg('untagged')::boolean IS NULL
+       OR (sqlc.narg('untagged')::boolean IS TRUE AND NOT EXISTS (
+           SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id = b.id
+       ))
+       OR (sqlc.narg('untagged')::boolean IS FALSE AND EXISTS (
+           SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id = b.id
+       )))
   AND (sqlc.narg('min_rate')::smallint IS NULL OR b.rate >= sqlc.narg('min_rate'))
+  AND (sqlc.narg('is_public')::boolean IS NULL OR b.is_public = sqlc.narg('is_public')::boolean)
   AND (sqlc.narg('is_read')::boolean IS NULL
        OR (sqlc.narg('is_read')::boolean IS TRUE AND b.read_at IS NOT NULL)
        OR (sqlc.narg('is_read')::boolean IS FALSE AND b.read_at IS NULL))
@@ -83,7 +122,19 @@ WHERE b.user_id = @user_id
        OR (sqlc.narg('is_archived')::boolean IS TRUE AND b.archived_at IS NOT NULL)
        OR (sqlc.narg('is_archived')::boolean IS FALSE AND b.archived_at IS NULL))
   AND (sqlc.narg('is_pinned')::boolean IS NULL OR b.is_pinned = sqlc.narg('is_pinned')::boolean)
-ORDER BY b.is_pinned DESC, b.created_at DESC, b.id DESC
+  AND (sqlc.narg('meta_status')::text IS NULL OR p.meta_status = sqlc.narg('meta_status')::text)
+  AND (sqlc.narg('domain')::text IS NULL
+       OR lower(substring(p.url FROM '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/@?#]+@)?(\[[^\]]+\]|[^/:?#]+)')) = sqlc.narg('domain')::text)
+ORDER BY
+    b.is_pinned DESC,
+    CASE WHEN sqlc.arg('sort_by')::text = 'created_asc'  THEN b.created_at END ASC,
+    CASE WHEN sqlc.arg('sort_by')::text = 'created_desc' THEN b.created_at END DESC,
+    CASE WHEN sqlc.arg('sort_by')::text = 'updated_asc'  THEN b.updated_at END ASC,
+    CASE WHEN sqlc.arg('sort_by')::text = 'updated_desc' THEN b.updated_at END DESC,
+    CASE WHEN sqlc.arg('sort_by')::text = 'rate_asc'     THEN b.rate END ASC NULLS LAST,
+    CASE WHEN sqlc.arg('sort_by')::text = 'rate_desc'    THEN b.rate END DESC NULLS LAST,
+    b.created_at DESC,
+    b.id DESC
 LIMIT @row_limit OFFSET @row_offset;
 
 -- name: GetBookmarkWithPageByIDAndUserID :one

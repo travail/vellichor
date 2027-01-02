@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -381,6 +383,235 @@ func TestListBookmarksSearchHTTP(t *testing.T) {
 		} {
 			if status, body := get(t, token, rawQuery); status != http.StatusOK {
 				t.Errorf("%s: status = %d, want %d (body: %s)", name, status, http.StatusOK, body)
+			}
+		}
+	})
+}
+
+func TestListBookmarksAdvancedFiltersAndSort(t *testing.T) {
+	h := newTestHandler(t)
+
+	t.Run("tags with tagMode and/or, legacy tag combination, and untagged", func(t *testing.T) {
+		f := newBookmarksFixture(t, h)
+		user := f.newUser(t)
+		ctx := bookmarksAuthedContext(t, h, user)
+
+		tGo, tWeb, tDB := f.tag("go"), f.tag("web"), f.tag("db,sql")
+		bGoWeb := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, f.url("goweb"), tGo, tWeb))).ID
+		bGoDB := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, f.url("godb"), tGo, tDB))).ID
+		bUntagged := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, f.url("untagged")))).ID
+
+		// Default tagMode (and)
+		assertSearchResult(t, "tags and", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			Tags: []string{tGo, tWeb},
+		}), bGoWeb)
+
+		// Comma inside tag name with AND
+		assertSearchResult(t, "tags with comma", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			Tags:    []string{tGo, tDB},
+			TagMode: api.NewOptListBookmarksTagMode(api.ListBookmarksTagModeAnd),
+		}), bGoDB)
+
+		// tagMode=or
+		assertSearchResult(t, "tags or", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			Tags:    []string{tWeb, tDB},
+			TagMode: api.NewOptListBookmarksTagMode(api.ListBookmarksTagModeOr),
+		}), bGoWeb, bGoDB)
+
+		// Independent AND with legacy tag: tag=go & tags=[web, db] & tagMode=or
+		assertSearchResult(t, "legacy tag + tags or", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			Tag:     api.NewOptString(tGo),
+			Tags:    []string{tWeb, tDB},
+			TagMode: api.NewOptListBookmarksTagMode(api.ListBookmarksTagModeOr),
+		}), bGoWeb, bGoDB)
+
+		// Blank-only items and duplicates are ignored
+		assertSearchResult(t, "blank and duplicate tags", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			Tags: []string{"  ", tGo, tGo, tWeb},
+		}), bGoWeb)
+
+		// All-blank tags behaves as omitted
+		assertSearchResult(t, "all-blank tags", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			Tags: []string{" ", "  "},
+		}), bGoWeb, bGoDB, bUntagged)
+
+		// untagged=true / false
+		assertSearchResult(t, "untagged=true", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			Untagged: api.NewOptBool(true),
+		}), bUntagged)
+		assertSearchResult(t, "untagged=false", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			Untagged: api.NewOptBool(false),
+		}), bGoWeb, bGoDB)
+
+		// Contradictory tags + untagged=true returns 0 items (not 400)
+		assertSearchResult(t, "tags + untagged=true", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			Tags:     []string{tGo},
+			Untagged: api.NewOptBool(true),
+		}))
+	})
+
+	t.Run("isPublic and metaStatus filters", func(t *testing.T) {
+		f := newBookmarksFixture(t, h)
+		user := f.newUser(t)
+		ctx := bookmarksAuthedContext(t, h, user)
+
+		pubReq := bookmarkInput(t, f.url("pub"))
+		pubReq.IsPublic = api.NewOptBool(true)
+		bPub := mustBookmark(t, createAs(t, h, user, pubReq)).ID
+
+		privReq := bookmarkInput(t, f.url("priv"))
+		privReq.IsPublic = api.NewOptBool(false)
+		bPriv := mustBookmark(t, createAs(t, h, user, privReq)).ID
+
+		if _, err := h.pool.Exec(context.Background(), `UPDATE pages SET meta_status = 'failed' WHERE url = $1`, f.url("pub")); err != nil {
+			t.Fatalf("update meta_status failed: %v", err)
+		}
+		if _, err := h.pool.Exec(context.Background(), `UPDATE pages SET meta_status = 'fetched' WHERE url = $1`, f.url("priv")); err != nil {
+			t.Fatalf("update meta_status fetched: %v", err)
+		}
+
+		assertSearchResult(t, "isPublic=true", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			IsPublic: api.NewOptBool(true),
+		}), bPub)
+		assertSearchResult(t, "isPublic=false", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			IsPublic: api.NewOptBool(false),
+		}), bPriv)
+		assertSearchResult(t, "metaStatus=failed", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			MetaStatus: api.NewOptListBookmarksMetaStatus(api.ListBookmarksMetaStatusFailed),
+		}), bPub)
+		assertSearchResult(t, "metaStatus=fetched", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			MetaStatus: api.NewOptListBookmarksMetaStatus(api.ListBookmarksMetaStatusFetched),
+		}), bPriv)
+	})
+
+	t.Run("domain filter matches host exactly for IPv4, IPv6, port, and userinfo URLs", func(t *testing.T) {
+		f := newBookmarksFixture(t, h)
+		user := f.newUser(t)
+		ctx := bookmarksAuthedContext(t, h, user)
+
+		bExample := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, "https://Example.COM:8443/path?x=1"))).ID
+		bSub := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, "https://docs.example.com/guide"))).ID
+		bUserinfo := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, "https://auth.example.org/repo"))).ID
+		if _, err := h.pool.Exec(context.Background(), `UPDATE pages SET url = 'https://alice:secret@auth.example.org/repo' WHERE url = 'https://auth.example.org/repo'`); err != nil {
+			t.Fatalf("update userinfo url: %v", err)
+		}
+		bIPv4 := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, "http://192.0.2.10:8080/admin"))).ID
+		bIPv6 := mustBookmark(t, createAs(t, h, user, bookmarkInput(t, "http://[::1]:3000/status"))).ID
+
+		assertSearchResult(t, "case-insensitive host", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			Domain: api.NewOptString("  EXAMPLE.com "),
+		}), bExample)
+		assertSearchResult(t, "subdomain does not match parent", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			Domain: api.NewOptString("docs.example.com"),
+		}), bSub)
+		assertSearchResult(t, "userinfo stripped", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			Domain: api.NewOptString("auth.example.org"),
+		}), bUserinfo)
+		assertSearchResult(t, "IPv4 host", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			Domain: api.NewOptString("192.0.2.10"),
+		}), bIPv4)
+		assertSearchResult(t, "IPv6 bracketed host", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			Domain: api.NewOptString("[::1]"),
+		}), bIPv6)
+		assertSearchResult(t, "domain with port returns 0 items", listBookmarks(t, h, ctx, api.ListBookmarksParams{
+			Domain: api.NewOptString("example.com:8443"),
+		}))
+	})
+
+	t.Run("sort orders keep pinned first and unrated last", func(t *testing.T) {
+		f := newBookmarksFixture(t, h)
+		user := f.newUser(t)
+		ctx := bookmarksAuthedContext(t, h, user)
+
+		makeRated := func(name string, rate int) uuid.UUID {
+			req := bookmarkInput(t, f.url(name))
+			if rate > 0 {
+				req.Rate = api.NewOptNilInt(rate)
+			}
+			return mustBookmark(t, createAs(t, h, user, req)).ID
+		}
+		bPinned := makeRated("pinned", 1)
+		bHigh := makeRated("high", 5)
+		bMid := makeRated("mid", 3)
+		bUnrated := makeRated("unrated", 0)
+
+		if _, err := h.UpdateBookmarkStatus(ctx, &api.BookmarkStatusInput{
+			IsPinned: api.NewOptBool(true),
+		}, api.UpdateBookmarkStatusParams{ID: bPinned}); err != nil {
+			t.Fatalf("pin bookmark: %v", err)
+		}
+
+		base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		setTimes := func(id uuid.UUID, createdOffset, updatedOffset time.Duration) {
+			if _, err := h.pool.Exec(context.Background(),
+				`UPDATE bookmarks SET created_at = $2, updated_at = $3 WHERE id = $1`,
+				id, base.Add(createdOffset), base.Add(updatedOffset),
+			); err != nil {
+				t.Fatalf("update timestamps: %v", err)
+			}
+		}
+		setTimes(bPinned, 1*time.Hour, 1*time.Hour)
+		setTimes(bHigh, 2*time.Hour, 4*time.Hour)
+		setTimes(bMid, 4*time.Hour, 2*time.Hour)
+		setTimes(bUnrated, 3*time.Hour, 3*time.Hour)
+
+		for _, tc := range []struct {
+			sort api.ListBookmarksSort
+			want []uuid.UUID
+		}{
+			{api.ListBookmarksSortCreatedDesc, []uuid.UUID{bPinned, bMid, bUnrated, bHigh}},
+			{api.ListBookmarksSortCreatedAsc, []uuid.UUID{bPinned, bHigh, bUnrated, bMid}},
+			{api.ListBookmarksSortUpdatedDesc, []uuid.UUID{bPinned, bHigh, bUnrated, bMid}},
+			{api.ListBookmarksSortUpdatedAsc, []uuid.UUID{bPinned, bMid, bUnrated, bHigh}},
+			{api.ListBookmarksSortRateDesc, []uuid.UUID{bPinned, bHigh, bMid, bUnrated}},
+			{api.ListBookmarksSortRateAsc, []uuid.UUID{bPinned, bMid, bHigh, bUnrated}},
+		} {
+			list := listBookmarks(t, h, ctx, api.ListBookmarksParams{
+				Sort: api.NewOptListBookmarksSort(tc.sort),
+			})
+			if got := bookmarkIDs(list.Items); !slices.Equal(got, tc.want) {
+				t.Errorf("sort=%s: ids = %v, want %v", tc.sort, got, tc.want)
+			}
+		}
+	})
+
+	t.Run("HTTP query validation rejects invalid tags, domain, tagMode, metaStatus, and sort", func(t *testing.T) {
+		f := newBookmarksFixture(t, h)
+		token := tagsBearerToken(t, h, f.newUser(t))
+		server, err := api.NewServer(h, auth.NewSecurityHandler(h.tokens))
+		if err != nil {
+			t.Fatalf("NewServer: %v", err)
+		}
+		ts := httptest.NewServer(server)
+		t.Cleanup(ts.Close)
+
+		get := func(rawQuery string) int {
+			req, err := http.NewRequest(http.MethodGet, ts.URL+"/bookmarks?"+rawQuery, nil)
+			if err != nil {
+				t.Fatalf("NewRequest: %v", err)
+			}
+			req.AddCookie(&http.Cookie{Name: auth.AccessCookieName, Value: token})
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatalf("GET /bookmarks: %v", err)
+			}
+			_ = resp.Body.Close()
+			return resp.StatusCode
+		}
+
+		for name, rawQuery := range map[string]string{
+			"tags with tab-only element": "tags=%09",
+			"tags with invalid UTF-8":    "tags=a%FFb",
+			"tags with > 50 elements":    strings.Repeat("tags=a&", 51),
+			"tags element > 100 chars":   "tags=" + strings.Repeat("a", 101),
+			"tagMode invalid":            "tagMode=xor",
+			"metaStatus invalid":         "metaStatus=unknown",
+			"domain with control char":   "domain=example.com%09",
+			"domain > 255 chars":         "domain=" + strings.Repeat("a", 256),
+			"sort invalid":               "sort=title_asc",
+		} {
+			if status := get(rawQuery); status != http.StatusBadRequest {
+				t.Errorf("%s: status = %d, want %d", name, status, http.StatusBadRequest)
 			}
 		}
 	})

@@ -14,6 +14,7 @@ interface PaginatedBookmarkListProps {
   showMetaStatus?: boolean
   showStatus?: boolean
   renderActions?: (bookmark: Bookmark) => ReactNode
+  onTagClick?: (tagName: string) => void
   selection?: {
     selectedIds: ReadonlySet<string>
     onToggle: (id: string) => void
@@ -29,6 +30,7 @@ export function PaginatedBookmarkList({
   showMetaStatus = false,
   showStatus = false,
   renderActions,
+  onTagClick,
   selection,
 }: PaginatedBookmarkListProps) {
   const pageCount = Math.max(1, Math.ceil(data.total / PAGE_SIZE))
@@ -36,6 +38,11 @@ export function PaginatedBookmarkList({
   return (
     <>
       {data.total === 0 && <p className="text-ink-muted">{emptyMessage}</p>}
+      {data.total > 0 && (
+        <p className="text-sm text-ink-muted">
+          {data.total} {data.total === 1 ? 'bookmark' : 'bookmarks'}
+        </p>
+      )}
       {data.total > 0 && data.items.length === 0 && (
         <p className="text-ink-muted">
           There is nothing on this page.{' '}
@@ -62,6 +69,7 @@ export function PaginatedBookmarkList({
                   bookmark={bookmark}
                   showMetaStatus={showMetaStatus}
                   showStatus={showStatus}
+                  onTagClick={onTagClick}
                   actions={renderActions?.(bookmark)}
                 />
               </div>

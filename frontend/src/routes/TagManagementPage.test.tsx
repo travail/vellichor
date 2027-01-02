@@ -43,10 +43,10 @@ describe('TagManagementPage', () => {
 
     renderPage()
 
-    expect(await screen.findByRole('link', { name: 'go' })).toHaveAttribute('href', '/?tag=go')
+    expect(await screen.findByRole('link', { name: 'go' })).toHaveAttribute('href', '/?tags=go')
     expect(screen.getByText('3 bookmarks')).toBeInTheDocument()
     const specialLink = screen.getByRole('link', { name: 'a&b,c' })
-    expect(specialLink.getAttribute('href')).toBe('/?tag=a%26b%2Cc')
+    expect(specialLink.getAttribute('href')).toBe('/?tags=a%26b%2Cc')
     expect(screen.getByText('1 bookmark')).toBeInTheDocument()
   })
 

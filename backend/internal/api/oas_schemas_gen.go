@@ -1824,6 +1824,164 @@ type ListBookmarksForbidden Error
 
 func (*ListBookmarksForbidden) listBookmarksRes() {}
 
+type ListBookmarksMetaStatus string
+
+const (
+	ListBookmarksMetaStatusPending ListBookmarksMetaStatus = "pending"
+	ListBookmarksMetaStatusFetched ListBookmarksMetaStatus = "fetched"
+	ListBookmarksMetaStatusFailed  ListBookmarksMetaStatus = "failed"
+)
+
+// AllValues returns all ListBookmarksMetaStatus values.
+func (ListBookmarksMetaStatus) AllValues() []ListBookmarksMetaStatus {
+	return []ListBookmarksMetaStatus{
+		ListBookmarksMetaStatusPending,
+		ListBookmarksMetaStatusFetched,
+		ListBookmarksMetaStatusFailed,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s ListBookmarksMetaStatus) MarshalText() ([]byte, error) {
+	switch s {
+	case ListBookmarksMetaStatusPending:
+		return []byte(s), nil
+	case ListBookmarksMetaStatusFetched:
+		return []byte(s), nil
+	case ListBookmarksMetaStatusFailed:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *ListBookmarksMetaStatus) UnmarshalText(data []byte) error {
+	switch ListBookmarksMetaStatus(data) {
+	case ListBookmarksMetaStatusPending:
+		*s = ListBookmarksMetaStatusPending
+		return nil
+	case ListBookmarksMetaStatusFetched:
+		*s = ListBookmarksMetaStatusFetched
+		return nil
+	case ListBookmarksMetaStatusFailed:
+		*s = ListBookmarksMetaStatusFailed
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+type ListBookmarksSort string
+
+const (
+	ListBookmarksSortCreatedDesc ListBookmarksSort = "created_desc"
+	ListBookmarksSortCreatedAsc  ListBookmarksSort = "created_asc"
+	ListBookmarksSortUpdatedDesc ListBookmarksSort = "updated_desc"
+	ListBookmarksSortUpdatedAsc  ListBookmarksSort = "updated_asc"
+	ListBookmarksSortRateDesc    ListBookmarksSort = "rate_desc"
+	ListBookmarksSortRateAsc     ListBookmarksSort = "rate_asc"
+)
+
+// AllValues returns all ListBookmarksSort values.
+func (ListBookmarksSort) AllValues() []ListBookmarksSort {
+	return []ListBookmarksSort{
+		ListBookmarksSortCreatedDesc,
+		ListBookmarksSortCreatedAsc,
+		ListBookmarksSortUpdatedDesc,
+		ListBookmarksSortUpdatedAsc,
+		ListBookmarksSortRateDesc,
+		ListBookmarksSortRateAsc,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s ListBookmarksSort) MarshalText() ([]byte, error) {
+	switch s {
+	case ListBookmarksSortCreatedDesc:
+		return []byte(s), nil
+	case ListBookmarksSortCreatedAsc:
+		return []byte(s), nil
+	case ListBookmarksSortUpdatedDesc:
+		return []byte(s), nil
+	case ListBookmarksSortUpdatedAsc:
+		return []byte(s), nil
+	case ListBookmarksSortRateDesc:
+		return []byte(s), nil
+	case ListBookmarksSortRateAsc:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *ListBookmarksSort) UnmarshalText(data []byte) error {
+	switch ListBookmarksSort(data) {
+	case ListBookmarksSortCreatedDesc:
+		*s = ListBookmarksSortCreatedDesc
+		return nil
+	case ListBookmarksSortCreatedAsc:
+		*s = ListBookmarksSortCreatedAsc
+		return nil
+	case ListBookmarksSortUpdatedDesc:
+		*s = ListBookmarksSortUpdatedDesc
+		return nil
+	case ListBookmarksSortUpdatedAsc:
+		*s = ListBookmarksSortUpdatedAsc
+		return nil
+	case ListBookmarksSortRateDesc:
+		*s = ListBookmarksSortRateDesc
+		return nil
+	case ListBookmarksSortRateAsc:
+		*s = ListBookmarksSortRateAsc
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
+type ListBookmarksTagMode string
+
+const (
+	ListBookmarksTagModeAnd ListBookmarksTagMode = "and"
+	ListBookmarksTagModeOr  ListBookmarksTagMode = "or"
+)
+
+// AllValues returns all ListBookmarksTagMode values.
+func (ListBookmarksTagMode) AllValues() []ListBookmarksTagMode {
+	return []ListBookmarksTagMode{
+		ListBookmarksTagModeAnd,
+		ListBookmarksTagModeOr,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s ListBookmarksTagMode) MarshalText() ([]byte, error) {
+	switch s {
+	case ListBookmarksTagModeAnd:
+		return []byte(s), nil
+	case ListBookmarksTagModeOr:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *ListBookmarksTagMode) UnmarshalText(data []byte) error {
+	switch ListBookmarksTagMode(data) {
+	case ListBookmarksTagModeAnd:
+		*s = ListBookmarksTagModeAnd
+		return nil
+	case ListBookmarksTagModeOr:
+		*s = ListBookmarksTagModeOr
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
+}
+
 type ListBookmarksUnauthorized Error
 
 func (*ListBookmarksUnauthorized) listBookmarksRes() {}
@@ -2259,6 +2417,144 @@ func (o OptInt) Get() (v int, ok bool) {
 
 // Or returns value if set, or given parameter if does not.
 func (o OptInt) Or(d int) int {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptListBookmarksMetaStatus returns new OptListBookmarksMetaStatus with value set to v.
+func NewOptListBookmarksMetaStatus(v ListBookmarksMetaStatus) OptListBookmarksMetaStatus {
+	return OptListBookmarksMetaStatus{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptListBookmarksMetaStatus is optional ListBookmarksMetaStatus.
+type OptListBookmarksMetaStatus struct {
+	Value ListBookmarksMetaStatus
+	Set   bool
+}
+
+// IsSet returns true if OptListBookmarksMetaStatus was set.
+func (o OptListBookmarksMetaStatus) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptListBookmarksMetaStatus) Reset() {
+	var v ListBookmarksMetaStatus
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptListBookmarksMetaStatus) SetTo(v ListBookmarksMetaStatus) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptListBookmarksMetaStatus) Get() (v ListBookmarksMetaStatus, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptListBookmarksMetaStatus) Or(d ListBookmarksMetaStatus) ListBookmarksMetaStatus {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptListBookmarksSort returns new OptListBookmarksSort with value set to v.
+func NewOptListBookmarksSort(v ListBookmarksSort) OptListBookmarksSort {
+	return OptListBookmarksSort{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptListBookmarksSort is optional ListBookmarksSort.
+type OptListBookmarksSort struct {
+	Value ListBookmarksSort
+	Set   bool
+}
+
+// IsSet returns true if OptListBookmarksSort was set.
+func (o OptListBookmarksSort) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptListBookmarksSort) Reset() {
+	var v ListBookmarksSort
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptListBookmarksSort) SetTo(v ListBookmarksSort) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptListBookmarksSort) Get() (v ListBookmarksSort, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptListBookmarksSort) Or(d ListBookmarksSort) ListBookmarksSort {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
+// NewOptListBookmarksTagMode returns new OptListBookmarksTagMode with value set to v.
+func NewOptListBookmarksTagMode(v ListBookmarksTagMode) OptListBookmarksTagMode {
+	return OptListBookmarksTagMode{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptListBookmarksTagMode is optional ListBookmarksTagMode.
+type OptListBookmarksTagMode struct {
+	Value ListBookmarksTagMode
+	Set   bool
+}
+
+// IsSet returns true if OptListBookmarksTagMode was set.
+func (o OptListBookmarksTagMode) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptListBookmarksTagMode) Reset() {
+	var v ListBookmarksTagMode
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptListBookmarksTagMode) SetTo(v ListBookmarksTagMode) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptListBookmarksTagMode) Get() (v ListBookmarksTagMode, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptListBookmarksTagMode) Or(d ListBookmarksTagMode) ListBookmarksTagMode {
 	if v, ok := o.Get(); ok {
 		return v
 	}

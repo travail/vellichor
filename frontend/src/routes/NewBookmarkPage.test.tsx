@@ -149,7 +149,15 @@ describe('NewBookmarkPage', () => {
   })
 
   it('does not pull a user who has left the form back to the list, but still invalidates caches', async () => {
-    const listKey = bookmarkKeys.list({ page: 1, limit: 20, q: '', tag: '' })
+    const listKey = bookmarkKeys.list({
+      page: 1,
+      limit: 20,
+      q: '',
+      tags: [],
+      tagMode: 'and',
+      domain: '',
+      sort: 'created_desc',
+    })
     queryClient.setQueryData(listKey, { items: [], total: 0 })
     const { fetch, router } = renderPage()
     let respond: (response: Response) => void = () => {}

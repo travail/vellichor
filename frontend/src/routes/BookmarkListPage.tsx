@@ -205,6 +205,10 @@ export function BookmarkListPage() {
     setSearchParams(toListSearch(changed, 1, tab), { replace })
   const changeTab = (nextTab: BookmarkTab) =>
     setSearchParams(toListSearch(filters, 1, nextTab))
+  const handleTagClick = (tagName: string) => {
+    const nextTags = filters.tags.includes(tagName) ? filters.tags : [...filters.tags, tagName]
+    changeFilters({ ...filters, tags: nextTags, untagged: undefined })
+  }
 
   const emptyMessage = hasFilters(filters)
     ? 'No bookmarks match.'
@@ -391,6 +395,7 @@ export function BookmarkListPage() {
           showMetaStatus
           showStatus
           emptyMessage={emptyMessage}
+          onTagClick={handleTagClick}
           selection={selecting ? { selectedIds, onToggle: toggleSelect } : undefined}
           renderActions={(bookmark) => {
             const label = bookmark.customTitle || bookmark.page.title || bookmark.page.url

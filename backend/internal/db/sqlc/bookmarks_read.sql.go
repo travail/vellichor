@@ -31,24 +31,51 @@ WHERE b.user_id = $1
   AND ($3::text IS NULL OR EXISTS (
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = $3))
-  AND ($4::smallint IS NULL OR b.rate >= $4)
-  AND ($5::boolean IS NULL
-       OR ($5::boolean IS TRUE AND b.read_at IS NOT NULL)
-       OR ($5::boolean IS FALSE AND b.read_at IS NULL))
+  AND ($4::text[] IS NULL
+       OR cardinality($4::text[]) = 0
+       OR ($5::text = 'or' AND EXISTS (
+           SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
+           WHERE bt.bookmark_id = b.id AND t.name = ANY($4::text[])
+       ))
+       OR ($5::text = 'and' AND (
+           SELECT COUNT(DISTINCT t.name) FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
+           WHERE bt.bookmark_id = b.id AND t.name = ANY($4::text[])
+       ) = cardinality($4::text[])))
   AND ($6::boolean IS NULL
-       OR ($6::boolean IS TRUE AND b.archived_at IS NOT NULL)
-       OR ($6::boolean IS FALSE AND b.archived_at IS NULL))
-  AND ($7::boolean IS NULL OR b.is_pinned = $7::boolean)
+       OR ($6::boolean IS TRUE AND NOT EXISTS (
+           SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id = b.id
+       ))
+       OR ($6::boolean IS FALSE AND EXISTS (
+           SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id = b.id
+       )))
+  AND ($7::smallint IS NULL OR b.rate >= $7)
+  AND ($8::boolean IS NULL OR b.is_public = $8::boolean)
+  AND ($9::boolean IS NULL
+       OR ($9::boolean IS TRUE AND b.read_at IS NOT NULL)
+       OR ($9::boolean IS FALSE AND b.read_at IS NULL))
+  AND ($10::boolean IS NULL
+       OR ($10::boolean IS TRUE AND b.archived_at IS NOT NULL)
+       OR ($10::boolean IS FALSE AND b.archived_at IS NULL))
+  AND ($11::boolean IS NULL OR b.is_pinned = $11::boolean)
+  AND ($12::text IS NULL OR p.meta_status = $12::text)
+  AND ($13::text IS NULL
+       OR lower(substring(p.url FROM '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/@?#]+@)?(\[[^\]]+\]|[^/:?#]+)')) = $13::text)
 `
 
 type CountBookmarksByUserIDParams struct {
 	UserID     uuid.UUID   `json:"user_id"`
 	Q          pgtype.Text `json:"q"`
 	Tag        pgtype.Text `json:"tag"`
+	Tags       []string    `json:"tags"`
+	TagMode    string      `json:"tag_mode"`
+	Untagged   pgtype.Bool `json:"untagged"`
 	MinRate    pgtype.Int2 `json:"min_rate"`
+	IsPublic   pgtype.Bool `json:"is_public"`
 	IsRead     pgtype.Bool `json:"is_read"`
 	IsArchived pgtype.Bool `json:"is_archived"`
 	IsPinned   pgtype.Bool `json:"is_pinned"`
+	MetaStatus pgtype.Text `json:"meta_status"`
+	Domain     pgtype.Text `json:"domain"`
 }
 
 // The filter conditions must stay identical to ListBookmarksWithPageByUserID so
@@ -67,10 +94,16 @@ func (q *Queries) CountBookmarksByUserID(ctx context.Context, arg CountBookmarks
 		arg.UserID,
 		arg.Q,
 		arg.Tag,
+		arg.Tags,
+		arg.TagMode,
+		arg.Untagged,
 		arg.MinRate,
+		arg.IsPublic,
 		arg.IsRead,
 		arg.IsArchived,
 		arg.IsPinned,
+		arg.MetaStatus,
+		arg.Domain,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -240,26 +273,63 @@ WHERE b.user_id = $1
   AND ($3::text IS NULL OR EXISTS (
         SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
         WHERE bt.bookmark_id = b.id AND t.name = $3))
-  AND ($4::smallint IS NULL OR b.rate >= $4)
-  AND ($5::boolean IS NULL
-       OR ($5::boolean IS TRUE AND b.read_at IS NOT NULL)
-       OR ($5::boolean IS FALSE AND b.read_at IS NULL))
+  AND ($4::text[] IS NULL
+       OR cardinality($4::text[]) = 0
+       OR ($5::text = 'or' AND EXISTS (
+           SELECT 1 FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
+           WHERE bt.bookmark_id = b.id AND t.name = ANY($4::text[])
+       ))
+       OR ($5::text = 'and' AND (
+           SELECT COUNT(DISTINCT t.name) FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id
+           WHERE bt.bookmark_id = b.id AND t.name = ANY($4::text[])
+       ) = cardinality($4::text[])))
   AND ($6::boolean IS NULL
-       OR ($6::boolean IS TRUE AND b.archived_at IS NOT NULL)
-       OR ($6::boolean IS FALSE AND b.archived_at IS NULL))
-  AND ($7::boolean IS NULL OR b.is_pinned = $7::boolean)
-ORDER BY b.is_pinned DESC, b.created_at DESC, b.id DESC
-LIMIT $9 OFFSET $8
+       OR ($6::boolean IS TRUE AND NOT EXISTS (
+           SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id = b.id
+       ))
+       OR ($6::boolean IS FALSE AND EXISTS (
+           SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id = b.id
+       )))
+  AND ($7::smallint IS NULL OR b.rate >= $7)
+  AND ($8::boolean IS NULL OR b.is_public = $8::boolean)
+  AND ($9::boolean IS NULL
+       OR ($9::boolean IS TRUE AND b.read_at IS NOT NULL)
+       OR ($9::boolean IS FALSE AND b.read_at IS NULL))
+  AND ($10::boolean IS NULL
+       OR ($10::boolean IS TRUE AND b.archived_at IS NOT NULL)
+       OR ($10::boolean IS FALSE AND b.archived_at IS NULL))
+  AND ($11::boolean IS NULL OR b.is_pinned = $11::boolean)
+  AND ($12::text IS NULL OR p.meta_status = $12::text)
+  AND ($13::text IS NULL
+       OR lower(substring(p.url FROM '^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^/@?#]+@)?(\[[^\]]+\]|[^/:?#]+)')) = $13::text)
+ORDER BY
+    b.is_pinned DESC,
+    CASE WHEN $14::text = 'created_asc'  THEN b.created_at END ASC,
+    CASE WHEN $14::text = 'created_desc' THEN b.created_at END DESC,
+    CASE WHEN $14::text = 'updated_asc'  THEN b.updated_at END ASC,
+    CASE WHEN $14::text = 'updated_desc' THEN b.updated_at END DESC,
+    CASE WHEN $14::text = 'rate_asc'     THEN b.rate END ASC NULLS LAST,
+    CASE WHEN $14::text = 'rate_desc'    THEN b.rate END DESC NULLS LAST,
+    b.created_at DESC,
+    b.id DESC
+LIMIT $16 OFFSET $15
 `
 
 type ListBookmarksWithPageByUserIDParams struct {
 	UserID     uuid.UUID   `json:"user_id"`
 	Q          pgtype.Text `json:"q"`
 	Tag        pgtype.Text `json:"tag"`
+	Tags       []string    `json:"tags"`
+	TagMode    string      `json:"tag_mode"`
+	Untagged   pgtype.Bool `json:"untagged"`
 	MinRate    pgtype.Int2 `json:"min_rate"`
+	IsPublic   pgtype.Bool `json:"is_public"`
 	IsRead     pgtype.Bool `json:"is_read"`
 	IsArchived pgtype.Bool `json:"is_archived"`
 	IsPinned   pgtype.Bool `json:"is_pinned"`
+	MetaStatus pgtype.Text `json:"meta_status"`
+	Domain     pgtype.Text `json:"domain"`
+	SortBy     string      `json:"sort_by"`
 	RowOffset  int32       `json:"row_offset"`
 	RowLimit   int32       `json:"row_limit"`
 }
@@ -291,10 +361,17 @@ func (q *Queries) ListBookmarksWithPageByUserID(ctx context.Context, arg ListBoo
 		arg.UserID,
 		arg.Q,
 		arg.Tag,
+		arg.Tags,
+		arg.TagMode,
+		arg.Untagged,
 		arg.MinRate,
+		arg.IsPublic,
 		arg.IsRead,
 		arg.IsArchived,
 		arg.IsPinned,
+		arg.MetaStatus,
+		arg.Domain,
+		arg.SortBy,
 		arg.RowOffset,
 		arg.RowLimit,
 	)

@@ -39,6 +39,8 @@ const (
 	maxCustomDescriptionLength = 1000
 	// maxURLLength is the byte length limit of pages.url.
 	maxURLLength = 2048
+	// maxDomainLength is the length limit of the domain filter, counted in runes.
+	maxDomainLength = 255
 	// maxTagsPerBookmark is the maximum number of tags allowed on a bookmark.
 	maxTagsPerBookmark = 50
 )
@@ -424,6 +426,36 @@ func normalizeTagNames(names []string) ([]string, error) {
 	seen := make(map[string]struct{}, len(names))
 	out := make([]string, 0, len(names))
 	for _, raw := range names {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		name, err := normalizeSingleTagName(raw)
+		if err != nil {
+			return nil, err
+		}
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// normalizeFilterTagNames validates each tag name before trimming (rejecting
+// invalid UTF-8 and control characters including whitespace-only control chars),
+// drops blank items and duplicates, and returns the remaining tag names sorted.
+func normalizeFilterTagNames(names []string) ([]string, error) {
+	if len(names) > maxTagsPerBookmark {
+		return nil, fmt.Errorf("at most %d tags are allowed", maxTagsPerBookmark)
+	}
+	seen := make(map[string]struct{}, len(names))
+	out := make([]string, 0, len(names))
+	for _, raw := range names {
+		if !utf8.ValidString(raw) || strings.IndexFunc(raw, unicode.IsControl) >= 0 {
+			return nil, errors.New("tag name must be valid UTF-8 without control characters")
+		}
 		if strings.TrimSpace(raw) == "" {
 			continue
 		}

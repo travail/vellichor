@@ -57,7 +57,7 @@ test('bookmark lifecycle: edit, tag autocomplete, search, public page, export, a
     await expect(page.getByRole('link', { name: customTitle, exact: true })).toBeVisible()
 
     // Tag autocomplete suggestion and filtering.
-    const tagFilter = page.getByLabel('Tag', { exact: true })
+    const tagFilter = page.getByRole('combobox', { name: 'Tags' })
     await tagFilter.fill('e2e-pub')
     const option = page.getByRole('option', { name: publicTag, exact: true })
     await expect(option).toBeVisible()

@@ -1,13 +1,11 @@
 import type { QueryClient } from '@tanstack/react-query'
 
+import type { BookmarkFilters } from './bookmarks'
 import type { BookmarkTab } from '../components/bookmarkFilters'
 
-export interface BookmarkListKeyParams {
+export interface BookmarkListKeyParams extends BookmarkFilters {
   page: number
   limit: number
-  q: string
-  tag: string
-  rate?: number
   tab?: BookmarkTab
 }
 
@@ -22,8 +20,14 @@ export const bookmarkKeys = {
         page: params.page,
         limit: params.limit,
         q: params.q,
-        tag: params.tag,
+        tags: params.tags,
+        tagMode: params.tagMode,
+        untagged: params.untagged ?? null,
         rate: params.rate ?? null,
+        isPublic: params.isPublic ?? null,
+        metaStatus: params.metaStatus ?? null,
+        domain: params.domain,
+        sort: params.sort,
         tab: params.tab ?? 'all',
       },
     ] as const,
