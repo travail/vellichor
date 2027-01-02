@@ -208,6 +208,20 @@ func encodeImportBookmarksRequest(
 	return nil
 }
 
+func encodeLinkGoogleRequest(
+	req *GoogleCallbackInput,
+	r *http.Request,
+) error {
+	const contentType = "application/json"
+	e := new(jx.Encoder)
+	{
+		req.Encode(e)
+	}
+	encoded := e.Bytes()
+	ht.SetBody(r, bytes.NewReader(encoded), contentType)
+	return nil
+}
+
 func encodeMergeTagsRequest(
 	req *MergeTagsInput,
 	r *http.Request,
@@ -264,6 +278,20 @@ func encodeRequestPasswordResetRequest(
 	return nil
 }
 
+func encodeSetPasswordRequest(
+	req *SetPasswordInput,
+	r *http.Request,
+) error {
+	const contentType = "application/json"
+	e := new(jx.Encoder)
+	{
+		req.Encode(e)
+	}
+	encoded := e.Bytes()
+	ht.SetBody(r, bytes.NewReader(encoded), contentType)
+	return nil
+}
+
 func encodeSignInRequest(
 	req *SignInInput,
 	r *http.Request,
@@ -280,6 +308,20 @@ func encodeSignInRequest(
 
 func encodeSignUpRequest(
 	req *SignUpInput,
+	r *http.Request,
+) error {
+	const contentType = "application/json"
+	e := new(jx.Encoder)
+	{
+		req.Encode(e)
+	}
+	encoded := e.Bytes()
+	ht.SetBody(r, bytes.NewReader(encoded), contentType)
+	return nil
+}
+
+func encodeUnlinkGoogleRequest(
+	req *DeleteGoogleLinkInput,
 	r *http.Request,
 ) error {
 	const contentType = "application/json"

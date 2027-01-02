@@ -73,6 +73,10 @@ type ImportBookmarksRes interface {
 	importBookmarksRes()
 }
 
+type LinkGoogleRes interface {
+	linkGoogleRes()
+}
+
 type ListAPITokensRes interface {
 	listAPITokensRes()
 }
@@ -83,6 +87,10 @@ type ListBookmarksRes interface {
 
 type ListManagedTagsRes interface {
 	listManagedTagsRes()
+}
+
+type ListSessionsRes interface {
+	listSessionsRes()
 }
 
 type ListTagsRes interface {
@@ -125,12 +133,28 @@ type RevokeAPITokenRes interface {
 	revokeAPITokenRes()
 }
 
+type RevokeOtherSessionsRes interface {
+	revokeOtherSessionsRes()
+}
+
+type RevokeSessionRes interface {
+	revokeSessionRes()
+}
+
+type SetPasswordRes interface {
+	setPasswordRes()
+}
+
 type SignInRes interface {
 	signInRes()
 }
 
 type SignUpRes interface {
 	signUpRes()
+}
+
+type UnlinkGoogleRes interface {
+	unlinkGoogleRes()
 }
 
 type UpdateBookmarkRes interface {

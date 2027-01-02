@@ -6,9 +6,7 @@ import (
 	"container/list"
 	"context"
 	"math"
-	"net"
 	"net/http"
-	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -138,34 +136,9 @@ func (l *Limiter) RunCleanup(ctx context.Context, interval, maxIdle time.Duratio
 	}
 }
 
-// ClientIP extracts the client IP from r. By default it returns the host part
-// of r.RemoteAddr. When trustProxy is true, it parses valid IP addresses from
-// all X-Forwarded-For headers and selects the entry trustedHops from the right.
-// Values <= 0 for trustedHops default to 1. If X-Forwarded-For is empty or
-// contains fewer than trustedHops valid entries, it falls back to r.RemoteAddr.
+// ClientIP delegates to httpmw.ClientIP.
 func ClientIP(r *http.Request, trustProxy bool, trustedHops int) string {
-	if trustProxy {
-		if trustedHops <= 0 {
-			trustedHops = 1
-		}
-		var ips []string
-		for _, header := range r.Header.Values("X-Forwarded-For") {
-			for _, part := range strings.Split(header, ",") {
-				candidate := strings.TrimSpace(part)
-				if addr, err := netip.ParseAddr(candidate); err == nil {
-					ips = append(ips, addr.String())
-				}
-			}
-		}
-		if len(ips) >= trustedHops {
-			return ips[len(ips)-trustedHops]
-		}
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil && host != "" {
-		return host
-	}
-	return r.RemoteAddr
+	return httpmw.ClientIP(r, trustProxy, trustedHops)
 }
 
 // WriteTooManyRequests writes a 429 JSON response with Retry-After set to at

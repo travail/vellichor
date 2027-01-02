@@ -111,6 +111,7 @@ type Querier interface {
 	LinkTagToBookmarks(ctx context.Context, arg LinkTagToBookmarksParams) ([]uuid.UUID, error)
 	LinkTagsToBookmarks(ctx context.Context, arg LinkTagsToBookmarksParams) ([]uuid.UUID, error)
 	ListAPITokensByUserID(ctx context.Context, userID uuid.UUID) ([]ApiToken, error)
+	ListActiveSessionsByUserID(ctx context.Context, userID uuid.UUID) ([]ListActiveSessionsByUserIDRow, error)
 	// id is the tie-breaker so that pages stay stable when created_at collides.
 	// The filter conditions must stay identical to CountBookmarksByUserID.
 	ListBookmarksWithPageByUserID(ctx context.Context, arg ListBookmarksWithPageByUserIDParams) ([]ListBookmarksWithPageByUserIDRow, error)
@@ -135,10 +136,13 @@ type Querier interface {
 	// Returns no rows when skipped due to cooldown, initial queue wait, or active lease.
 	RequestPageMetaRefresh(ctx context.Context, arg RequestPageMetaRefreshParams) (Page, error)
 	RevokeAPITokenByIDAndUserID(ctx context.Context, arg RevokeAPITokenByIDAndUserIDParams) (int64, error)
+	RevokeActiveRefreshTokenFamily(ctx context.Context, arg RevokeActiveRefreshTokenFamilyParams) (int64, error)
+	RevokeOtherUserRefreshTokens(ctx context.Context, arg RevokeOtherUserRefreshTokensParams) error
 	RevokeRefreshTokenFamily(ctx context.Context, familyID uuid.UUID) error
 	RevokeUserRefreshTokens(ctx context.Context, userID uuid.UUID) error
 	TouchAPITokenLastUsed(ctx context.Context, id uuid.UUID) error
 	TouchBookmarksUpdatedAt(ctx context.Context, arg TouchBookmarksUpdatedAtParams) error
+	UnlinkGoogleSub(ctx context.Context, id uuid.UUID) (User, error)
 	UnlinkTagsFromBookmarks(ctx context.Context, arg UnlinkTagsFromBookmarksParams) ([]uuid.UUID, error)
 	// Updates the owner-scoped mutable fields of a bookmark. Tags live in bookmark_tags.
 	UpdateBookmarkRateNoteAndVisibility(ctx context.Context, arg UpdateBookmarkRateNoteAndVisibilityParams) (pgtype.Timestamptz, error)

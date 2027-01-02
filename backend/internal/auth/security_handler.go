@@ -16,6 +16,8 @@ import (
 // is stored, mirroring the unexported-key style ogen itself uses.
 type userIDContextKey struct{}
 
+type sessionIDContextKey struct{}
+
 // TokenVersionChecker looks up a user's current token_version so revoked
 // access JWTs are rejected immediately.
 type TokenVersionChecker interface {
@@ -110,7 +112,11 @@ func (s *SecurityHandler) HandleCookieAuth(ctx context.Context, _ api.OperationN
 			return ctx, errors.New("auth: token version mismatch")
 		}
 	}
-	return context.WithValue(ctx, userIDContextKey{}, claims.UserID), nil
+	nextCtx := context.WithValue(ctx, userIDContextKey{}, claims.UserID)
+	if claims.SessionID != uuid.Nil {
+		nextCtx = context.WithValue(nextCtx, sessionIDContextKey{}, claims.SessionID)
+	}
+	return nextCtx, nil
 }
 
 // HandleBearerAuth implements api.SecurityHandler. When apiTokens is nil, it
@@ -136,4 +142,11 @@ func (s *SecurityHandler) HandleBearerAuth(ctx context.Context, operationName ap
 func UserIDFromContext(ctx context.Context) (uuid.UUID, bool) {
 	userID, ok := ctx.Value(userIDContextKey{}).(uuid.UUID)
 	return userID, ok
+}
+
+// SessionIDFromContext returns the authenticated session family ID stashed into
+// ctx by HandleCookieAuth, if present.
+func SessionIDFromContext(ctx context.Context) (uuid.UUID, bool) {
+	sessionID, ok := ctx.Value(sessionIDContextKey{}).(uuid.UUID)
+	return sessionID, ok
 }

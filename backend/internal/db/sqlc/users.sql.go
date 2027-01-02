@@ -192,6 +192,29 @@ func (q *Queries) LinkGoogleSub(ctx context.Context, arg LinkGoogleSubParams) (U
 	return i, err
 }
 
+const unlinkGoogleSub = `-- name: UnlinkGoogleSub :one
+UPDATE users
+SET google_sub = NULL, updated_at = NOW()
+WHERE id = $1
+RETURNING id, name, email, password_hash, google_sub, created_at, updated_at, token_version
+`
+
+func (q *Queries) UnlinkGoogleSub(ctx context.Context, id uuid.UUID) (User, error) {
+	row := q.db.QueryRow(ctx, unlinkGoogleSub, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.PasswordHash,
+		&i.GoogleSub,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.TokenVersion,
+	)
+	return i, err
+}
+
 const updateUserEmail = `-- name: UpdateUserEmail :one
 UPDATE users
 SET email = $2, token_version = token_version + 1, updated_at = NOW()

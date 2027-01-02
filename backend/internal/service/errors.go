@@ -37,6 +37,8 @@ var (
 	ErrInvalidOAuthCode = errors.New("invalid authorization code")
 	// ErrGoogleRejected indicates the Google account cannot sign in.
 	ErrGoogleRejected = errors.New("unable to sign in with this Google account")
+	// ErrSessionNotFound indicates the active session does not exist or belongs to another user.
+	ErrSessionNotFound = errors.New("session not found")
 )
 
 // MessageError carries a user-facing message while matching a sentinel error

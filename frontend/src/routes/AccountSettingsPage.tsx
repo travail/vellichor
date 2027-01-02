@@ -2,20 +2,31 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { asApiError } from '../api/asApiError'
-import { deleteAccount, getMyAccount, requestEmailChange, updateUsername, type Account } from '../api/account'
+import {
+  deleteAccount,
+  getMyAccount,
+  requestEmailChange,
+  setPassword,
+  unlinkGoogle,
+  updateUsername,
+  type Account,
+} from '../api/account'
 import { ApiError } from '../api/client'
-import { accountKeys } from '../api/queryKeys'
+import { accountKeys, sessionKeys } from '../api/queryKeys'
 import { useAuth } from '../auth/auth-context'
 import {
   MAX_USERNAME_LENGTH,
   MIN_USERNAME_LENGTH,
+  passwordProblem,
   usernameProblem,
 } from '../auth/authValidation'
 import { useIsMounted } from '../auth/useIsMounted'
+import { ActiveSessionsSection } from '../components/ActiveSessionsSection'
 import { ApiTokensSection } from '../components/ApiTokensSection'
 import { BookmarkDataSection } from '../components/BookmarkDataSection'
 import { BookmarkletSection } from '../components/BookmarkletSection'
 import { ErrorNotice } from '../components/ErrorNotice'
+import { GoogleAuthButton } from '../components/GoogleAuthButton'
 import { PageSkeleton } from '../components/Skeleton'
 import { dangerButtonClass, inputClass, primaryButtonClass } from '../components/ui'
 
@@ -52,8 +63,27 @@ export function AccountSettingsPage() {
   const [deleteError, setDeleteError] = useState<ApiError>()
   const [deletePending, setDeletePending] = useState(false)
 
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmNewPassword, setConfirmNewPassword] = useState('')
+  const [passwordSubmitted, setPasswordSubmitted] = useState(false)
+  const [passwordError, setPasswordError] = useState<ApiError>()
+  const [passwordMessage, setPasswordMessage] = useState<string>()
+  const [passwordPending, setPasswordPending] = useState(false)
+
+  const [googlePending, setGooglePending] = useState(false)
+  const [unlinkPassword, setUnlinkPassword] = useState('')
+  const [googleError, setGoogleError] = useState<ApiError>()
+  const [googleMessage, setGoogleMessage] = useState<string>()
+
   const name = nameDraft ?? account?.name ?? ''
   const nameValidationError = nameDraft !== undefined || nameSubmitted ? usernameProblem(name) : undefined
+  const newPasswordValidationError =
+    newPassword !== '' || passwordSubmitted ? passwordProblem(newPassword) : undefined
+  const confirmPasswordValidationError =
+    (confirmNewPassword !== '' || passwordSubmitted) && confirmNewPassword !== newPassword
+      ? 'Passwords do not match.'
+      : undefined
 
   async function handleUsernameSubmit(event: FormEvent) {
     event.preventDefault()
@@ -116,6 +146,55 @@ export function AccountSettingsPage() {
       if (!isMounted()) return
       setDeleteError(asApiError(caught))
       setDeletePending(false)
+    }
+  }
+
+  async function handlePasswordSubmit(event: FormEvent) {
+    event.preventDefault()
+    setPasswordSubmitted(true)
+    setPasswordError(undefined)
+    setPasswordMessage(undefined)
+    if (passwordProblem(newPassword) || confirmNewPassword !== newPassword) return
+    setPasswordPending(true)
+    try {
+      await setPassword({
+        ...(account?.hasPassword ? { currentPassword } : {}),
+        newPassword,
+      })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: accountKeys.me() }),
+        queryClient.invalidateQueries({ queryKey: sessionKeys.list() }),
+      ])
+      if (!isMounted()) return
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmNewPassword('')
+      setPasswordSubmitted(false)
+      setPasswordMessage(account?.hasPassword ? 'Password updated.' : 'Password set.')
+    } catch (caught) {
+      if (!isMounted()) return
+      setPasswordError(asApiError(caught))
+    } finally {
+      if (isMounted()) setPasswordPending(false)
+    }
+  }
+
+  async function handleGoogleUnlinkSubmit(event: FormEvent) {
+    event.preventDefault()
+    setGoogleError(undefined)
+    setGoogleMessage(undefined)
+    setGooglePending(true)
+    try {
+      await unlinkGoogle({ password: unlinkPassword })
+      await queryClient.invalidateQueries({ queryKey: accountKeys.me() })
+      if (!isMounted()) return
+      setUnlinkPassword('')
+      setGoogleMessage('Google account disconnected.')
+    } catch (caught) {
+      if (!isMounted()) return
+      setGoogleError(asApiError(caught))
+    } finally {
+      if (isMounted()) setGooglePending(false)
     }
   }
 
@@ -230,6 +309,119 @@ export function AccountSettingsPage() {
           </div>
         </form>
       </section>
+
+      <section className="space-y-3 border-t border-line pt-6">
+        <h2 className="text-lg font-medium">{account.hasPassword ? 'Change password' : 'Set password'}</h2>
+        {passwordError && <ErrorNotice error={passwordError} />}
+        {passwordMessage && <p className="text-sm text-success-text">{passwordMessage}</p>}
+        <form className="max-w-sm space-y-3" onSubmit={handlePasswordSubmit} noValidate>
+          {account.hasPassword && (
+            <label className="block text-sm">
+              Current password
+              <input
+                type="password"
+                autoComplete="current-password"
+                required
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+                className={inputClass}
+              />
+            </label>
+          )}
+          <div>
+            <label className="block text-sm">
+              New password
+              <input
+                type="password"
+                autoComplete="new-password"
+                required
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+                aria-invalid={newPasswordValidationError !== undefined}
+                aria-describedby="new-password-help"
+                className={inputClass}
+              />
+            </label>
+            {newPasswordValidationError && (
+              <p id="new-password-help" className="mt-1 text-xs text-danger-text">
+                {newPasswordValidationError}
+              </p>
+            )}
+          </div>
+          <div>
+            <label className="block text-sm">
+              Confirm new password
+              <input
+                type="password"
+                autoComplete="new-password"
+                required
+                value={confirmNewPassword}
+                onChange={(event) => setConfirmNewPassword(event.target.value)}
+                aria-invalid={confirmPasswordValidationError !== undefined}
+                aria-describedby="confirm-password-help"
+                className={inputClass}
+              />
+            </label>
+            {confirmPasswordValidationError && (
+              <p id="confirm-password-help" className="mt-1 text-xs text-danger-text">
+                {confirmPasswordValidationError}
+              </p>
+            )}
+          </div>
+          <button type="submit" disabled={passwordPending} className={primaryButtonClass}>
+            {account.hasPassword ? 'Change password' : 'Set password'}
+          </button>
+        </form>
+      </section>
+
+      <section className="space-y-3 border-t border-line pt-6">
+        <h2 className="text-lg font-medium">Google sign-in</h2>
+        {googleError && <ErrorNotice error={googleError} />}
+        {googleMessage && <p className="text-sm text-success-text">{googleMessage}</p>}
+        {account.hasGoogle ? (
+          account.hasPassword ? (
+            <form className="max-w-sm space-y-3" onSubmit={handleGoogleUnlinkSubmit}>
+              <label className="block text-sm">
+                Current password
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={unlinkPassword}
+                  onChange={(event) => setUnlinkPassword(event.target.value)}
+                  className={inputClass}
+                />
+              </label>
+              <button type="submit" disabled={googlePending} className={dangerButtonClass}>
+                Disconnect Google
+              </button>
+            </form>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-sm text-ink-muted">
+                Set a password before disconnecting your Google account so you do not lose access.
+              </p>
+              <button type="button" disabled className={dangerButtonClass}>
+                Disconnect Google
+              </button>
+            </div>
+          )
+        ) : (
+          <div className="max-w-sm">
+            <GoogleAuthButton
+              label="Connect Google account"
+              from="/settings"
+              mode="link"
+              fullWidth={false}
+              disabled={googlePending}
+              onPendingChange={setGooglePending}
+              onError={setGoogleError}
+            />
+          </div>
+        )}
+      </section>
+
+      <ActiveSessionsSection />
 
       <BookmarkDataSection />
 

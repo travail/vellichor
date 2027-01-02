@@ -20,8 +20,10 @@ const (
 	AccessCookiePath = "/api"
 	// RefreshCookiePath limits the refresh cookie to /api/auth/ endpoints.
 	RefreshCookiePath = "/api/auth"
-	// OAuthStateCookiePath limits the OAuth state cookie to Google OAuth endpoints.
-	OAuthStateCookiePath = "/api/auth/google"
+	// OAuthStateCookiePath limits the OAuth state cookie to /api endpoints so
+	// both sign-in (/api/auth/google/callback) and account linking
+	// (/api/users/me/google/link) receive it.
+	OAuthStateCookiePath = "/api"
 )
 
 // ErrNoCookieJar is returned by SetCookie when the request context does not

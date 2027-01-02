@@ -5,11 +5,14 @@ package httpmw
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"runtime/debug"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 )
@@ -18,6 +21,96 @@ import (
 const RequestIDHeader = "X-Request-ID"
 
 type requestIDKey struct{}
+
+type requestMetadataKey struct{}
+
+// MaxUserAgentRunes is the maximum rune length stored for User-Agent metadata.
+const MaxUserAgentRunes = 512
+
+// RequestMetadata holds sanitized client IP and User-Agent extracted from an
+// HTTP request.
+type RequestMetadata struct {
+	IPAddress string
+	UserAgent string
+}
+
+// WithRequestMetadata returns a copy of ctx carrying meta.
+func WithRequestMetadata(ctx context.Context, meta RequestMetadata) context.Context {
+	return context.WithValue(ctx, requestMetadataKey{}, meta)
+}
+
+// RequestMetadataFromContext returns the RequestMetadata stored in ctx, or an
+// empty struct if none is set.
+func RequestMetadataFromContext(ctx context.Context) RequestMetadata {
+	meta, _ := ctx.Value(requestMetadataKey{}).(RequestMetadata)
+	return meta
+}
+
+// SanitizeUserAgent strips control characters and truncates ua to at most
+// MaxUserAgentRunes Unicode code points.
+func SanitizeUserAgent(ua string) string {
+	var b strings.Builder
+	count := 0
+	for _, r := range ua {
+		if unicode.IsControl(r) {
+			continue
+		}
+		if count >= MaxUserAgentRunes {
+			break
+		}
+		b.WriteRune(r)
+		count++
+	}
+	return b.String()
+}
+
+// ClientIP extracts the client IP from r. By default it returns the host part
+// of r.RemoteAddr. When trustProxy is true, it parses valid IP addresses from
+// all X-Forwarded-For headers and selects the entry trustedHops from the right.
+// Values <= 0 for trustedHops default to 1. If X-Forwarded-For is empty or
+// contains fewer than trustedHops valid entries, it falls back to r.RemoteAddr.
+func ClientIP(r *http.Request, trustProxy bool, trustedHops int) string {
+	if trustProxy {
+		if trustedHops <= 0 {
+			trustedHops = 1
+		}
+		var ips []string
+		for _, header := range r.Header.Values("X-Forwarded-For") {
+			for _, part := range strings.Split(header, ",") {
+				candidate := strings.TrimSpace(part)
+				if addr, err := netip.ParseAddr(candidate); err == nil {
+					ips = append(ips, addr.String())
+				}
+			}
+		}
+		if len(ips) >= trustedHops {
+			return ips[len(ips)-trustedHops]
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil && host != "" {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+// RequestMetadataMiddleware stores client IP and sanitized User-Agent in the
+// request context.
+func RequestMetadataMiddleware(trustProxy bool, trustedHops int) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ip := ClientIP(r, trustProxy, trustedHops)
+			if len(ip) > 45 {
+				ip = ip[:45]
+			}
+			meta := RequestMetadata{
+				IPAddress: ip,
+				UserAgent: SanitizeUserAgent(r.UserAgent()),
+			}
+			next.ServeHTTP(w, r.WithContext(WithRequestMetadata(r.Context(), meta)))
+		})
+	}
+}
 
 var validRequestID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 

@@ -23,7 +23,11 @@ type AuthRepository interface {
 	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (db.RefreshToken, error)
 	ConsumeRefreshToken(ctx context.Context, id uuid.UUID) (int64, error)
 	RevokeRefreshTokenFamily(ctx context.Context, familyID uuid.UUID) error
+	RevokeActiveRefreshTokenFamily(ctx context.Context, arg db.RevokeActiveRefreshTokenFamilyParams) (int64, error)
 	RevokeUserRefreshTokens(ctx context.Context, userID uuid.UUID) error
+	RevokeOtherUserRefreshTokens(ctx context.Context, arg db.RevokeOtherUserRefreshTokensParams) error
+	ListActiveSessionsByUserID(ctx context.Context, userID uuid.UUID) ([]db.ListActiveSessionsByUserIDRow, error)
+	UnlinkGoogleSub(ctx context.Context, id uuid.UUID) (db.User, error)
 	CreateOAuthState(ctx context.Context, arg db.CreateOAuthStateParams) error
 	ConsumeOAuthState(ctx context.Context, nonceHash string) (string, error)
 	WithinTx(ctx context.Context, fn func(q db.Querier) error) error

@@ -19,6 +19,7 @@ import (
 	"github.com/travail/vellichor/backend/internal/crypto"
 	db "github.com/travail/vellichor/backend/internal/db/sqlc"
 	"github.com/travail/vellichor/backend/internal/googleauth"
+	"github.com/travail/vellichor/backend/internal/httpmw"
 	"github.com/travail/vellichor/backend/internal/repository"
 )
 
@@ -316,7 +317,7 @@ func (s *AuthService) RefreshSession(ctx context.Context, rawToken string) (Refr
 			return txErr
 		}
 
-		newAccess, txErr := s.tokens.Issue(user.ID, user.TokenVersion)
+		newAccess, txErr := s.tokens.IssueSession(user.ID, user.TokenVersion, rt.FamilyID)
 		if txErr != nil {
 			return txErr
 		}
@@ -324,12 +325,15 @@ func (s *AuthService) RefreshSession(ctx context.Context, rawToken string) (Refr
 		if txErr != nil {
 			return txErr
 		}
+		meta := httpmw.RequestMetadataFromContext(ctx)
 		if _, txErr := q.CreateRefreshToken(ctx, db.CreateRefreshTokenParams{
 			ID:        uuid.New(),
 			FamilyID:  rt.FamilyID,
 			UserID:    user.ID,
 			TokenHash: crypto.HashToken(newRefresh),
 			ExpiresAt: pgtype.Timestamptz{Time: s.now().Add(s.refreshTTL), Valid: true},
+			UserAgent: meta.UserAgent,
+			IpAddress: meta.IPAddress,
 		}); txErr != nil {
 			return txErr
 		}
@@ -401,30 +405,7 @@ func (s *AuthService) AuthGoogle(ctx context.Context) (url.URL, string, error) {
 // consumes state, exchanges the authorization code, resolves or creates the
 // user, and issues session tokens.
 func (s *AuthService) AuthGoogleCallback(ctx context.Context, state, code, cookieNonce string) (SessionResult, error) {
-	if s.google == nil {
-		return SessionResult{}, ErrGoogleNotEnabled
-	}
-
-	nonce, err := s.google.states.Verify(state)
-	if err != nil {
-		return SessionResult{}, ErrInvalidOAuthState
-	}
-	// Check browser binding before ConsumeOAuthState so a cross-browser
-	// attacker cannot burn the victim's stored state row.
-	if cookieNonce == "" || subtle.ConstantTimeCompare([]byte(cookieNonce), []byte(nonce)) != 1 {
-		return SessionResult{}, ErrInvalidOAuthState
-	}
-	if _, err := s.repo.ConsumeOAuthState(ctx, crypto.HashToken(nonce)); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return SessionResult{}, ErrInvalidOAuthState
-		}
-		return SessionResult{}, err
-	}
-
-	profile, err := s.google.provider.Exchange(ctx, code)
-	if errors.Is(err, googleauth.ErrInvalidCode) {
-		return SessionResult{}, ErrInvalidOAuthCode
-	}
+	profile, err := s.verifyGoogleCallbackState(ctx, state, code, cookieNonce)
 	if err != nil {
 		return SessionResult{}, err
 	}
@@ -451,6 +432,37 @@ func (s *AuthService) AuthGoogleCallback(ctx context.Context, state, code, cooki
 	return s.issueSession(ctx, user)
 }
 
+func (s *AuthService) verifyGoogleCallbackState(ctx context.Context, state, code, cookieNonce string) (googleauth.Profile, error) {
+	if s.google == nil {
+		return googleauth.Profile{}, ErrGoogleNotEnabled
+	}
+
+	nonce, err := s.google.states.Verify(state)
+	if err != nil {
+		return googleauth.Profile{}, ErrInvalidOAuthState
+	}
+	// Check browser binding before ConsumeOAuthState so a cross-browser
+	// attacker cannot burn the victim's stored state row.
+	if cookieNonce == "" || subtle.ConstantTimeCompare([]byte(cookieNonce), []byte(nonce)) != 1 {
+		return googleauth.Profile{}, ErrInvalidOAuthState
+	}
+	if _, err := s.repo.ConsumeOAuthState(ctx, crypto.HashToken(nonce)); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return googleauth.Profile{}, ErrInvalidOAuthState
+		}
+		return googleauth.Profile{}, err
+	}
+
+	profile, err := s.google.provider.Exchange(ctx, code)
+	if errors.Is(err, googleauth.ErrInvalidCode) {
+		return googleauth.Profile{}, ErrInvalidOAuthCode
+	}
+	if err != nil {
+		return googleauth.Profile{}, err
+	}
+	return profile, nil
+}
+
 // GetMe returns the user for userID or ErrUserNotFound.
 func (s *AuthService) GetMe(ctx context.Context, userID uuid.UUID) (User, error) {
 	u, err := s.repo.GetUserByID(ctx, userID)
@@ -464,7 +476,8 @@ func (s *AuthService) GetMe(ctx context.Context, userID uuid.UUID) (User, error)
 }
 
 func (s *AuthService) issueSession(ctx context.Context, user db.User) (SessionResult, error) {
-	accessToken, err := s.tokens.Issue(user.ID, user.TokenVersion)
+	familyID := uuid.New()
+	accessToken, err := s.tokens.IssueSession(user.ID, user.TokenVersion, familyID)
 	if err != nil {
 		return SessionResult{}, err
 	}
@@ -472,12 +485,15 @@ func (s *AuthService) issueSession(ctx context.Context, user db.User) (SessionRe
 	if err != nil {
 		return SessionResult{}, err
 	}
+	meta := httpmw.RequestMetadataFromContext(ctx)
 	if _, err := s.repo.CreateRefreshToken(ctx, db.CreateRefreshTokenParams{
 		ID:        uuid.New(),
-		FamilyID:  uuid.New(),
+		FamilyID:  familyID,
 		UserID:    user.ID,
 		TokenHash: crypto.HashToken(refreshToken),
 		ExpiresAt: pgtype.Timestamptz{Time: s.now().Add(s.refreshTTL), Valid: true},
+		UserAgent: meta.UserAgent,
+		IpAddress: meta.IPAddress,
 	}); err != nil {
 		return SessionResult{}, err
 	}

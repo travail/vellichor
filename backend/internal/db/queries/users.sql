@@ -26,6 +26,12 @@ SET google_sub = $2, updated_at = NOW()
 WHERE id = $1 AND google_sub IS NULL
 RETURNING *;
 
+-- name: UnlinkGoogleSub :one
+UPDATE users
+SET google_sub = NULL, updated_at = NOW()
+WHERE id = $1
+RETURNING *;
+
 -- name: CreateUser :one
 INSERT INTO users (id, name, email, password_hash, google_sub)
 VALUES ($1, $2, $3, $4, $5)
